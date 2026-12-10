@@ -1,0 +1,3 @@
+dylibs_linux = ["tls=lib/libsunbit_tls.so"];
+dylibs_macos = ["tls=lib/libsunbit_tls.dylib"];
+dylibs_windows = ["tls=lib/sunbit_tls.dll"];

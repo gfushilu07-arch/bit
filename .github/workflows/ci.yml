@@ -96,6 +96,17 @@ jobs:
         timeout-minutes: 5
         run: cmake --build build --config Debug --target check-host-connect
 
+      - name: Verify the TLS client against an independent local CA and server
+        shell: bash
+        run: |
+          cmake -S examples/tlsecho/backend -B build/tls-pilot -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/tls-pilot --target sunbit_tls --config Release --parallel 4
+          cmake --install build/tls-pilot --config Release --component client --prefix "$PWD/build/tls-stage"
+          python -m pip install 'cryptography>=42'
+          backend=(build/tls-stage/lib/*)
+          compiler="build/${{ runner.os == 'Windows' && 'Debug/bit.exe' || 'bit' }}"
+          python test/tlsecho_cli.py --exe "$compiler" --backend "${backend[0]}"
+
       - name: Check runtime header drift
         if: runner.os == 'Linux'
         run: |

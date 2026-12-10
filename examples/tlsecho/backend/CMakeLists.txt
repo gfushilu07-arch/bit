@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.22)
+project(sunbit_tls_client C)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+include(FetchContent)
+set(SUNBIT_MBEDTLS_ARCHIVE
+    "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.1.2/mbedtls-4.1.2.tar.bz2"
+    CACHE STRING "Official Mbed TLS 4.1.2 release archive, URL or local path")
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+if(IS_ABSOLUTE "${SUNBIT_MBEDTLS_ARCHIVE}")
+    file(TO_CMAKE_PATH "${SUNBIT_MBEDTLS_ARCHIVE}" SUNBIT_MBEDTLS_ARCHIVE)
+endif()
+FetchContent_Declare(mbedtls URL "${SUNBIT_MBEDTLS_ARCHIVE}"
+    URL_HASH SHA256=392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126)
+FetchContent_MakeAvailable(mbedtls)
+add_library(sunbit_tls SHARED client.c)
+target_link_libraries(sunbit_tls PRIVATE mbedtls)
+set_target_properties(sunbit_tls PROPERTIES C_VISIBILITY_PRESET hidden)
+install(TARGETS sunbit_tls RUNTIME DESTINATION lib COMPONENT client
+    LIBRARY DESTINATION lib COMPONENT client)

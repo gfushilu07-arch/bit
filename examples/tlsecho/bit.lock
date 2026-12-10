@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "project": {"name":"tlsecho","entry":"main.goose"},
+  "roots": [],
+  "packages": []
+}
