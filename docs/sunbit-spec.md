@@ -6,6 +6,8 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 当前为 **0.1 阶段**，源码默认版本为 `0.1.0`，当前通过四平台验收的工具链为 [`snapshot-10d9ee0`](design/sunbit-v1-review.md#snapshot-10d9ee0-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
 
+0.1 中，移动后访问、跨暂停点清理、线程消息与 C 借用分别由类型检查、执行器和外部 API 契约约束。[检查阶段与可运行的正反例](design/sunbit-safety-boundaries.md)
+
 ## 宿主句柄、包格式 3 与多线程 JIT 的最低候选
 
 需要以下功能的工程，应使用 `snapshot-9e1eecd` 或更新的已验收工具链。这是首次在 Windows x64、Linux x64、macOS arm64 和 macOS x64 的下载件上一起验证这些功能的候选。[下载、摘要和原锁离线重建](design/sunbit-project-packages.md#snapshot-9e1eecd-四平台候选验收)

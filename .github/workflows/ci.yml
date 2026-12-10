@@ -115,6 +115,7 @@ jobs:
           python test/dir_entries.py --exe "$compiler"
           python test/process_capture.py --exe "$compiler"
           python test/projtest_cli.py --exe "$compiler"
+          python test/safety_boundaries.py --exe "$compiler"
           python test/dbtables_cli.py --exe "$compiler"
           python test/project_deps_cli.py --exe "$compiler"
           python test/project_lsp.py --exe "$compiler"

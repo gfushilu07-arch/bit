@@ -76,7 +76,7 @@ printf '%s\n' '{"level":"error"}' '{"level":"info"}' > records.jsonl
 
 ## 与 Rust 对照，优先补什么
 
-1. **写清安全边界，并验证跨边界的例子。** 现有程序能验证一些具体的借用、移动、取消和清理路径。要让团队放心选用，应说明引用失效、跨线程传值、C 回调与指针、外部资源释放分别由谁负责，并用正反例覆盖组合情况。Rust 的参考手册也单独列出未定义行为和数据竞争；这可用于检查文档是否漏项。[Rust 行为边界](https://doc.rust-lang.org/reference/behavior-considered-undefined.html)
+1. **补全 v1 的安全边界。** 0.1 已逐项验证线性变量的消费、宿主资源取消清理、线程消息和外部借用失效。更广的别名、可重入 C 回调与外部共享存储仍需界定，并补上相应的组合用例。[0.1 检查范围与复验方法](sunbit-safety-boundaries.md)
 2. **把兼容性变成可执行的承诺。** 由维护者选定稳定 API 和平台矩阵，保留真实下游工程，用候选持续重建，给破坏性修改写出迁移、弃用和回退办法。Cargo 分开讨论可能破坏下游的 API 变化，Go 1 的说明则界定源码保证和例外。Sunbit 可以采用自己的范围。[Cargo 兼容指南](https://doc.rust-lang.org/cargo/reference/semver.html) · [Go 1 兼容范围](https://go.dev/doc/go1compat) · [Rust 平台支持分级](https://doc.rust-lang.org/rustc/platform-support.html)
 3. **按目标场景验证生态。** 请独立项目实际完成依赖选择、集成原生库、离线构建、调试、升级和故障恢复，记录首个卡点。当前 [bytecount](../trials/bytecount/README.md) 是自动试用，不能当作第三方采用证明。[sumcheck 双机结果](../../bench/sumcheck/README.md)支持用户显式选并行，不能推广到所有系统负载。更广的异步库、交叉目标和第三方包可按真实需求排序。
 

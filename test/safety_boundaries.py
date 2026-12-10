@@ -1,0 +1,60 @@
+"""Check the diagnostics and executable examples linked by the Sunbit 0.1 safety notes."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+HERE = Path(__file__).resolve().parent
+# Diagnostic coordinates refer to the offending expression or declaration in
+# the original fixture. Multiple independent errors may share one source file.
+ERRORS = {
+    "linear_consumed_twice": [(7, 54, "h was consumed at")],
+    "file_reader_flow": [(6, 22, "resource r was already moved")],
+    "async_bundle_obligations": [(9, 5, "unpack resource bundle pair"), (17, 5, "reader r has no registered close")],
+    "linear_thread_parameter": [(4, 1, "thread_fn parameters must be flat")],
+    "linear_queue": [(7, 30, "queue elements must be flat")],
+}
+RUN = ["typing/linear_values", "stdlib/host_handle_bundle", "codegen/async_bundle_cleanup",
+       "threads/queue_producers", "threads/async_observer_domain", "runtime/fixtures/ffi_message_lifetime"]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--exe", required=True, type=Path)
+    bit = ap.parse_args().exe.resolve()
+    with TemporaryDirectory(prefix="sunbit safety ") as tmp:
+        work = Path(tmp)
+        env = dict(os.environ, SUNBIT_HOME=str(work / "cache"))
+        for name, expected in ERRORS.items():
+            src = HERE / "errors_tc" / (name + ".goose")
+            r = subprocess.run([bit, "check", "--diagnostics", "json", src], cwd=work, env=env,
+                               capture_output=True, timeout=60)
+            if r.returncode != 1:
+                raise AssertionError((name, r.returncode, r.stdout, r.stderr))
+            diagnostics = json.loads(r.stdout)
+            for line, col, message in expected:
+                if not any(d["severity"] == "error" and Path(d["file"]).resolve() == src
+                           and (d["line"], d["col"]) == (line, col) and message in d["message"] for d in diagnostics):
+                    raise AssertionError((name, line, col, message, diagnostics))
+        for name in RUN:
+            src = HERE / (name + ".goose")
+            flags = []
+            if src.stem == "ffi_message_lifetime":
+                flags = ["--include", src.with_suffix(".h")]
+                expected = b"first second 1 1 2\n"
+            else:
+                expected = (HERE / "expected" / (src.stem + ".out")).read_bytes()
+            app = work / (src.stem + (".exe" if os.name == "nt" else ""))
+            for level in ("-O0", "-O2"):
+                subprocess.run([bit, "build", level, *flags, src, "-o", app], cwd=work, env=env, check=True)
+                for cmd in ([app], [bit, "run", level, *flags, src]):
+                    r = subprocess.run(cmd, cwd=work, env=env, capture_output=True, timeout=60)
+                    if r.returncode or r.stderr or r.stdout.replace(b"\r\n", b"\n") != expected.replace(b"\r\n", b"\n"):
+                        raise AssertionError((name, level, cmd, r.returncode, r.stdout, r.stderr))
+    print("Six diagnostic locations and six programs passed on JIT and native at -O0/-O2")
+
+
+if __name__ == "__main__":
+    main()
