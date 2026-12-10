@@ -1354,6 +1354,59 @@ missing POSIX entry type follows the no-follow file type lookup used by Rust.
 [Windows reparse tags](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-point-tags) ·
 [SUNB-34](https://multica.ai/sunbit/issues/01a25f16-8c02-76ad-b54d-49ce374508b0)
 
+### Running a child process
+
+Import `process` to execute a program with an argument array and separate binary
+output buffers. Supply an absolute executable path, a working directory (absolute,
+or `""` to inherit), and a positive timeout in milliseconds. Arguments exclude
+the executable. Empty arguments, quotes, spaces and Unicode are passed as data.
+The child inherits the environment and reads EOF from standard input.
+
+```goose
+import os;
+import process;
+
+fn main() {
+    let argv = args();
+    var out: u8[4096] = [0; 4096];
+    var err: u8[4096] = [0; 4096];
+    let result = process::run(argv[1], ["version"], "", 5000, out, err);
+    write_stdout(out[..result.stdout_len]);
+    write_stderr(err[..result.stderr_len]);
+    match result.status {
+        Exited => { if result.code != 0 { exit(1); } },
+        _ => { exit(1); },
+    }
+}
+```
+
+| `process::Status` | Meaning of `result.code` |
+| --- | --- |
+| `Exited` | Child exit code, including nonzero exits |
+| `Signaled` | Terminating signal reported by the host |
+| `StartError` | Negative libuv error from launching the requested child |
+| `IoError` | Negative libuv setup, pipe or termination error |
+| `TimedOut`, `OutputLimit`, `Invalid` | Zero |
+
+The call reads both streams concurrently. Each buffer holds the exact prefix
+captured on that stream. An extra byte beyond either capacity ends the call
+with `OutputLimit`. Empty buffers accept empty streams. Overlapping nonempty
+buffers, relative executable paths and embedded NUL bytes are invalid.
+The timer covers the child and final pipe drain. Synchronous OS process
+creation can delay delivery of a deadline. On timeout or overrun the runner
+closes its pipes, terminates the direct child if still running, and waits for
+its exit. The call targets the direct child. A descendant that keeps a
+pipe open can delay normal completion up to the deadline.
+
+The bundled libuv 1.53 supplies process creation, pipe readiness and timers
+on each supported platform. The compiler's private subprocess helper merges
+the two streams. The public API needs their original bytes and independent
+limits. Explicit executable paths avoid an implicit search in PATH.
+[libuv 1.53 processes](https://github.com/libuv/libuv/blob/v1.53.0/docs/src/process.rst) ·
+[Go 1.25 os/exec](https://github.com/golang/go/blob/go1.25.0/src/os/exec/exec.go) ·
+[Go executable lookup rationale](https://go.dev/blog/path-security) ·
+[SUNB-35](https://multica.ai/sunbit/issues/01a25f16-90ca-7565-924b-2df54d8caf6f)
+
 ### Application resources
 
 Ordinary relative paths resolve against the process working directory, as

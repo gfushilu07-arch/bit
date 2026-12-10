@@ -9,7 +9,7 @@ FetchContent_Declare(sunbit_libuv
     URL "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libuv/libuv-v${sunbit_uv_version}.tar.gz"
     URL_HASH "SHA256=${sunbit_uv_sha256}")
 FetchContent_MakeAvailable(sunbit_libuv)
-target_sources(uv_a PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/async_io_uv.c")
+target_sources(uv_a PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/async_io_uv.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/process_uv.c")
 set_target_properties(uv_a PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" OUTPUT_NAME sunbit-io)
 if(WIN32)
     set_target_properties(uv_a PROPERTIES SUFFIX ".lib")

@@ -4639,6 +4639,7 @@ GS_API int64_t gs_io_stop_enable(uint64_t driver);
 GS_API void gs_io_stop_begin(uint64_t driver);
 GS_API int64_t gs_io_stop_result(void);
 extern int64_t gs_uv_file_errno(int64_t code);
+extern int64_t gs_process_capture(sl_u8 argv, sl_u8 cwd, int64_t timeout, sl_u8 out, sl_u8 err, void *code, void *nout, void *nerr);
 GS_API void gs_io_open_begin(uint64_t driver, sl_u8 path, int64_t size);
 GS_API void gs_io_create_begin(uint64_t driver, sl_u8 path, int64_t size);
 GS_API void gs_io_write_begin(uint64_t driver, uint64_t token, int64_t offset, sl_u8 bytes, int64_t size);
@@ -4765,10 +4766,10 @@ GS_API uint8_t gs_trim_memory(void);
 /* The shortest digits of a finite double, by magnitude: the ones print
    writes (runtime_impl.h's gs_float_digits), into dig, which holds at least
    17. Their count, and in *point the power of ten they are a fraction of:
-   they spell 0.d1 d2 ... * 10^*point. 0 for zero, NaN and the infinities.
-   Behind std's float_text::shortest_digits, for json's format_number. */
 )GSRT"
-R"GSRT(GS_API int64_t gs_f64_digits(double x, sl_u8 dig, int64_t *point);
+R"GSRT(   they spell 0.d1 d2 ... * 10^*point. 0 for zero, NaN and the infinities.
+   Behind std's float_text::shortest_digits, for json's format_number. */
+GS_API int64_t gs_f64_digits(double x, sl_u8 dig, int64_t *point);
 /* std's slice_pool (stdlib/slice_pool_internal.goose) keeps its freelist in
    a checked copy of the runtime's span tree (runtime_os.h): `nodes` is a
    node[>..] of GS_SPAN_NODE-byte nodes, and `tree` its header, a field

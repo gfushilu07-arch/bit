@@ -113,6 +113,7 @@ jobs:
           python test/countd_service.py --exe "$compiler" --check-stop --check-concurrency
           python test/countctl_cli.py --exe "$compiler"
           python test/dir_entries.py --exe "$compiler"
+          python test/process_capture.py --exe "$compiler"
           python test/dbtables_cli.py --exe "$compiler"
           python test/project_deps_cli.py --exe "$compiler"
           python test/project_lsp.py --exe "$compiler"
