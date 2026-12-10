@@ -36,3 +36,24 @@ file(WRITE "${io_dir}/link-msvc.rsp" "${io_msvc}")
 add_custom_command(TARGET goose POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:uv_a>"
             "${io_dir}/$<TARGET_FILE_NAME:uv_a>")
+
+# Exercise cancellation with an offline resolver that can finish after root exit.
+add_executable(sunbit_hostname_test EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/runtime/fixtures/hostname_connect.c")
+target_link_libraries(sunbit_hostname_test PRIVATE uv_a)
+set(dns_fixture "${CMAKE_CURRENT_SOURCE_DIR}/test/runtime/fixtures/hostname_deadline.goose")
+set(dns_program "${CMAKE_CURRENT_BINARY_DIR}/hostname_deadline.c")
+add_custom_command(OUTPUT "${dns_program}"
+    COMMAND $<TARGET_FILE:goose> --standalone -o "${dns_program}" "${dns_fixture}"
+    DEPENDS goose "${dns_fixture}" "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/net.goose" VERBATIM)
+add_executable(sunbit_hostname_deadline EXCLUDE_FROM_ALL "${dns_program}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/runtime/fixtures/hostname_connect.c")
+target_compile_definitions(sunbit_hostname_deadline PRIVATE SUNBIT_HOSTNAME_DEADLINE)
+target_link_libraries(sunbit_hostname_deadline PRIVATE uv_a)
+if(UNIX)
+    target_link_libraries(sunbit_hostname_deadline PRIVATE m)
+endif()
+add_custom_target(check-host-connect
+    COMMAND $<TARGET_FILE:sunbit_hostname_test>
+    COMMAND $<TARGET_FILE:sunbit_hostname_deadline>
+    DEPENDS sunbit_hostname_test sunbit_hostname_deadline)

@@ -1,15 +1,19 @@
 #include <stdint.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <uv.h>
 #include "runtime/runtime_io_abi.h"
 
 typedef struct { void (*cancel)(void *); } gs_uv_pending;
+typedef struct gs_uv_host_request gs_uv_host_request;
 typedef struct gs_uv_stop gs_uv_stop;
 typedef struct gs_uv_net_request gs_uv_net_request;
 typedef struct {
     uv_loop_t loop;
+    gs_uv_host_request *cancelled_hosts;
+    unsigned abandoned_lookups;
     gs_uv_net_request *done_head, *done_tail;
     uv_timer_t timer;
     gs_uv_stop *stop;
@@ -40,21 +44,38 @@ static void *gs_uv_open(gs_io_completion complete) {
     return host;
 }
 
-static void gs_uv_close(void *loop) {
+static void gs_uv_drain_loop(void *loop) {
     gs_uv_loop *host = (gs_uv_loop *)loop;
-    gs_uv_stop_release(host);
-    uv_close((uv_handle_t *)&host->timer, NULL);
     uv_run(&host->loop, UV_RUN_DEFAULT);
     if (uv_loop_close(&host->loop) != 0) abort();
     free(host);
 }
 
+static void gs_uv_close(void *loop) {
+    gs_uv_loop *host = (gs_uv_loop *)loop;
+    gs_uv_stop_release(host);
+    uv_close((uv_handle_t *)&host->timer, NULL);
+    if (host->abandoned_lookups) {
+        /* All task waits and sockets have been released. Only native lookup
+           callbacks survive; an OS resolver already running may ignore cancel. */
+        uv_thread_t worker;
+        host->complete = NULL;
+        if (uv_thread_create(&worker, gs_uv_drain_loop, host) == 0) {
+            if (uv_thread_detach(&worker) != 0) uv_thread_join(&worker);
+            return;
+        }
+    }
+    gs_uv_drain_loop(host);
+}
+
 static void gs_uv_timeout(uv_timer_t *timer) { (void)timer; }
 
 static void gs_uv_deliver_net(gs_uv_loop *host);
+static void gs_uv_host_detach(gs_uv_loop *host);
 
 static void gs_uv_poll(void *loop, int64_t timeout_ms) {
     gs_uv_loop *host = (gs_uv_loop *)loop;
+    if (host->cancelled_hosts) { gs_uv_host_detach(host); timeout_ms = 0; }
     if (host->done_head || gs_uv_stop_ready(host)) timeout_ms = 0;
     if (timeout_ms > 0) {
         uv_update_time(&host->loop);

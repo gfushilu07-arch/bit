@@ -128,6 +128,7 @@ const SHUTDOWN: u8 = 5;
 
 extern fn backend() -> u64 = "gs_uv_backend_token";
 extern fn start_address(driver: u64, kind: u8, family: u8, bytes: const u8[:], port: u16, scope: u32, backlog: i64) = "gs_net_start_address";
+extern fn start_host(driver: u64, name: const u8[:], size: i64, port: u16) = "gs_net_start_host";
 extern fn start_socket(driver: u64, kind: u8, domain: u64, id: u64, bytes: const u8[:], count: i64) = "gs_net_start_socket";
 extern fn status() -> i64 = "gs_net_status";
 extern fn claim() -> u64 = "gs_net_take";
@@ -150,6 +151,19 @@ async fn connecting(addr: Address) -> i64 {
     return status();
 }
 fn connect(addr: Address) { return connecting(addr); }
+
+// Copy the input while its borrow is live. The resolver keeps its own copy.
+struct Hostname { bytes: u8[254] = [0; 254], size: i64 }
+async fn connecting(name: Hostname, port: u16) -> i64 {
+    start_host(backend(), name.bytes, name.size, port);
+    await task::io_wait();
+    return status();
+}
+fn connect(name: const u8[:], port: u16) {
+    var host = Hostname { size: name.len };
+    if name.len <= host.bytes.len { for i in name.len { host.bytes[i] = name[i]; } }
+    return connecting(host, port);
+}
 
 async fn accepting(domain: u64, id: u64) -> i64 {
     start_socket(backend(), ACCEPT, domain, id, "", 0);

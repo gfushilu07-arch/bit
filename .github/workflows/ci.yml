@@ -92,6 +92,10 @@ jobs:
       # runtime re-runs it and commits the result. Regenerate here and refuse
       # a checkout whose copy drifted from the sources: the drift is caught
       # in CI, not by whoever builds next.
+      - name: Test offline hostname resolution and late cancellation
+        timeout-minutes: 5
+        run: cmake --build build --config Debug --target check-host-connect
+
       - name: Check runtime header drift
         if: runner.os == 'Linux'
         run: |

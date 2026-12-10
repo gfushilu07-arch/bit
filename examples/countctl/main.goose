@@ -1,4 +1,4 @@
-// Send one binary file to countd at a numeric IP address and verify its reply.
+// Send one binary file to countd at an explicit or loopback address and verify its reply.
 import binary;
 import file;
 import net;
@@ -6,8 +6,9 @@ import os;
 import task;
 import time;
 
-const usage = "usage: countctl [--address IP] PORT FILE\n";
+const usage = "usage: countctl [--address IP | --host NAME] PORT FILE\n";
 const limit: i64 = 65536;
+var hostname: u8[>..] = [];
 // The input file is closed before connecting. The single network task only reads these bytes.
 var payload: u8[>..] = [];
 
@@ -69,6 +70,12 @@ async fn exchange(peer: linear net::Socket) -> i64 {
 
 async fn query(address: net::Address) -> i64 {
     async scope g until time::after_ms(5000) {
+        if hostname.len != 0 {
+            match await net::connect(hostname, address.port) {
+                Opened peer => { return await exchange(take peer); },
+                OpenError code => { write_stderr(str("countctl: cannot connect to host (", code, ")\n")); return -1; },
+            }
+        }
         match await net::connect(address) {
             Opened peer => { return await exchange(take peer); },
             OpenError code => { write_stderr(str("countctl: cannot connect (", code, ")\n")); return -1; },
@@ -81,7 +88,8 @@ fn main() {
     let argv = args();
     if argv.len == 2 && argv[1] == "--help" { write_stdout(usage); return; }
     let explicit = argv.len == 5 && argv[1] == "--address";
-    if !explicit && argv.len != 3 { write_stderr(usage); exit(2); }
+    let named = argv.len == 5 && argv[1] == "--host";
+    if !explicit && !named && argv.len != 3 { write_stderr(usage); exit(2); }
     let port, ok = parse_uint(argv[argv.len - 2]);
     if !ok || port == 0 || port > 65535 { write_stderr(usage); exit(2); }
     var address = net::loopback(port as u16);
@@ -89,6 +97,10 @@ fn main() {
         let parsed, valid = net::parse_ip(argv[2], port as u16);
         if !valid { error("invalid numeric IP address"); exit(2); }
         address = parsed;
+    }
+    if named {
+        if argv[2].len == 0 || argv[2].len > 254 { error("invalid hostname length"); exit(2); }
+        hostname.append(argv[2]);
     }
     if !load(argv[argv.len - 1]) { exit(1); }
     match task::run(query(address)) {

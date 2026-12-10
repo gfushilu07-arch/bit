@@ -1486,6 +1486,32 @@ to a `u32` interface index. Its default is zero. Hostnames, interface
 names, whitespace, URI brackets and appended IPv4 ports fail parsing.
 Parsing performs no DNS lookup or socket I/O.
 
+## Connecting to a hostname
+
+`await net::connect(name, port)` takes a byte slice and a `u16` port. It
+returns the same `OpenResult<linear Socket>` as the numeric-address overload.
+The name is copied before suspension. Empty names, embedded NULs and names
+over 254 bytes return an open error. The system resolver supplies IPv4/IPv6
+stream addresses in host order. Each failed connection is closed before the
+next attempt. If every attempt fails, the result carries the last error.
+Use a surrounding timed async scope to limit the whole request. A silent first
+address can use the remaining budget. The implementation attempts one socket
+at a time. Parallel family racing is a separate policy described by RFC 8305.
+
+Cancellation releases the task's wait and reserved socket. If the system is
+already resolving the name, the late callback frees its result without
+accessing the task or connecting. Up to 32 outstanding resolver calls share a
+process-wide admission limit. Exhaustion returns `UV_EBUSY`. When a root ends
+during outstanding OS resolution, a native thread drains the abandoned loop.
+If that thread cannot be created, final loop cleanup waits for the OS call.
+There is no resolver cache in the Sunbit runtime.
+
+The source-tree checks are `cmake --build build --target check-host-connect`
+and `python3 test/countctl_cli.py --exe build/bit`. They exercise a gated
+resolver, a refused first address, a fresh executor and a real loopback server.
+The design follows libuv 1.53.0's result ownership and Tokio 1.54.1's ordered
+address attempts. [libuv DNS](https://github.com/libuv/libuv/blob/v1.53.0/docs/src/dns.rst) · [Tokio TCP](https://docs.rs/tokio/1.54.1/tokio/net/struct.TcpStream.html#method.connect) · [RFC 8305](https://www.rfc-editor.org/rfc/rfc8305) · [SUNB-38](https://multica.ai/sunbit/issues/01a25f16-a8a9-7ec0-addd-c1d779ddba8f)
+
 ## binary
 
 Checked reads and appending writes of external formats, little- and

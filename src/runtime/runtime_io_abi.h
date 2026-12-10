@@ -4,7 +4,7 @@
    it publishes a request and poll delivers its final callback. Cancellation
    does not invoke application callbacks inline. All phases use the creating thread. */
 typedef void (*gs_io_completion)(uint64_t domain, uint64_t job, uint64_t serial, int64_t result);
-enum gs_net_kind { GS_NET_LISTEN, GS_NET_ACCEPT, GS_NET_CONNECT, GS_NET_READ, GS_NET_WRITE, GS_NET_SHUTDOWN };
+enum gs_net_kind { GS_NET_LISTEN, GS_NET_ACCEPT, GS_NET_CONNECT, GS_NET_READ, GS_NET_WRITE, GS_NET_SHUTDOWN, GS_NET_CONNECT_HOST };
 typedef struct {
     uint8_t bytes[16], family;
     uint16_t port;

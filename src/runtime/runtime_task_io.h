@@ -231,7 +231,8 @@ static gs_io_operation *gs_net_prepare(uint64_t driver, uint8_t kind, uint64_t d
     gs_io_operation *r = gs_io_reserve(driver);
     if (!r) return NULL;
     r->net.kind = kind;
-    if (kind != GS_NET_CONNECT && kind != GS_NET_LISTEN) {
+    int connecting = kind == GS_NET_CONNECT || kind == GS_NET_CONNECT_HOST;
+    if (!connecting && kind != GS_NET_LISTEN) {
         gs_task_slot *s = gs_task_lookup(target);
         if (domain != gs_tasks.domain || !s || !s->socket ||
             s->kind != (kind == GS_NET_ACCEPT ? GS_TASK_LISTENER : GS_TASK_SOCKET)) {
@@ -240,7 +241,7 @@ static gs_io_operation *gs_net_prepare(uint64_t driver, uint8_t kind, uint64_t d
         }
         r->net.socket = s->socket;
     }
-    if (kind == GS_NET_LISTEN || kind == GS_NET_CONNECT || kind == GS_NET_ACCEPT) {
+    if (kind == GS_NET_LISTEN || connecting || kind == GS_NET_ACCEPT) {
         gs_task_slot *s = gs_task_allocate(kind == GS_NET_LISTEN ? GS_TASK_LISTENER : GS_TASK_SOCKET);
         if (!s) { gs_task_set_error(gs_task_lookup(gs_tasks.current), GS_TASK_CAPACITY); return NULL; }
         r->net_slot = s->id;
@@ -268,6 +269,19 @@ GS_API void gs_net_start_address(uint64_t driver, uint8_t kind, uint8_t family, 
     r->net.address.scope = scope;
     memcpy(r->net.address.bytes, address.data, 16);
     r->net.backlog = (int)backlog;
+    gs_net_submit(r);
+}
+
+GS_API void gs_net_start_host(uint64_t driver, sl_u8 name, int64_t len, uint16_t port) {
+    gs_io_operation *r = gs_net_prepare(driver, GS_NET_CONNECT_HOST, 0, 0);
+    if (!r) return;
+    if (len <= 0 || len > 254 || len > name.len || memchr(name.data, 0, (size_t)len)) {
+        r->result = -EINVAL; return;
+    }
+    memcpy(r->bytes, name.data, (size_t)len);
+    r->bytes[len] = 0;
+    r->net.bytes = r->bytes;
+    r->net.address.port = port;
     gs_net_submit(r);
 }
 

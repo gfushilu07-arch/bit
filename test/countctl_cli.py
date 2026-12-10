@@ -33,8 +33,10 @@ def listener(address="127.0.0.1"):
         yield sock, str(sock.getsockname()[1])
 
 
-def wire_case(cmd, env, work, source, data, reply, error=None, *, hold_open=False, address=None):
+def wire_case(cmd, env, work, source, data, reply, error=None, *, hold_open=False, address=None, hostname=None):
     options = ["--address", address] if address else []
+    if hostname is not None:
+        options = ["--host", hostname]
     with listener(address or "127.0.0.1") as (sock, port):
         started = time.monotonic()
         p = subprocess.Popen([*cmd, *options, port, source], cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -80,10 +82,12 @@ def suite(cmd, env, work, service):
         p = subprocess.run([*cmd, *args], cwd=work, env=env, capture_output=True, timeout=20)
         result(p.returncode, p.stdout, p.stderr, code, out, error)
 
-    usage = b"usage: countctl [--address IP] PORT FILE\n"
+    usage = b"usage: countctl [--address IP | --host NAME] PORT FILE\n"
     invoke(["--help"], out=usage)
     for port in ["0", "65536", "-1", "abc"]:
         invoke([port, source], 2, error=usage.rstrip())
+    for host in ("", "a" * 255):
+        invoke(["--host", host, "80", source], 2, error=b"invalid hostname length")
     for address in ("localhost", "127.0.0.256", "[::1]", "::1%nope"):
         invoke(["--address", address, "80", source], 2, error=b"invalid numeric IP address")
     with listener() as (sock, port):
@@ -118,6 +122,7 @@ def suite(cmd, env, work, service):
     expected = len(data).to_bytes(4, "big")
     for address in ("127.0.0.1", "::1"):
         wire_case(cmd, env, work, source, data, [expected], address=address)
+    wire_case(cmd, env, work, source, data, [expected], hostname="localhost")
     for reply, error in [
         ([expected[:1], expected[1:3], expected[3:]], None),
         ([expected[:3]], b"incomplete reply"),
@@ -126,7 +131,9 @@ def suite(cmd, env, work, service):
         ([bytes(4)], b"different byte count"),
     ]:
         wire_case(cmd, env, work, source, data, reply, error)
-    wire_case(cmd, env, work, source, data, [expected], b"request timed out", hold_open=True)
+    for hostname in (None, "localhost"):
+        wire_case(cmd, env, work, source, data, [expected], b"request timed out",
+                  hold_open=True, hostname=hostname)
 
 
 def main():

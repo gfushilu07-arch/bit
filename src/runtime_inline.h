@@ -4649,6 +4649,7 @@ GS_API int64_t gs_io_open_error(void);
 GS_API uint64_t gs_io_open_take(void);
 GS_API void gs_io_read_begin(uint64_t driver, uint64_t token, int64_t offset, int64_t size);
 GS_API void gs_net_start_address(uint64_t driver, uint8_t kind, uint8_t family, sl_u8 address, uint16_t port, uint32_t scope, int64_t backlog);
+GS_API void gs_net_start_host(uint64_t driver, sl_u8 name, int64_t len, uint16_t port);
 GS_API void gs_net_start_socket(uint64_t driver, uint8_t kind, uint64_t domain, uint64_t target, sl_u8 bytes, int64_t count);
 GS_API int64_t gs_net_status(void);
 GS_API uint64_t gs_net_take(void);
@@ -4765,9 +4766,9 @@ GS_API uint8_t gs_os_random_bytes(sl_u8 out);
 GS_API uint8_t gs_trim_memory(void);
 /* The shortest digits of a finite double, by magnitude: the ones print
    writes (runtime_impl.h's gs_float_digits), into dig, which holds at least
-   17. Their count, and in *point the power of ten they are a fraction of:
 )GSRT"
-R"GSRT(   they spell 0.d1 d2 ... * 10^*point. 0 for zero, NaN and the infinities.
+R"GSRT(   17. Their count, and in *point the power of ten they are a fraction of:
+   they spell 0.d1 d2 ... * 10^*point. 0 for zero, NaN and the infinities.
    Behind std's float_text::shortest_digits, for json's format_number. */
 GS_API int64_t gs_f64_digits(double x, sl_u8 dig, int64_t *point);
 /* std's slice_pool (stdlib/slice_pool_internal.goose) keeps its freelist in
@@ -6426,7 +6427,7 @@ R"GSRT(/* The native driver owns requests until their completion callback. The t
    it publishes a request and poll delivers its final callback. Cancellation
    does not invoke application callbacks inline. All phases use the creating thread. */
 typedef void (*gs_io_completion)(uint64_t domain, uint64_t job, uint64_t serial, int64_t result);
-enum gs_net_kind { GS_NET_LISTEN, GS_NET_ACCEPT, GS_NET_CONNECT, GS_NET_READ, GS_NET_WRITE, GS_NET_SHUTDOWN };
+enum gs_net_kind { GS_NET_LISTEN, GS_NET_ACCEPT, GS_NET_CONNECT, GS_NET_READ, GS_NET_WRITE, GS_NET_SHUTDOWN, GS_NET_CONNECT_HOST };
 typedef struct {
     uint8_t bytes[16], family;
     uint16_t port;
@@ -8136,7 +8137,8 @@ static gs_io_operation *gs_net_prepare(uint64_t driver, uint8_t kind, uint64_t d
     gs_io_operation *r = gs_io_reserve(driver);
     if (!r) return NULL;
     r->net.kind = kind;
-    if (kind != GS_NET_CONNECT && kind != GS_NET_LISTEN) {
+    int connecting = kind == GS_NET_CONNECT || kind == GS_NET_CONNECT_HOST;
+    if (!connecting && kind != GS_NET_LISTEN) {
         gs_task_slot *s = gs_task_lookup(target);
         if (domain != gs_tasks.domain || !s || !s->socket ||
             s->kind != (kind == GS_NET_ACCEPT ? GS_TASK_LISTENER : GS_TASK_SOCKET)) {
@@ -8145,7 +8147,7 @@ static gs_io_operation *gs_net_prepare(uint64_t driver, uint8_t kind, uint64_t d
         }
         r->net.socket = s->socket;
     }
-    if (kind == GS_NET_LISTEN || kind == GS_NET_CONNECT || kind == GS_NET_ACCEPT) {
+    if (kind == GS_NET_LISTEN || connecting || kind == GS_NET_ACCEPT) {
         gs_task_slot *s = gs_task_allocate(kind == GS_NET_LISTEN ? GS_TASK_LISTENER : GS_TASK_SOCKET);
         if (!s) { gs_task_set_error(gs_task_lookup(gs_tasks.current), GS_TASK_CAPACITY); return NULL; }
         r->net_slot = s->id;
@@ -8175,6 +8177,20 @@ R"GSRT(GS_API void gs_net_start_address(uint64_t driver, uint8_t kind, uint8_t f
     r->net.address.scope = scope;
     memcpy(r->net.address.bytes, address.data, 16);
     r->net.backlog = (int)backlog;
+    gs_net_submit(r);
+}
+
+)GSRT"
+R"GSRT(GS_API void gs_net_start_host(uint64_t driver, sl_u8 name, int64_t len, uint16_t port) {
+    gs_io_operation *r = gs_net_prepare(driver, GS_NET_CONNECT_HOST, 0, 0);
+    if (!r) return;
+    if (len <= 0 || len > 254 || len > name.len || memchr(name.data, 0, (size_t)len)) {
+        r->result = -EINVAL; return;
+    }
+    memcpy(r->bytes, name.data, (size_t)len);
+    r->bytes[len] = 0;
+    r->net.bytes = r->bytes;
+    r->net.address.port = port;
     gs_net_submit(r);
 }
 

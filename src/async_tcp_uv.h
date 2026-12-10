@@ -181,9 +181,12 @@ static void gs_uv_cancel_net(void *request) {
     }
 }
 
+#include "async_host_uv.h"
+
 static int64_t gs_uv_net_start(void *loop, uint64_t domain, uint64_t job, uint64_t serial,
                                gs_net_operation *op, void **request) {
     gs_uv_loop *host = (gs_uv_loop *)loop;
+    if (op->kind == GS_NET_CONNECT_HOST) return gs_uv_host_start(host, domain, job, serial, op, request);
     gs_uv_socket *s = (gs_uv_socket *)op->socket;
     struct sockaddr_storage addr;
     int rc;

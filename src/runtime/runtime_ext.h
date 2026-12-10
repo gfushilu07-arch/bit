@@ -444,6 +444,7 @@ GS_API int64_t gs_io_open_error(void);
 GS_API uint64_t gs_io_open_take(void);
 GS_API void gs_io_read_begin(uint64_t driver, uint64_t token, int64_t offset, int64_t size);
 GS_API void gs_net_start_address(uint64_t driver, uint8_t kind, uint8_t family, sl_u8 address, uint16_t port, uint32_t scope, int64_t backlog);
+GS_API void gs_net_start_host(uint64_t driver, sl_u8 name, int64_t len, uint16_t port);
 GS_API void gs_net_start_socket(uint64_t driver, uint8_t kind, uint64_t domain, uint64_t target, sl_u8 bytes, int64_t count);
 GS_API int64_t gs_net_status(void);
 GS_API uint64_t gs_net_take(void);
