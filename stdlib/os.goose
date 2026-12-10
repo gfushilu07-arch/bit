@@ -31,6 +31,31 @@ extern fn delete_dir(path: const u8[:]) -> bool = "gs_os_remove_dir";     // an 
 // Appends each entry's name and a '\n', sorted bytewise, "." and ".." left out.
 extern fn list_dir(path: const u8[:], out: u8[>..]&) -> bool = "gs_os_list_dir";
 
+enum DirEntryKind { File, Directory, Link, Other }
+struct DirEntry { name: const u8[:], kind: DirEntryKind }
+
+extern fn os_dir_entry_bytes(path: const u8[:], out: u8[>..]&) -> bool = "gs_os_dir_entries";
+
+// Visit the sorted entries after a complete scan. Each name borrows the
+// snapshot during the callback; str(entry.name) makes a retained copy.
+fn each_dir_entry<F>(path: const u8[:]) -> bool {
+    var records: u8[>..] = [];
+    if !os_dir_entry_bytes(path, records) { return false; }
+    var start = 0;
+    for c, i in records {
+        if c == 0 {
+            let tag = records[start];
+            var kind = DirEntryKind.Other;
+            if tag == 'f' { kind = DirEntryKind.File; }
+            else if tag == 'd' { kind = DirEntryKind.Directory; }
+            else if tag == 'l' { kind = DirEntryKind.Link; }
+            F(DirEntry {name: records[start + 1..i], kind: kind});
+            start = i + 1;
+        }
+    }
+    return true;
+}
+
 // Standard streams.
 extern fn read_line(out: u8[>..]&) -> bool = "gs_os_read_line";  // one line of stdin, no newline; false at end
 // Appends a complete line (1), or leaves out unchanged at EOF (0) or on I/O error (-1).

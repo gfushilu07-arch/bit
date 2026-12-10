@@ -1209,6 +1209,7 @@ fn make_dir(path: const u8[:]) -> bool                     // true if one is the
 fn is_dir(path: const u8[:]) -> bool
 fn delete_dir(path: const u8[:]) -> bool                   // an empty one
 fn list_dir(path: const u8[:], out: u8[>..]&) -> bool      // appends each name and '\n', sorted
+fn each_dir_entry<F>(path: const u8[:]) -> bool           // F(DirEntry {name, kind}), sorted
 fn read_line(out: u8[>..]&) -> bool                  // stdin, newline stripped; false at end
 fn read_line_status(out: u8[>..]&) -> i64            // 1 line, 0 clean EOF, -1 read error
 fn read_line_status(out: u8[>..]&, max: i64) -> i64  // also returns -2 for an overlong line
@@ -1321,6 +1322,37 @@ if list_dir("saves", names) {
 }
 if !write_file_atomic("saves/slot1.sav", image) { write_stderr("not saved\n"); }
 ```
+
+`each_dir_entry` visits each immediate child once, in bytewise name order.
+It completes the scan before the first callback. An empty directory succeeds
+with zero callbacks. An enumeration error returns `false` with zero callbacks.
+The entry's `name` is a borrowed basename. Use it inside the callback or copy
+it with `str(it.name)` to retain it. A subsequent open observes the filesystem
+at the time of that open.
+
+```goose
+let ok = each_dir_entry("saves") {
+    match it.kind {
+        File => { print(str("saves/", it.name)); },
+        Directory => { print("directory ", it.name); },
+        Link => {},
+        Other => {},
+    }
+};
+```
+
+POSIX preserves filename bytes, including LF and bytes outside UTF-8.
+Classification examines the entry itself, so a dangling symlink has kind
+`Link` and a FIFO has kind `Other`. Windows converts UTF-16 names to UTF-8.
+A name without a valid UTF-8 representation fails the whole scan. Windows
+symlinks and junctions have kind `Link`; other reparse points have kind
+`Other`. A recursive walker can descend only into `Directory` entries.
+The sorted snapshot follows Go 1.25's directory listing. The fallback for a
+missing POSIX entry type follows the no-follow file type lookup used by Rust.
+[Go ReadDir](https://github.com/golang/go/blob/go1.25.0/src/os/dir.go) ·
+[Rust 1.90 Unix directory entries](https://github.com/rust-lang/rust/blob/1.90.0/library/std/src/sys/fs/unix.rs) ·
+[Windows reparse tags](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-point-tags) ·
+[SUNB-34](https://multica.ai/sunbit/issues/01a25f16-8c02-76ad-b54d-49ce374508b0)
 
 ### Application resources
 

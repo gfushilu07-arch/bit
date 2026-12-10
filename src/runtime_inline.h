@@ -4736,6 +4736,7 @@ GS_API uint8_t gs_os_make_dir(sl_u8 path);
 GS_API uint8_t gs_os_is_dir(sl_u8 path);
 GS_API uint8_t gs_os_remove_dir(sl_u8 path);
 GS_API uint8_t gs_os_list_dir(sl_u8 path, gs_rref out);
+GS_API uint8_t gs_os_dir_entries(sl_u8 path, gs_rref out);
 GS_API void gs_os_write_stdout(sl_u8 s);
 GS_API void gs_os_write_stderr(sl_u8 s);
 GS_API void gs_os_flush_stdout(void);
@@ -4766,9 +4767,9 @@ GS_API uint8_t gs_trim_memory(void);
    17. Their count, and in *point the power of ten they are a fraction of:
    they spell 0.d1 d2 ... * 10^*point. 0 for zero, NaN and the infinities.
    Behind std's float_text::shortest_digits, for json's format_number. */
-GS_API int64_t gs_f64_digits(double x, sl_u8 dig, int64_t *point);
 )GSRT"
-R"GSRT(/* std's slice_pool (stdlib/slice_pool_internal.goose) keeps its freelist in
+R"GSRT(GS_API int64_t gs_f64_digits(double x, sl_u8 dig, int64_t *point);
+/* std's slice_pool (stdlib/slice_pool_internal.goose) keeps its freelist in
    a checked copy of the runtime's span tree (runtime_os.h): `nodes` is a
    node[>..] of GS_SPAN_NODE-byte nodes, and `tree` its header, a field
    beside it. A corrupt tree is reported at `at`, where the program called
@@ -5166,29 +5167,29 @@ GS_API uint8_t gs_os_remove_dir(sl_u8 path) {
 }
 
 )GSRT"
-R"GSRT(/* The names a listing collects before sorting them: NUL-terminated, one
-   after another. */
+R"GSRT(/* Each temporary record is a one-byte kind followed by a NUL-terminated
+   name. Pointers used for sorting are built after the buffer stops growing. */
 typedef struct {
     char *text;
     size_t len, cap, count;
 } gs_os_names;
 
 )GSRT"
-R"GSRT(/* A name with a newline in it cannot be a line of the listing, and is left
-   out. */
-static int gs_os_names_add(gs_os_names *ns, const char *name, size_t n) {
-    if (memchr(name, '\n', n)) return 1;
-    if (ns->len + n + 1 > ns->cap) {
-        size_t cap = ns->cap ? ns->cap * 2 : 4096;
-        while (cap < ns->len + n + 1) cap *= 2;
+R"GSRT(static int gs_os_names_add(gs_os_names *ns, char kind, const char *name, size_t n) {
+    if (n > SIZE_MAX - 2 || ns->len > SIZE_MAX - n - 2) return 0;
+    size_t needed = ns->len + n + 2;
+    if (needed > ns->cap) {
+        size_t cap = ns->cap < 4096 ? 4096 : ns->cap;
+        if (cap < needed) cap = cap <= SIZE_MAX / 2 ? cap * 2 : needed;
+        if (cap < needed) cap = needed;
         char *text = (char *)realloc(ns->text, cap);
         if (!text) return 0;
         ns->text = text;
         ns->cap = cap;
     }
-    memcpy(ns->text + ns->len, name, n);
-    ns->text[ns->len + n] = 0;
-    ns->len += n + 1;
+    ns->text[ns->len] = kind;
+    memcpy(ns->text + ns->len + 1, name, n + 1);
+    ns->len = needed;
     ns->count++;
     return 1;
 }
@@ -5199,27 +5200,54 @@ R"GSRT(static int gs_os_name_order(const void *a, const void *b) {
 }
 
 )GSRT"
-R"GSRT(/* Appends the names in bytewise order, each followed by a newline. */
-static int gs_os_names_put(gs_os_names *ns, gs_rref out) {
+R"GSRT(static int gs_os_names_put(gs_os_names *ns, gs_rref out, int typed) {
     if (!ns->count) return 1;
+    if (ns->count > SIZE_MAX / sizeof(const char *)) return 0;
     const char **v = (const char **)malloc(ns->count * sizeof *v);
     if (!v) return 0;
     size_t i = 0;
-    for (size_t at = 0; at < ns->len; at += strlen(ns->text + at) + 1) v[i++] = ns->text + at;
+    for (size_t at = 0; at < ns->len; at += strlen(ns->text + at + 1) + 2)
+        v[i++] = ns->text + at + 1;
     qsort(v, ns->count, sizeof *v, gs_os_name_order);
     for (i = 0; i < ns->count; i++) {
-        gs_bld_append(out, v[i], (int64_t)strlen(v[i]));
-        gs_bld_append(out, "\n", 1);
+        int64_t len = (int64_t)strlen(v[i]);
+        if (typed) {
+            gs_bld_append(out, v[i] - 1, len + 2);
+        } else {
+            gs_bld_append(out, v[i], len);
+            gs_bld_append(out, "\n", 1);
+        }
     }
     free(v);
     return 1;
 }
 
 )GSRT"
+R"GSRT(#ifndef _WIN32
+static char gs_os_entry_kind(DIR *dir, const struct dirent *entry) {
+#ifdef DT_UNKNOWN
+    switch (entry->d_type) {
+    case DT_REG: return 'f';
+    case DT_DIR: return 'd';
+    case DT_LNK: return 'l';
+    case DT_UNKNOWN: break;
+    default: return 'o';
+    }
+#endif
+    struct stat st;
+    if (fstatat(dirfd(dir), entry->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) return 0;
+    if (S_ISREG(st.st_mode)) return 'f';
+    if (S_ISDIR(st.st_mode)) return 'd';
+    if (S_ISLNK(st.st_mode)) return 'l';
+    return 'o';
+}
+#endif
+
+)GSRT"
 R"GSRT(/* Appends the name of every entry of a directory but "." and "..", sorted
    so that a listing does not depend on the file system; on a failure
    appends nothing. */
-GS_API uint8_t gs_os_list_dir(sl_u8 path, gs_rref out) {
+static uint8_t gs_os_list_directory(sl_u8 path, gs_rref out, int typed) {
     gs_os_char p[GS_OS_PATH_MAX + 2];
     int n = gs_os_native(path, p);
     if (n <= 0) return 0;
@@ -5243,15 +5271,23 @@ GS_API uint8_t gs_os_list_dir(sl_u8 path, gs_rref out) {
     do {
         const wchar_t *w = e.cFileName;
         if (w[0] == '.' && (!w[1] || (w[1] == '.' && !w[2]))) continue;
-        /* A name that is not valid UTF-16 has no UTF-8 spelling, and is left
-           out. */
+        /* Only the legacy line listing skips an unrepresentable name. */
         char name[1024];
         int k = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, w, -1, name, sizeof name,
                                     NULL, NULL);
-        if (k > 1 && !gs_os_names_add(&ns, name, (size_t)k - 1)) ok = 0;
+        if (!k) {
+            if (typed) ok = 0;
+            continue;
+        }
+        if (!typed && strchr(name, '\n')) continue;
+        char kind = 'f';
+        if (e.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+            kind = IsReparseTagNameSurrogate(e.dwReserved0) ? 'l' : 'o';
+        else if (e.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) kind = 'd';
+        if (!gs_os_names_add(&ns, kind, name, (size_t)k - 1)) ok = 0;
     } while (ok && FindNextFileW(h, &e));
     if (ok && GetLastError() != ERROR_NO_MORE_FILES) ok = 0;
-    FindClose(h);
+    if (!FindClose(h)) ok = 0;
 #else
     DIR *d = opendir(p);
     if (!d) return 0;
@@ -5264,16 +5300,28 @@ GS_API uint8_t gs_os_list_dir(sl_u8 path, gs_rref out) {
         }
         const char *w = e->d_name;
         if (w[0] == '.' && (!w[1] || (w[1] == '.' && !w[2]))) continue;
-        if (!gs_os_names_add(&ns, w, strlen(w))) {
+        if (!typed && strchr(w, '\n')) continue;
+        char kind = typed ? gs_os_entry_kind(d, e) : 'o';
+        if (!kind || !gs_os_names_add(&ns, kind, w, strlen(w))) {
             ok = 0;
             break;
         }
     }
-    closedir(d);
+    if (closedir(d) != 0) ok = 0;
 #endif
-    ok = ok && gs_os_names_put(&ns, out);
+    ok = ok && gs_os_names_put(&ns, out, typed);
     free(ns.text);
     return ok ? 1 : 0;
+}
+
+)GSRT"
+R"GSRT(GS_API uint8_t gs_os_list_dir(sl_u8 path, gs_rref out) {
+    return gs_os_list_directory(path, out, 0);
+}
+
+)GSRT"
+R"GSRT(GS_API uint8_t gs_os_dir_entries(sl_u8 path, gs_rref out) {
+    return gs_os_list_directory(path, out, 1);
 }
 
 )GSRT"
