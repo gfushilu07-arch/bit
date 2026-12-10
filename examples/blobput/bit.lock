@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "project": {"name":"blobput","entry":"main.goose"},
+  "roots": ["sqlite"],
+  "packages": [
+    {"name":"sqlite","kind":"path","path":"sqlite","requires":[]}
+  ]
+}

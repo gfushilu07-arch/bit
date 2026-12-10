@@ -1,0 +1,4 @@
+format = 1;
+name = "blobput";
+entry = "main.goose";
+paths = [["sqlite", "sqlite"]];

@@ -1,0 +1,4 @@
+format = 1;
+name = "blobget";
+entry = "main.goose";
+paths = [["sqlite", "../blobput/sqlite"]];

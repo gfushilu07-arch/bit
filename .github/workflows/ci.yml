@@ -132,6 +132,7 @@ jobs:
           python test/projtest_cli.py --exe "$compiler"
           python test/safety_boundaries.py --exe "$compiler"
           python test/dbtables_cli.py --exe "$compiler"
+          python test/sqlite_batch_cli.py --exe "$compiler"
           python test/project_deps_cli.py --exe "$compiler"
           python test/project_lsp.py --exe "$compiler"
           python test/project_lock.py --exe "$compiler"
