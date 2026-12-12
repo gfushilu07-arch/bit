@@ -153,7 +153,10 @@ string ReadObject(const fs::path &path, const string &kind, const string &oid) {
         auto n = (size_t)min<uintmax_t>(left, sizeof buf);
         if (fread(buf, 1, n, input.get()) != n) throw CompileError { cat("short read at ", path.string()) };
         digest.Update({ buf, n });
-        if (kind != "blob") body.append(buf, n);
+        // A commit can have a very large message. Hash every byte but
+        // keep only the leading "tree <oid>\n" for the graph walk.
+        if (kind == "tree") body.append(buf, n);
+        else if (kind == "commit" && body.empty()) body.append(buf, min(n, oid.size() + 6));
         left -= n;
     }
     if (fgetc(input.get()) != EOF || ferror(input.get()) || digest.Finish() != oid)
@@ -203,7 +206,9 @@ struct VendorTree {
                 if (batch) {
                     batch->Copy("blob", child, path);
 #ifndef _WIN32
-                    fs::permissions(path, fs::perms(executable ? 0755 : 0644));
+                    // fopen already applied the user's umask. Restore only
+                    // the executable bits that Git actually records.
+                    if (executable) fs::permissions(path, fs::perms(0111), fs::perm_options::add);
 #endif
                 } else {
 #ifndef _WIN32
@@ -311,10 +316,22 @@ void ExportVendor(const string &destination, const string &lock, const vector<Ve
     VendorHash sha(false);
     sha.Update(lock);
     auto marker = cat("sunbit-vendor-v1\nlock-sha256 ", sha.Finish(), "\n");
+    // A case alias of the edit journal would make a project appear to
+    // have an unfinished edit after an otherwise successful export.
+    auto reserved = [](const fs::path &part) {
+        auto name = part.string();
+#ifdef _WIN32
+        while (!name.empty() && (name.back() == '.' || name.back() == ' ')) name.pop_back();
+#endif
+        auto key = NameKey(name);
+        return key == NameKey(".bit.lock.guard") || key == NameKey(".bit.edit.pending");
+    };
+    if (reserved(dest.filename()))
+        throw CompileError { cat("cannot export inside ", destination, ": choose another --output DIR") };
     // Never create files inside a previous export, even via a parent alias.
     auto parent = fs::weakly_canonical(dest.parent_path());
     for (auto p = parent; p != p.root_path(); p = p.parent_path()) {
-        if (p.filename() == ".bit.lock.guard" || p.filename() == ".bit.edit.pending" ||
+        if (reserved(p.filename()) ||
             (fs::is_regular_file(p / "FORMAT") && fs::is_directory(p / "objects") && fs::is_directory(p / "src")))
             throw CompileError { cat("cannot export inside ", p.string(), ": choose another --output DIR") };
     }

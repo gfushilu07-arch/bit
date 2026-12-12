@@ -48,7 +48,9 @@ def exercise(bit, work):
     (repo / "资料 数据.bin").write_bytes(data)
     (repo / "empty").write_bytes(b"")
     git(env, repo, "add", ".")
-    git(env, repo, "commit", "-qm", "binary fixture")
+    message = work / "long-message"
+    message.write_bytes(b"large commit message\n" * 8192)
+    git(env, repo, "commit", "-qF", message)
     oid = git(env, repo, "rev-parse", "HEAD")
     missing = (work / "never-fetched").as_uri()
     deps = [["dep", repo.as_uri(), "HEAD"], ["unused", missing, "HEAD"]]
@@ -94,8 +96,23 @@ def exercise(bit, work):
     assert (out / "FORMAT").stat().st_mtime_ns == stamp
     assert inventory(out, original) == baseline
     run(env, app, *cmd, "--output", "vendor/src/nested", error=b"cannot export inside")
-    run(env, app, *cmd, "--output", ".bit.edit.pending/new", error=b"cannot export inside")
+    for name in (".bit.edit.pending/new", ".BIT.EDIT.PENDING", ".BIT.LOCK.Guard", ".Bit.Edit.Pending/new"):
+        run(env, app, *cmd, "--output", name, error=b"cannot export inside")
     assert not journal.exists()
+    run(env, app, bit, "check", "--locked", "--offline")
+    if os.name != "nt":
+        private = work / "private"
+        subprocess.run([*cmd, "--output", private, "--offline"], cwd=app, env=env, umask=0o077,
+                       capture_output=True, check=True, timeout=60)
+        assert not (private / "src" / oid / "empty").stat().st_mode & 0o077
+    # Only the tree line is needed by the reader, but all message bytes
+    # contribute to the commit identity, even beyond the first I/O block.
+    commit = out / "objects" / oid
+    body = commit.read_bytes()
+    assert len(body) > 65536
+    commit.write_bytes(body[:-1] + b"!")
+    run(env, app, *cmd, error=b"commit does not match")
+    commit.write_bytes(body)
     user_file = out / "notes"
     user_file.write_bytes(b"preserve this")
     run(env, work, *cmd, error=b"--output")

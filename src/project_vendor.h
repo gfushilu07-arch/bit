@@ -31,8 +31,7 @@ struct ProjectVendor {
         namespace fs = filesystem;
         auto dir = (fs::path(path).parent_path() / (output.empty() ? "vendor" : output)).lexically_normal();
         if (!dir.has_filename() && dir != dir.root_path()) dir = dir.parent_path();
-        if (!dir.is_absolute() || dir == dir.root_path() || dir.filename() == ".bit.lock.guard" ||
-            dir.filename() == ".bit.edit.pending")
+        if (!dir.is_absolute() || dir == dir.root_path())
             throw CompileError { cat("invalid vendor destination ", dir.string()) };
         output = dir.generic_string();
         SetEnvVar("GIT_NO_LAZY_FETCH", "1");
