@@ -188,9 +188,9 @@ python3 bench/project_snapshot.py --exe build/snapshot/bit
 
 [Cargo 0.91.0](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/cargo_update.rs#L170-L183) 在解析后报告变动，dry run 跳过写锁。[uv 0.9.5](https://github.com/astral-sh/uv/blob/0.9.5/crates/uv/src/commands/project/lock.rs#L355-L391) 让预览和写入共用解析器。[Go 1.25.0](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modload/init.go#L1871-L1886) 在文件锁内检查读入时的原文，拒绝覆盖并发编辑。Sunbit 沿用已有的 Git、编译器和原生工具链，以独立工程副本复用 `bit lock --update` 和项目测试，无需增加另一套选版器或引入包管理器运行时。
 
-1. 先用原锁说明目标包的来源和生产、测试两条路径。复制工程及锁内已有的外部路径包，跳过 Git 元数据、写锁协调文件和当前缓存。拒绝链接、特殊文件、位于工程外的入口和包含整个工程的祖先目录包。临时目录放在用户选定的缓存盘中。
+1. 先用原锁说明目标包的来源和生产、测试两条路径。复制工程及当前清单已声明且存在的外部路径目录，让新版本能首次引入这些依赖。源码直接声明的路径沿用原锁位置，跳过 Git 元数据、写锁协调文件和当前缓存。拒绝链接、特殊文件、位于工程外的入口和包含整个工程的祖先目录包。临时目录放在用户选定的缓存盘中。
 2. 用原清单在副本中重新选择一个 Git 或注册表依赖，展示旧、新提交与版本，并逐作用域列出额外变动的节点和边。根清单未授权的新传递依赖仍会报错。随后离线运行检查、原生构建及 JIT 与原生两套测试。一套测试断言失败时继续跑另一套。两套使用不同目录，避免生成的相对路径文件影响另一次测试。没有用例就显示未验证，不提供采纳 ID。
-3. 对包名、清单原文、原锁和完整候选锁逐段加字节长度，调用 [Git hash-object --no-filters](https://git-scm.com/docs/git-hash-object) 生成比较用 ID，不写入 Git 对象库。ID 便于核对选择，不能证明代码来源可信。显式采纳时重新解析，ID 一致才按当前源码重跑验证。最后取得 `.bit.lock.guard`，复查原清单和锁字节，调用现有的同目录原子替换。网络访问与测试期间不占用原工程写锁。未使用协调文件的外部编辑器仍应避免在最终替换瞬间保存。
+3. 对包名、清单原文、原锁和完整候选锁逐段加字节长度，调用 [Git hash-object --no-filters](https://git-scm.com/docs/git-hash-object) 生成比较用 ID，不写入 Git 对象库。ID 便于核对选择，不能证明代码来源可信。显式采纳时重新解析，ID 一致才按当前源码重跑验证。最后取得 `.bit.lock.guard`，重新核对测试列表、已复制的源码及构建配置、原清单和锁字节，调用现有的同目录原子替换。网络访问与测试期间不占用原工程写锁。未使用协调文件的外部编辑器仍应避免在最终替换瞬间保存。
 4. 正常退出回收副本和工程专用的构建产物，复用共享 Git 检出与运行时缓存。强制终止后可能遗留工作目录和仍在运行的子进程。重试使用新目录，旧子进程只持有副本，不能代替驱动发布锁。副本没有限制测试进程的系统权限，运行前需信任项目、依赖与构建脚本。
 
-执行 `python3 test/project_upgrade.py --exe build/bit`。用例覆盖上表反例、撤回 1.6.0 后验证 1.5.0、标签移动、离线缺包、测试缺失、原清单或锁被并发编辑、终止采纳进程后重试、传递包授权和失败位置。Windows 另验证诊断经两层子进程转发后保持原有换行，按 [MSVC 的流模式说明](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/setmode?view=msvc-170) 在转发期间切换为二进制并恢复。
+执行 `python3 test/project_upgrade.py --exe build/bit`。用例覆盖上表反例、撤回 1.6.0 后验证 1.5.0、标签移动、离线缺包、测试缺失、原清单或锁被并发编辑、终止采纳进程后重试、新增和迁移外部路径包、等待写锁期间修改源码、传递包授权和失败位置。Windows 另验证诊断经两层子进程转发后保持原有换行，按 [MSVC 的流模式说明](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/setmode?view=msvc-170) 在转发期间切换为二进制并恢复。

@@ -332,8 +332,10 @@ original lock alone. `bit lock --update NAME` remains the direct update
 command without these checks.
 
 **Scope and storage.** Use an entry inside the manifest directory. Ordinary
-files, test fixtures and locked sibling path packages are copied under the
-selected cache. Keep space for two copies and temporary build products.
+files, test fixtures and existing sibling path packages declared in the
+manifest or referenced by a source-only lock entry are copied under the
+selected cache. A new transitive import can use a previously unreachable
+declaration. Keep space for two copies and temporary build products.
 The copier skips Git metadata, writer guards and the active cache. Links,
 special files and path packages containing the project are unsupported.
 Path packages have no release to upgrade. The resolver needs Git.

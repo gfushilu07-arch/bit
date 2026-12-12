@@ -237,6 +237,49 @@ def check(bit, work):
     assert direct_lock.read_bytes() == pinned
     print("Git ref movement, missing offline checkout and transitive changes passed", flush=True)
 
+    # A newly reached path may live outside the application tree. Only
+    # the current manifest knows where to find it, even after a move.
+    (lib / "demojson.goose").write_text('import child;\nnamespace demojson;\n'
+                                       'fn accepts_depth(d: i64) -> bool { return d <= child::limit(); }\n')
+    git(lib, "tag", "-f", "stable", commit(lib, "path dependency"))
+    paths = 'paths = [["child", "../child"], ["unused", "../not-created"]];\n'
+    direct_manifest.write_text(config + paths)
+    delta = run(cmd, cwd=direct, env=env)
+    ticket = verified(delta)
+    assert b'path "../child"' in delta.stdout and direct_lock.read_bytes() == pinned, delta
+
+    # Hold the same writer lock as bit lock until the last verification
+    # pass has finished, then change a real input while --apply waits.
+    with (direct / ".bit.lock.guard").open("a+b") as guard:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(guard.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(guard, fcntl.LOCK_EX)
+        proc = subprocess.Popen([*cmd, "--apply", ticket], cwd=direct, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        for line in proc.stdout:
+            if b"test native: passed" in line:
+                break
+        else:
+            raise AssertionError(proc.communicate(timeout=10))
+        time.sleep(0.2)
+        source = child / "child.goose"
+        saved = source.read_bytes()
+        source.write_bytes(saved + b"\n")
+    out, err = proc.communicate(timeout=30)
+    assert proc.returncode == 1 and b"source changed" in err and direct_lock.read_bytes() == pinned, (out, err)
+    source.write_bytes(saved)
+    run([*cmd, "--apply", ticket], cwd=direct, env=env)
+    run([bit, "check", "--locked", "--offline"], cwd=direct, env=env)
+    child.rename(work / "moved-child")
+    direct_manifest.write_text(config + paths.replace("../child", "../moved-child"))
+    moved = run(cmd, cwd=direct, env=env)
+    verified(moved)
+    assert b'path "../moved-child"' in moved.stdout, moved
+    print("New and moved path dependencies and edits while waiting to adopt passed", flush=True)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

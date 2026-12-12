@@ -65,14 +65,23 @@ struct UpgradeWorkspace {
         // Mirror external path packages without copying the intervening
         // ancestors (which may include an entire home directory).
         set<fs::path> roots { root };
+        auto mirror = [&](const string &name, const string &relative) {
+            auto path = (root / relative).lexically_normal();
+            if (!path.has_filename()) path = path.parent_path();
+            if (inside(path, root)) return;
+            if (path.root_path() != root.root_path() || inside(root, path))
+                throw CompileError { cat("cannot isolate ancestor package ", name) };
+            // Unused declarations need not exist. Let the resolver report
+            // missing directories only when it actually needs the package.
+            if (fs::exists(path)) roots.insert(path);
+        };
+        // New transitive imports can reach an as-yet unlocked declaration.
+        // A current declaration also supersedes an old location in the lock.
+        for (const auto &[name, p] : project.packages)
+            if (p.source.ispath) mirror(name, p.source.text);
         for (auto graph : { &old.previous, &old.previous_tests }) {
             for (const auto &[name, p] : graph->packages) {
-                if (!p.path.starts_with("../") && p.path != "..") continue;
-                auto path = (root / p.path).lexically_normal();
-                if (!path.has_filename()) path = path.parent_path();
-                if (path.root_path() != root.root_path() || inside(root, path))
-                    throw CompileError { cat("cannot isolate ancestor package ", name) };
-                roots.insert(path);
+                if (!p.path.empty() && !project.packages.contains(name)) mirror(name, p.path);
             }
         }
         auto base = root;
@@ -222,11 +231,14 @@ inline int RunProjectUpgrade(const string &exe, const vector<string> &args) try 
         UpgradeReport("unverified: no tests found, not applied");
         return apply.empty() ? 0 : 1;
     }
-    auto tests = [&](const string &backend) {
-        auto passed = run("test " + backend, { exe, "test", "--" + backend });
+    auto verify_sources = [&] {
         if (ProjectTestsIn(cwd) != entries || ProjectTestsIn(root) != entries)
             throw CompileError { "test list changed during upgrade" };
         work.VerifySources();
+    };
+    auto tests = [&](const string &backend) {
+        auto passed = run("test " + backend, { exe, "test", "--" + backend });
+        verify_sources();
         return passed;
     };
     // Native tests must not inherit files produced by JIT tests.
@@ -249,6 +261,7 @@ inline int RunProjectUpgrade(const string &exe, const vector<string> &args) try 
     }
     // Don't hold the project writer lock during network access or tests.
     FileLock guard(root + ".bit.lock.guard", "waiting for bit lock");
+    verify_sources();
     verify_copy();
     verify();
     if (!sunbit_write_file_atomic(lock.c_str(), candidate->data(), candidate->size()))
