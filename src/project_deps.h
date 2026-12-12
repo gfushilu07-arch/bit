@@ -3,82 +3,143 @@
 
 namespace goose {
 
-inline string ProjectDepsText(const ProjectLock &application, const string &why, const ProjectLock *tests = nullptr) {
-    ProjectLock combined;
-    if (tests) {
-        combined = application;
-        combined.Include(*tests);
+// Both renderers use the same reverse-reachable subgraph. Resolve each
+// scope independently before merging: a shared package can import different
+// children in the modules used by the application and its tests.
+struct ProjectDeps {
+    enum Scope : unsigned { Application = 1, Tests = 2 };
+    struct Node {
+        const LockedPackage *source = nullptr;  // Owned by the decoded lock.
+        unsigned scopes = 0, direct = 0;
+    };
+    map<string, Node> nodes;
+    // An empty parent denotes a root. Lock package names are nonempty.
+    map<string, map<LockRequirement, unsigned>> edges;
+
+    void Collect(const ProjectLock &graph, Scope scope, const string &why, bool json) {
+        set<string> selected;
+        if (!why.empty()) {
+            if (!graph.packages.contains(why)) return;
+            map<string, vector<string>> parents;
+            for (const auto &[name, node] : graph.packages)
+                for (const auto &edge : node.requires_packages) parents[edge.name].push_back(name);
+            selected.insert(why);
+            vector<string> pending { why };
+            while (!pending.empty()) {
+                auto name = std::move(pending.back());
+                pending.pop_back();
+                for (const auto &parent : parents[name])
+                    if (selected.insert(parent).second) pending.push_back(parent);
+            }
+        }
+        auto keep = [&](const string &name) { return why.empty() || selected.contains(name); };
+        bool report_edges = json || !why.empty();
+        for (const auto &[name, package] : graph.packages) {
+            if (!keep(name)) continue;
+            auto &node = nodes[name];
+            node.source = &package;  // ProjectLock::Decode checked shared identities.
+            node.scopes |= scope;
+            if (report_edges)
+                for (const auto &edge : package.requires_packages)
+                    if (keep(edge.name)) edges[name][edge] |= scope;
+        }
+        for (const auto &edge : graph.roots) {
+            if (!keep(edge.name)) continue;
+            nodes.at(edge.name).direct |= scope;
+            if (report_edges) edges[""][edge] |= scope;
+        }
     }
-    const auto &lock = tests ? combined : application;
-    auto quote = [](const string &value) {
+
+    static string Quote(const string &value) {
         string text;
         JsonQuote(text, value);
         return text;
-    };
-    if (!why.empty() && !lock.packages.contains(why))
-        throw CompileError { cat("no package ", quote(why), " in bit.lock") };
-
-    string out = cat("project ", quote(lock.name), "\n");
-    if (lock.packages.empty()) return out + "no locked dependencies\n";
-    for (const auto &[name, node] : lock.packages) {
-        if (!why.empty() && name != why) continue;
-        auto root = lock.roots.lower_bound(LockRequirement { name });
-        bool direct = root != lock.roots.end() && root->name == name;
-        if (!application.packages.contains(name)) out += "test-";
-        Append(out, direct ? "direct " : "transitive ", quote(name));
-        if (!node.path.empty()) Append(out, " path ", quote(node.path));
-        else if (node.registry.empty()) Append(out, " git ", quote(node.url), " ref ", quote(node.ref),
-                                               " commit ", node.commit);
-        else Append(out, " release ", quote(node.version), " source ", quote(node.url), " commit ", node.commit,
-                    " index ", quote(node.registry), " index-commit ", node.index_commit);
-        out += '\n';
     }
-    if (why.empty()) return out;
 
-    // A shared package can reach different children in its application and
-    // test modules. Trace each graph before combining the reported edges.
-    map<string, set<LockRequirement>> paths;
-    auto collect = [&](const ProjectLock &graph, set<LockRequirement> &roots) {
-        if (!graph.packages.contains(why)) return;
-        map<string, vector<pair<string, const LockRequirement *>>> parents;
-        for (const auto &[name, node] : graph.packages)
-            for (const auto &edge : node.requires_packages) parents[edge.name].emplace_back(name, &edge);
-        set<string> seen { why };
-        vector<string> pending { why };
-        while (!pending.empty()) {
-            auto name = std::move(pending.back());
-            pending.pop_back();
-            for (const auto &[parent, edge] : parents[name]) {
-                paths[parent].insert(*edge);
-                if (seen.insert(parent).second) pending.push_back(parent);
-            }
-        }
-        for (const auto &edge : graph.roots)
-            if (seen.contains(edge.name)) roots.insert(edge);
-    };
-    set<LockRequirement> app_roots, test_roots;
-    collect(application, app_roots);
-    if (tests) collect(*tests, test_roots);
-    auto edges = [&](const string &from, const set<LockRequirement> &requirements) {
-        for (const auto &edge : requirements) {
-            Append(out, from, " -> ", quote(edge.name));
-            if (!edge.path.empty()) Append(out, " path ", quote(edge.path));
-            if (!edge.url.empty()) Append(out, " git ", quote(edge.url), " ref ", quote(edge.ref));
+    string Text(const string &project, const string &why) const {
+        string out = cat("project ", Quote(project), "\n");
+        if (nodes.empty()) return out + "no locked dependencies\n";
+        for (const auto &[name, item] : nodes) {
+            if (!why.empty() && name != why) continue;
+            auto &node = *item.source;
+            if (!(item.scopes & Application)) out += "test-";
+            Append(out, item.direct ? "direct " : "transitive ", Quote(name));
+            if (!node.path.empty()) Append(out, " path ", Quote(node.path));
+            else if (node.registry.empty()) Append(out, " git ", Quote(node.url), " ref ", Quote(node.ref),
+                                                   " commit ", node.commit);
+            else Append(out, " release ", Quote(node.version), " source ", Quote(node.url), " commit ", node.commit,
+                        " index ", Quote(node.registry), " index-commit ", node.index_commit);
             out += '\n';
         }
-    };
-    edges("project", app_roots);
-    edges("tests", test_roots);
-    for (const auto &[name, requirements] : paths) edges(quote(name), requirements);
-    return out;
-}
+        auto emit = [&](const string &from, const LockRequirement &edge) {
+            Append(out, from, " -> ", Quote(edge.name));
+            if (!edge.path.empty()) Append(out, " path ", Quote(edge.path));
+            if (!edge.url.empty()) Append(out, " git ", Quote(edge.url), " ref ", Quote(edge.ref));
+            out += '\n';
+        };
+        for (const auto &[parent, children] : edges) {
+            if (parent.empty()) {
+                for (auto scope : { Application, Tests })
+                    for (const auto &[edge, scopes] : children)
+                        if (scopes & scope) emit(scope == Application ? "project" : "tests", edge);
+            } else {
+                for (const auto &[edge, scopes] : children) emit(Quote(parent), edge);
+            }
+        }
+        return out;
+    }
+
+    string JsonReport(const ProjectLock &app, const string &why, bool tests) const {
+        JsonOut j;
+        j.BeginObject();
+        j.Member("format", 1);
+        j.Key("project"); j.BeginObject();
+        j.Member("name", app.name);
+        j.Member("entry", app.entry);
+        j.EndObject();
+        j.Member("include_tests", tests);
+        j.Key("why");
+        if (why.empty()) j.Null(); else j.Str(why);
+        j.Key("packages"); j.BeginArray();
+        for (auto &[name, item] : nodes) {
+            j.BeginObject();
+            j.Member("name", name);
+            ProjectLock::EncodeSource(j, *item.source);
+            j.Key("scopes"); j.BeginObject();
+            if (item.scopes & Application) j.Member("application", item.direct & Application ? "direct" : "transitive");
+            if (item.scopes & Tests) j.Member("tests", item.direct & Tests ? "direct" : "transitive");
+            j.EndObject();
+            j.EndObject();
+        }
+        j.EndArray();
+        j.Key("edges"); j.BeginArray();
+        for (auto &[parent, children] : edges) {
+            for (auto &[edge, scopes] : children) {
+                j.BeginObject();
+                j.Key("from");
+                if (parent.empty()) j.Null(); else j.Str(parent);
+                j.Member("to", edge.name);
+                ProjectLock::EncodeQualifier(j, edge);
+                j.Key("scopes"); j.BeginArray();
+                if (scopes & Application) j.Str("application");
+                if (scopes & Tests) j.Str("tests");
+                j.EndArray();
+                j.EndObject();
+            }
+        }
+        j.EndArray();
+        j.EndObject();
+        return j.s + "\n";
+    }
+};
 
 inline int RunProjectDeps(const vector<string> &args) {
     string manifest, why;
-    bool tests = false;
+    bool tests = false, json = false;
     for (size_t i = 0; i < args.size(); ++i) {
         const auto &arg = args[i];
         if (arg == "--locked" || arg == "--offline") continue;
+        if (arg == "--json" && !json) { json = true; continue; }
         if (arg == "--tests") { tests = true; continue; }
         if (arg == "--project" || arg == "--why") {
             auto &value = arg == "--why" ? why : manifest;
@@ -94,8 +155,13 @@ inline int RunProjectDeps(const vector<string> &args) {
         auto project = ReadProject(manifest.empty() ? "bit.project" : manifest, {}, ProjectFiles::ManifestOnly);
         ProjectResolution reader(project, ProjectResolution::UseLock);
         reader.Read();
-        auto report = ProjectDepsText(reader.previous, why, tests ? &reader.previous_tests : nullptr);
-        if (fputs(report.c_str(), stdout) == EOF || fflush(stdout) == EOF)
+        ProjectDeps deps;
+        deps.Collect(reader.previous, ProjectDeps::Application, why, json);
+        if (tests) deps.Collect(reader.previous_tests, ProjectDeps::Tests, why, json);
+        if (!why.empty() && deps.nodes.empty())
+            throw CompileError { cat("no package ", ProjectDeps::Quote(why), " in bit.lock") };
+        auto report = json ? deps.JsonReport(reader.previous, why, tests) : deps.Text(reader.previous.name, why);
+        if (fputs(report.c_str(), stdout) == EOF || fflush(stdout) == EOF || ferror(stdout))
             throw CompileError { cat("cannot write dependency report: ", strerror(errno)) };
         return 0;
     } catch (const CompileError &e) {

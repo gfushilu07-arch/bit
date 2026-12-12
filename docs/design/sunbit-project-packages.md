@@ -200,11 +200,23 @@ Go 1.25 的 `go test -list` 支持按名称列举顶层测试。Catch2 3.8.1 支
 
 ### 查询锁定依赖及其来源
 
-`bit deps [--project FILE] [--why PACKAGE] [--locked] [--offline]` 读取清单和同目录的一份 `bit.lock` 快照。沿用格式 1、2 的解码和图校验，并核对项目名称与入口。命令展示上次成功锁定的结果，所以即使入口源码、工作树、Git 仓库和缓存都已移走，仍可查询。检查当前源码与锁是否一致用 `bit check --locked`。
+`bit deps [--project FILE] [--why PACKAGE] [--tests] [--json] [--locked] [--offline]` 读取清单和同目录的一份 `bit.lock` 快照。沿用格式 1 至 3 的解码和图校验，并核对项目名称与入口。命令展示上次成功锁定的结果，所以即使入口源码、工作树、Git 仓库和缓存都已移走，仍可查询。检查当前源码与锁是否一致用 `bit check --locked`。
 
 默认按包名列出每个选定的包一次。凡是出现在锁的根依赖中的都标为直接依赖，其余为传递依赖。路径包报告相对路径，Git 包报告仓库、请求的 ref 和已解析源码提交；注册表包另列版本、索引地址与索引提交。`--why` 先给出目标包的同一条记录，再由目标沿反向边查找所有上游，按父包和子包名输出这部分图。项目根与同名包有不同标记。不同请求 ref 或路径形成的边保留各自限定；共享子图和环中的每条锁边只输出一次。空图查询成功，未知包、缺锁、坏锁及工程身份不符均退出 1。
 
 Go 1.25 的 `go mod why` 选择一条最短导入链。Cargo 随 Rust 1.90 发布的 `cargo tree --invert` 展开反向依赖，并对重复子树做标记。Sunbit 需要同时解释菱形的两支，采用反向可达子图，不逐条展开可能成倍增长的完整路径。直接复用锁中已解析的版本、源码与索引身份，避免为了回答查询而重新解析依赖。这也保留了锁作为可独立审阅快照的用途。[Go 1.25 实现](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modcmd/why.go) · [Cargo 1.90 用法](https://github.com/rust-lang/cargo/blob/rust-1.90.0/src/doc/man/cargo-tree.md) · [七种包管理器锁文件的实证研究](https://arxiv.org/abs/2505.04834) · [锁文件格式的设计取舍](https://nesbitt.io/2026/01/17/lockfile-format-design-and-tradeoffs.html)
+
+#### 供工具读取的依赖图 · 2026-12-12
+
+[SUNB-46](https://multica.ai/sunbit/issues/01a26975-5771-757a-9c70-805d76df5853) 让 CI 或 AI 工具能逐项比较两份锁。报告格式 1 与输入锁版本分别演进。每个包名只有一个已验证的来源，直接复用锁的来源和边限定字段编码，保留锁内的相对路径及原始 URL。查询不会添加缓存路径、猜测版本范围或访问索引寻找新版本。[字段和示例](../packages.md#reading-a-graph-from-a-script)
+
+[Cargo 0.91.0 的 metadata](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/cargo_output_metadata.rs#L62-L96) 分开描述包与解析结果，并为输出设置版本。[Go 1.25.0 的 mod graph](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modcmd/graph.go#L23-L84) 输出依赖边，便于找出同一目标的多个父节点。[npm CLI 11.6.2 的 ls](https://github.com/npm/cli/blob/v11.6.2/lib/commands/ls.js) 借助 Arborist 与 treeverse 遍历依赖树。Sunbit 已有按名称索引的锁图，采用独立的包表和边表，避免引入树遍历依赖或在菱形分支中重复输出整包。锁格式研究和作者对格式取舍的讨论也区分了版本选择与可复现的来源信息。[锁文件研究 v3](https://arxiv.org/abs/2505.04834v3) · [Andrew Nesbitt，2026-01-17](https://nesbitt.io/2026/01/17/lockfile-format-design-and-tradeoffs.html)
+
+文本和 JSON 共用同一段追溯逻辑。默认只读应用图，`--tests` 加入测试图。假设应用经 `dep` 引用 `leaf`，测试经 `extra` 引用 `dep` 的另一个模块并访问 `oracle`。若先合图再追溯，会错误地得到应用依赖 `oracle` 的结论。因此 `--why` 在各图内分别计算反向可达集合，最后合并父包、目标和限定完全相同的边。JSON 保留各自的作用域和祖先包记录，根节点用 `null` 表示。文本维持原有的根标记与目标摘要。
+
+复审时发现通用 JSON 读取器会接受 `+1`、`01`、`0x1` 和未转义的换行。参照 [RFC 8259 第 6、7 节](https://www.rfc-editor.org/rfc/rfc8259.html#section-6) 和 [Go 1.25.0 的数字扫描](https://github.com/golang/go/blob/go1.25.0/src/encoding/json/scanner.go#L382-L458)，转换数字前先核对语法，字符串内的控制字符必须转义。锁解码另行拒绝无效 UTF-8 和孤立代理码，避免输出时不同的包名变成同一个替换字符。LSP 继续按 UTF-16 单元处理孤立代理码。
+
+运行 `python3 test/project_deps_cli.py --exe build/bit` 验证无源码、无 Git、空缓存时的三代锁、环、菱形、跨图去重、错误退出和锁字节不变。运行 `python3 test/project_test_cli.py --exe build/bit` 从真实工程生成格式 3 的锁，交叉检查两种作用域的直接和传递关系。
 
 ### 编辑器选择工程与原生调试 · 2026-12-04
 

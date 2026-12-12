@@ -322,6 +322,56 @@ since changed. Use `bit check --locked` to verify the source tree against them.
 A valid empty graph lists no dependencies. An unknown package, invalid lock or
 mismatch with the manifest's project name or entry exits with status 1.
 
+#### Reading a graph from a script
+
+With the source-built compiler, run the following from the repository root.
+
+```sh
+build/bit deps --json --project examples/packidx/bit.project
+```
+
+The command writes one UTF-8 JSON object to stdout. Here it is formatted
+for readability.
+
+```json
+{
+  "format": 1,
+  "project": {"name": "packidx", "entry": "main.goose"},
+  "include_tests": false,
+  "why": null,
+  "packages": [
+    {"name": "packindex", "kind": "path", "path": "packindex",
+     "scopes": {"application": "direct"}}
+  ],
+  "edges": [
+    {"from": null, "to": "packindex", "scopes": ["application"]}
+  ]
+}
+```
+
+Check the exit status before reading stdout. Query errors go to stderr.
+`format` versions the report independently of the lock. Readers should check
+for format 1 and ignore additional fields. An empty graph has two empty arrays.
+
+- `packages` contains one record per name, sorted by name. The source fields
+  mirror the lock. A `path` package has a relative `path`. A `git` package has
+  `url`, `ref`, `objectFormat` and `commit`. A `release` package has `url`,
+  `objectFormat`, `commit`, `version`, `registry` and `indexCommit`. Recorded
+  URLs, including local `file:` URLs, are preserved. No cache paths are added.
+- Each package's `scopes` maps each graph in which it appears to `direct`
+  (a root requirement) or `transitive`. `--tests` sets `include_tests` to
+  true and includes the test graph if present. A package may be direct in
+  the application and transitive in tests.
+- `edges` uses package names as endpoints. A null `from` denotes a graph
+  root. An import may specify a `path` or a pair of `url` and `ref`. Edges
+  sort by parent (roots first), target, path, URL and ref. Identical edges
+  list their scopes once, in `application`, `tests` order. When following a
+  chain, keep the same scope throughout.
+- `--why NAME` sets `why` to the target name and returns the target and all
+  its ancestors, including their package records. Each graph is traced
+  independently. Only scopes and edges that lead to the target are included.
+  A test-only target requires `--tests`.
+
 ## 1. Running and building
 
 `goose foo.goose` (or `goose run foo.goose`) compiles the program into the

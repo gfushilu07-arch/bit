@@ -171,6 +171,7 @@ struct JsonReader {
             auto c = *p++;
             if (!c) Fail("unterminated string");
             if (c == '"') return s;
+            if ((uint8_t)c < 0x20) Fail("unescaped control character in string");
             if (c != '\\') { s += c; continue; }
             c = *p++;
             switch (c) {
@@ -262,11 +263,29 @@ struct JsonReader {
                 return v;
             }
             default: {
+                // strtod also accepts C syntax such as +1, 01 and 0x1.
+                // Check the JSON number grammar before converting the token.
+                const char *begin = p;
+                auto digits = [&] {
+                    auto first = p;
+                    while (*p >= '0' && *p <= '9') p++;
+                    if (first == p) Fail("expected a digit");
+                };
+                if (*p == '-') p++;
+                if (*p == '0') p++; else digits();
+                if (*p == '.') {
+                    p++;
+                    digits();
+                }
+                if (*p == 'e' || *p == 'E') {
+                    p++;
+                    if (*p == '+' || *p == '-') p++;
+                    digits();
+                }
                 char *end;
-                v.num = strtod(p, &end);
-                if (end == p) Fail("unexpected character");
+                v.num = strtod(begin, &end);
+                if (end != p) Fail("invalid number");
                 v.kind = Json::NUMBER;
-                p = end;
                 return v;
             }
         }

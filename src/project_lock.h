@@ -25,6 +25,33 @@ struct ProjectLock {
     set<LockRequirement> roots;
     map<string, LockedPackage> packages;
 
+    // The lock and the dependency report describe the same selected source.
+    static void EncodeSource(JsonOut &j, const LockedPackage &p) {
+        if (p.url.empty()) {
+            j.Member("kind", "path");
+            j.Member("path", p.path);
+        } else {
+            j.Member("kind", p.registry.empty() ? "git" : "release");
+            if (!p.registry.empty()) {
+                j.Member("registry", p.registry);
+                j.Member("indexCommit", p.index_commit);
+                j.Member("version", p.version);
+            }
+            j.Member("url", p.url);
+            if (p.registry.empty()) j.Member("ref", p.ref);
+            j.Member("objectFormat", GitObjectFormat(p.commit));
+            j.Member("commit", p.commit);
+        }
+    }
+
+    static void EncodeQualifier(JsonOut &j, const LockRequirement &e) {
+        if (!e.path.empty()) j.Member("path", e.path);
+        if (!e.url.empty()) {
+            j.Member("url", e.url);
+            j.Member("ref", e.ref);
+        }
+    }
+
     static void EncodeEdges(JsonOut &j, const set<LockRequirement> &edges) {
         j.BeginArray();
         for (auto &e : edges) {
@@ -34,11 +61,7 @@ struct ProjectLock {
             }
             j.BeginObject();
             j.Member("name", e.name);
-            if (e.url.empty()) j.Member("path", e.path);
-            else {
-                j.Member("url", e.url);
-                j.Member("ref", e.ref);
-            }
+            EncodeQualifier(j, e);
             j.EndObject();
         }
         j.EndArray();
@@ -83,21 +106,7 @@ struct ProjectLock {
             JsonOut j;
             j.BeginObject();
             j.Member("name", key);
-            if (p.url.empty()) {
-                j.Member("kind", "path");
-                j.Member("path", p.path);
-            } else {
-                j.Member("kind", p.registry.empty() ? "git" : "release");
-                if (!p.registry.empty()) {
-                    j.Member("registry", p.registry);
-                    j.Member("indexCommit", p.index_commit);
-                    j.Member("version", p.version);
-                }
-                j.Member("url", p.url);
-                if (p.registry.empty()) j.Member("ref", p.ref);
-                j.Member("objectFormat", GitObjectFormat(p.commit));
-                j.Member("commit", p.commit);
-            }
+            EncodeSource(j, p);
             j.Key("requires");
             EncodeEdges(j, p.requires_packages);
             j.EndObject();
@@ -129,6 +138,13 @@ struct ProjectLock {
         auto text = [](const Json &v) -> string {
             if (v.kind != Json::STRING || v.str.empty() || v.str.find('\0') != string::npos)
                 throw CompileError { "expected a nonempty lock string" };
+            // Distinct invalid byte sequences would collapse to the same
+            // replacement character when reported or re-encoded as JSON.
+            for (auto p = v.str.data(), end = p + v.str.size(); p < end;) {
+                auto seq = Utf8CharAt(p, end);
+                if (seq.empty()) throw CompileError { "invalid UTF-8 in lock string" };
+                p += seq.size();
+            }
             return v.str;
         };
         auto array = [](const Json &o, const string &key) -> const vector<Json> & {

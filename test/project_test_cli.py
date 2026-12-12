@@ -234,6 +234,12 @@ def check(bit, work):
     report = run([bit, "deps", "--tests", "--why", "extra"], cwd=project, env=env).stdout
     assert b'test-direct "extra"' in report and b'tests -> "extra"' in report, report
     assert b"extra" not in run([bit, "deps"], cwd=project, env=env).stdout
+    deps = json.loads(run([bit, "deps", "--tests", "--json"], cwd=project, env=env).stdout)
+    assert {p["name"]: p["scopes"] for p in deps["packages"]} == {
+        "dep": {"application": "direct", "tests": "transitive"},
+        "leaf": {"application": "transitive"}, "extra": {"tests": "direct"},
+        "oracle": {"tests": "transitive"}}, deps
+    assert lock.read_bytes() == scoped
     for target, present, absent in (("oracle", b'tests -> "extra"', b"project ->"),
                                     ("leaf", b'project -> "dep"', b"tests ->")):
         why = run([bit, "deps", "--tests", "--why", target], cwd=project, env=env).stdout

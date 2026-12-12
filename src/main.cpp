@@ -1011,7 +1011,7 @@ Options:
   --reset               Clear the saved choice, retaining both caches.
 )";
     if (sunbit_driver && topic == "deps") return
-R"(usage: bit deps [--project FILE] [--why PACKAGE] [--tests] [--locked] [--offline]
+R"(usage: bit deps [--project FILE] [--why PACKAGE] [--tests] [--json] [--locked] [--offline]
 
 List the direct and transitive packages recorded in bit.lock and their sources.
 This command only reads the manifest and lock. It works with an empty cache.
@@ -1020,6 +1020,7 @@ Options:
   --project FILE        Read this manifest (default ./bit.project).
   --why PACKAGE         Show all dependency edges leading to this locked package.
   --tests               Include packages reachable from the test roots.
+  --json                Print a versioned graph of locked packages and edges.
   --locked              Use the existing lock (always in effect).
   --offline             Read local metadata only (always in effect).
 )";
