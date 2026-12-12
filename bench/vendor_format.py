@@ -33,11 +33,28 @@ def marker(lock):
     return FORMAT + b"lock-sha256 " + hashlib.sha256(lock).hexdigest().encode() + b"\n"
 
 
-def object_id(kind, data, width):
+def object_hash(kind, size, width):
     # Git hashes the uncompressed bytes, including the kind, length and NUL.
     digest = hashlib.new({40: "sha1", 64: "sha256"}[width])
-    digest.update(kind + b" %d\0" % len(data))
+    digest.update(kind + b" %d\0" % size)
+    return digest
+
+
+def object_id(kind, data, width):
+    digest = object_hash(kind, len(data), width)
     digest.update(data)
+    return digest.hexdigest()
+
+
+def blob_id(path, width):
+    with path.open("rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        digest = object_hash(b"blob", size, width)
+        while chunk := f.read(128 * 1024):
+            digest.update(chunk)
+            size -= len(chunk)
+    if size:
+        raise ValueError(f"size changed during verification: {path}")
     return digest.hexdigest()
 
 
@@ -92,10 +109,12 @@ def verify(directory, lock, packages):
     exact_children(directory, {"FORMAT", "objects", "src"})
     header = directory / "FORMAT"
     info(header)
-    data = header.read_bytes()
+    expected = marker(lock)
+    with header.open("rb") as f:
+        data = f.read(len(expected) + 1)
     if not data.startswith(FORMAT):
         raise ValueError(f"{header}: unsupported vendor format")
-    if data != marker(lock):
+    if data != expected:
         raise ValueError(f"{header}: bit.lock mismatch")
     info(objects, directory=True)
     needed = set()
@@ -107,7 +126,7 @@ def verify(directory, lock, packages):
         info(path)
         data = path.read_bytes()
         if object_id(kind, data, len(oid)) != oid:
-            raise ValueError(f"{kind.decode()} does not match {oid}")
+            raise ValueError(f"{kind.decode()} does not match {oid} at {path}")
         needed.add(oid)
         return data
 
@@ -130,7 +149,7 @@ def verify(directory, lock, packages):
                 meta = info(path)
                 if os.name != "nt" and meta.st_mode & 0o111 != int(mode, 8) & 0o111:
                     raise ValueError(f"execute bits differ: {path}")
-                if object_id(b"blob", path.read_bytes(), len(oid)) != child:
+                if blob_id(path, len(oid)) != child:
                     raise ValueError(f"blob differs: {path}")
 
     roots = {}

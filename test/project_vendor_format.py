@@ -12,7 +12,7 @@ BENCH = Path(__file__).resolve().parents[1] / "bench"
 sys.path.insert(0, str(BENCH))
 from project_snapshot import git, isolated, package, run
 from snapshot import checkout, discard, materialize
-from vendor_format import info, locked_sources, marker, object_id, tree_entries, verify
+from vendor_format import blob_id, info, locked_sources, marker, object_id, tree_entries, verify
 
 
 def export_fixture(vendor, lock, nodes, env):
@@ -88,6 +88,12 @@ def check_boundaries():
     reject("native", lambda: tree_entries(entry(b"native.build"), 40), "native package")
     reject("short ID", lambda: tree_entries(entry(b"f")[:-1], 40), "truncated")
     reject("UTF-8", lambda: tree_entries(entry(b"\xff"), 40), "utf-8")
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "blob"
+        for data in (b"", bytes(range(256)) * 1024 + b"tail"):
+            path.write_bytes(data)
+            for width in (40, 64):
+                assert blob_id(path, width) == object_id(b"blob", data, width)
 
 
 def exercise(bit, work):
@@ -224,6 +230,8 @@ def exercise(bit, work):
     header = vendor / "FORMAT"
     header.write_bytes(marker(lock).replace(b"v1", b"v2"))
     reject("unknown version", inspect, "unsupported vendor format")
+    header.write_bytes(marker(lock) + b"\n")
+    reject("trailing data", inspect, "bit.lock mismatch")
     header.write_bytes(marker(lock))
     unused = vendor / "objects" / ("0" * 40)
     unused.write_bytes(b"")
