@@ -1,0 +1,407 @@
+{
+  "baseline_commit": "0275ef39d204d49d7a09d2667176a7166b47862f",
+  "source": "src/project_git.h",
+  "source_sha256": {
+    "previous": "7733c74b5ee42c943e4d31f2f1de17bea7544785394220ba05b9c9648bd87d68",
+    "candidate": "2bef16b69b5d7c4ae4e764b3b5ebb4b6453c4e3be3fe57d394f3572231dbbe2f"
+  },
+  "command": "bit check --locked --offline",
+  "date": "2026-12-12",
+  "runs": [
+    {
+      "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+      "git": "git version 2.52.0",
+      "previous": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build v2026.4-404-g0275ef39-dirty, runtime e3fc11ebab45)",
+      "candidate": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build v2026.4-404-g0275ef39-dirty, runtime e3fc11ebab45)",
+      "rows": [
+        {
+          "case": "ordinary-1",
+          "previous": {
+            "ms": [279.935, 239.077, 212.915, 307.071, 178.233, 192.134, 189.88],
+            "median_ms": 212.915,
+            "git_calls": 6
+          },
+          "candidate": {
+            "ms": [42.517, 66.755, 54.385, 48.294, 47.466, 42.126, 38.02],
+            "median_ms": 47.466,
+            "git_calls": 4
+          }
+        },
+        {
+          "case": "ordinary-8",
+          "previous": {
+            "ms": [1227.25, 1301.942, 1174.208, 1244.937, 1525.577, 1367.974, 1383.161],
+            "median_ms": 1301.942,
+            "git_calls": 48
+          },
+          "candidate": {
+            "ms": [488.486, 294.238, 246.371, 253.902, 251.735, 240.559, 251.329],
+            "median_ms": 251.735,
+            "git_calls": 32
+          }
+        },
+        {
+          "case": "ordinary-32",
+          "previous": {
+            "ms": [5218.957, 5072.9, 5985.849, 5335.309, 5324.656, 4366.768, 4060.822],
+            "median_ms": 5218.957,
+            "git_calls": 192
+          },
+          "candidate": {
+            "ms": [1211.164, 1073.048, 965.362, 874.11, 869.848, 979.262, 1114.184],
+            "median_ms": 979.262,
+            "git_calls": 128
+          }
+        },
+        {
+          "case": "large-4096",
+          "previous": {
+            "ms": [215.665, 219.761, 210.05, 589.862, 236.573, 234.562, 217.906],
+            "median_ms": 219.761,
+            "git_calls": 6
+          },
+          "candidate": {
+            "ms": [106.192, 123.424, 108.282, 106.454, 126.828, 114.23, 114.711],
+            "median_ms": 114.23,
+            "git_calls": 4
+          }
+        },
+        {
+          "case": "nested",
+          "previous": {
+            "ms": [678.134, 560.576, 497.089, 531.54, 535.331, 510.799, 526.222],
+            "median_ms": 531.54,
+            "git_calls": 8
+          },
+          "candidate": {
+            "ms": [525.8, 540.531, 516.705, 516.899, 493.886, 491.752, 588.756],
+            "median_ms": 516.899,
+            "git_calls": 7
+          }
+        }
+      ],
+      "sha256": {
+        "previous": "5db5fd3428899d26625900310b9613c782e522afc46a1131e17349e7cd69fef6",
+        "candidate": "0fe8352902f33b49fd84dcd2faa2712295250cbffe78aed8778bfaefd91527f1"
+      },
+      "build_type": "Release",
+      "trial": "first"
+    },
+    {
+      "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+      "git": "git version 2.34.1",
+      "previous": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build sunb43-0275ef39, runtime e3fc11ebab45)",
+      "candidate": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build sunb43-0275ef39, runtime e3fc11ebab45)",
+      "rows": [
+        {
+          "case": "ordinary-1",
+          "previous": {
+            "ms": [24.392, 25.611, 25.923, 25.184, 26.159, 26.836, 25.312],
+            "median_ms": 25.611,
+            "git_calls": 6
+          },
+          "candidate": {
+            "ms": [5.959, 6.251, 6.001, 6.064, 5.843, 6.381, 6.378],
+            "median_ms": 6.064,
+            "git_calls": 4
+          }
+        },
+        {
+          "case": "ordinary-8",
+          "previous": {
+            "ms": [186.962, 185.105, 141.479, 141.397, 143.504, 233.848, 155.08],
+            "median_ms": 155.08,
+            "git_calls": 48
+          },
+          "candidate": {
+            "ms": [29.394, 29.394, 29.333, 28.95, 28.481, 28.54, 28.435],
+            "median_ms": 28.95,
+            "git_calls": 32
+          }
+        },
+        {
+          "case": "ordinary-32",
+          "previous": {
+            "ms": [546.083, 538.748, 566.986, 554.234, 549.492, 540.094, 528.835],
+            "median_ms": 546.083,
+            "git_calls": 192
+          },
+          "candidate": {
+            "ms": [103.516, 104.972, 107.0, 115.285, 114.581, 101.407, 103.804],
+            "median_ms": 104.972,
+            "git_calls": 128
+          }
+        },
+        {
+          "case": "large-4096",
+          "previous": {
+            "ms": [29.297, 31.733, 33.362, 31.276, 30.006, 29.879, 30.646],
+            "median_ms": 30.646,
+            "git_calls": 6
+          },
+          "candidate": {
+            "ms": [18.155, 19.492, 20.94, 19.446, 20.139, 19.085, 19.458],
+            "median_ms": 19.458,
+            "git_calls": 4
+          }
+        },
+        {
+          "case": "nested",
+          "previous": {
+            "ms": [68.185, 67.21, 64.016, 66.002, 65.33, 66.534, 68.868],
+            "median_ms": 66.534,
+            "git_calls": 8
+          },
+          "candidate": {
+            "ms": [67.453, 65.968, 65.304, 68.357, 68.349, 65.711, 66.833],
+            "median_ms": 66.833,
+            "git_calls": 7
+          }
+        }
+      ],
+      "sha256": {
+        "previous": "ff003c46876a1594bc79e4236cbe7b4d2950171f6a00e2be0ec1025fe2d5feec",
+        "candidate": "d5cdaad5b7a6c7137e3a0485f9ecaa94476622bfa194e915ab2e17a188e69357"
+      },
+      "build_type": "Debug",
+      "trial": "first"
+    },
+    {
+      "platform": "Windows-11-10.0.26200-SP0",
+      "git": "git version 2.49.0.windows.1",
+      "previous": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build sunb43-0275ef39, runtime e3fc11ebab45)",
+      "candidate": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build sunb43-0275ef39, runtime e3fc11ebab45)",
+      "sha256": {
+        "previous": "03f6af9fd20454be35795889623fe29ed47ba2edb1a4c8e9165364e10543862f",
+        "candidate": "b0c502a97f2d607621a4a704f941088935d731763fceef3188e639250e902e46"
+      },
+      "rows": [
+        {
+          "case": "ordinary-1",
+          "previous": {
+            "ms": [831.483, 816.974, 817.962, 781.364, 822.6, 817.991, 809.804],
+            "median_ms": 817.962,
+            "git_calls": 6
+          },
+          "candidate": {
+            "ms": [162.192, 168.982, 157.868, 163.917, 210.315, 167.667, 167.155],
+            "median_ms": 167.155,
+            "git_calls": 4
+          }
+        },
+        {
+          "case": "ordinary-8",
+          "previous": {
+            "ms": [6411.714, 6377.63, 6446.292, 6499.272, 6390.987, 6485.027, 6417.93],
+            "median_ms": 6417.93,
+            "git_calls": 48
+          },
+          "candidate": {
+            "ms": [1155.494, 1209.564, 1185.72, 1213.756, 1143.077, 1187.315, 1168.693],
+            "median_ms": 1185.72,
+            "git_calls": 32
+          }
+        },
+        {
+          "case": "ordinary-32",
+          "previous": {
+            "ms": [25811.991, 25536.16, 25675.406, 26094.144, 25894.994, 25849.313, 25973.149],
+            "median_ms": 25849.313,
+            "git_calls": 192
+          },
+          "candidate": {
+            "ms": [4608.326, 4698.673, 4648.565, 4742.435, 4640.006, 4709.034, 4707.877],
+            "median_ms": 4698.673,
+            "git_calls": 128
+          }
+        },
+        {
+          "case": "large-4096",
+          "previous": {
+            "ms": [872.181, 880.9, 920.88, 881.538, 898.925, 913.468, 874.381],
+            "median_ms": 881.538,
+            "git_calls": 6
+          },
+          "candidate": {
+            "ms": [243.664, 246.729, 234.883, 245.796, 234.723, 237.777, 241.279],
+            "median_ms": 241.279,
+            "git_calls": 4
+          }
+        },
+        {
+          "case": "nested",
+          "previous": {
+            "ms": [2449.923, 2458.932, 2409.726, 2436.683, 2493.562, 2402.255, 2443.87],
+            "median_ms": 2443.87,
+            "git_calls": 8
+          },
+          "candidate": {
+            "ms": [2379.431, 2413.247, 2382.67, 2397.833, 2368.016, 2455.839, 2387.831],
+            "median_ms": 2387.831,
+            "git_calls": 7
+          }
+        }
+      ],
+      "build_type": "Debug",
+      "trial": "first"
+    },
+    {
+      "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+      "git": "git version 2.52.0",
+      "previous": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build v2026.4-404-g0275ef39-dirty, runtime e3fc11ebab45)",
+      "candidate": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build v2026.4-404-g0275ef39-dirty, runtime e3fc11ebab45)",
+      "sha256": {
+        "previous": "5db5fd3428899d26625900310b9613c782e522afc46a1131e17349e7cd69fef6",
+        "candidate": "0fe8352902f33b49fd84dcd2faa2712295250cbffe78aed8778bfaefd91527f1"
+      },
+      "rows": [
+        {
+          "case": "ordinary-1",
+          "previous": {
+            "ms": [189.945, 352.989, 267.031, 223.465, 213.883, 208.018, 198.112],
+            "median_ms": 213.883,
+            "git_calls": 6
+          },
+          "candidate": {
+            "ms": [47.297, 51.788, 45.064, 41.25, 42.774, 50.616, 42.314],
+            "median_ms": 45.064,
+            "git_calls": 4
+          }
+        },
+        {
+          "case": "ordinary-8",
+          "previous": {
+            "ms": [1353.259, 1270.319, 1592.991, 1554.876, 1378.047, 1459.236, 1390.801],
+            "median_ms": 1390.801,
+            "git_calls": 48
+          },
+          "candidate": {
+            "ms": [275.2, 284.356, 292.212, 349.069, 293.051, 299.187, 283.875],
+            "median_ms": 292.212,
+            "git_calls": 32
+          }
+        },
+        {
+          "case": "ordinary-32",
+          "previous": {
+            "ms": [5549.734, 4946.695, 4769.818, 5145.985, 5012.405, 6854.287, 5365.008],
+            "median_ms": 5145.985,
+            "git_calls": 192
+          },
+          "candidate": {
+            "ms": [1060.63, 1054.487, 1457.131, 902.136, 856.868, 1326.752, 1251.118],
+            "median_ms": 1060.63,
+            "git_calls": 128
+          }
+        },
+        {
+          "case": "large-4096",
+          "previous": {
+            "ms": [186.826, 191.525, 195.738, 190.82, 177.96, 177.799, 181.512],
+            "median_ms": 186.826,
+            "git_calls": 6
+          },
+          "candidate": {
+            "ms": [74.881, 74.08, 81.676, 71.767, 76.243, 69.952, 73.472],
+            "median_ms": 74.08,
+            "git_calls": 4
+          }
+        },
+        {
+          "case": "nested",
+          "previous": {
+            "ms": [561.116, 687.464, 1189.193, 576.439, 748.467, 681.651, 818.443],
+            "median_ms": 687.464,
+            "git_calls": 8
+          },
+          "candidate": {
+            "ms": [580.6, 607.161, 1210.98, 635.815, 636.697, 821.639, 982.856],
+            "median_ms": 636.697,
+            "git_calls": 7
+          }
+        }
+      ],
+      "build_type": "Release",
+      "trial": "repeat"
+    },
+    {
+      "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+      "git": "git version 2.52.0",
+      "previous": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build v2026.4-404-g0275ef39-dirty, runtime e3fc11ebab45)",
+      "candidate": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build v2026.4-404-g0275ef39-dirty, runtime e3fc11ebab45)",
+      "sha256": {
+        "previous": "5db5fd3428899d26625900310b9613c782e522afc46a1131e17349e7cd69fef6",
+        "candidate": "0fe8352902f33b49fd84dcd2faa2712295250cbffe78aed8778bfaefd91527f1"
+      },
+      "rows": [
+        {
+          "case": "ordinary-1",
+          "previous": {
+            "ms": [184.469, 203.842, 238.004, 203.493, 314.328, 229.057, 743.544],
+            "median_ms": 229.057,
+            "git_calls": 6
+          },
+          "candidate": {
+            "ms": [51.929, 64.828, 59.079, 58.266, 48.357, 63.847, 51.661],
+            "median_ms": 58.266,
+            "git_calls": 4
+          }
+        },
+        {
+          "case": "ordinary-8",
+          "previous": {
+            "ms": [2718.209, 2270.21, 3420.109, 4051.151, 4153.704, 3832.695, 2374.441],
+            "median_ms": 3420.109,
+            "git_calls": 48
+          },
+          "candidate": {
+            "ms": [702.704, 370.24, 451.566, 857.902, 721.836, 784.001, 494.991],
+            "median_ms": 702.704,
+            "git_calls": 32
+          }
+        },
+        {
+          "case": "ordinary-32",
+          "previous": {
+            "ms": [7235.401, 6618.773, 6944.58, 4302.479, 6026.989, 5581.145, 5667.84],
+            "median_ms": 6026.989,
+            "git_calls": 192
+          },
+          "candidate": {
+            "ms": [1668.167, 1492.104, 2042.802, 826.554, 935.524, 1004.969, 959.873],
+            "median_ms": 1004.969,
+            "git_calls": 128
+          }
+        },
+        {
+          "case": "large-4096",
+          "previous": {
+            "ms": [345.382, 299.9, 404.186, 408.164, 597.425, 470.803, 361.899],
+            "median_ms": 404.186,
+            "git_calls": 6
+          },
+          "candidate": {
+            "ms": [228.591, 189.449, 207.949, 203.768, 189.548, 282.025, 196.35],
+            "median_ms": 203.768,
+            "git_calls": 4
+          }
+        },
+        {
+          "case": "nested",
+          "previous": {
+            "ms": [664.453, 587.374, 651.55, 667.986, 578.455, 582.178, 693.155],
+            "median_ms": 651.55,
+            "git_calls": 8
+          },
+          "candidate": {
+            "ms": [672.136, 667.805, 567.243, 893.405, 564.375, 612.248, 901.395],
+            "median_ms": 667.805,
+            "git_calls": 7
+          }
+        }
+      ],
+      "build_type": "Release",
+      "trial": "incremental-output"
+    }
+  ]
+}

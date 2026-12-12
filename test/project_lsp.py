@@ -21,8 +21,8 @@ def check(bit, work):
     entry.parent.mkdir()
     source = "import dep;\nfn main() { print(dep::answer()); }\n"
     entry.write_text(source, encoding="utf-8")
-    config = ('format = 1;\nname = "editor";\nentry = "app/main.goose";\n'
-              'paths = [["dep", "../first"], ["extra", "../extra"]];\n')
+    header = 'format = 1;\nname = "editor";\nentry = "app/main.goose";\n'
+    config = header + 'paths = [["dep", "../first"], ["extra", "../extra"]];\n'
     manifest.write_text(config, encoding="utf-8")
     for name in ["first", "second", "extra"]:
         library = work / name
@@ -71,7 +71,7 @@ def check(bit, work):
         client.send("workspace/didChangeWatchedFiles",
                     {"changes": [{"uri": uri_of(file), "type": 2}]}, request=False)
 
-    try:
+    def open_sources():
         client.request("initialize", {"processId": None, "capabilities": {},
                        "workspaceFolders": [{"uri": folder_uri, "name": "workspace"}],
                        "initializationOptions": {"entryFiles": [str(entry)]}})
@@ -80,6 +80,9 @@ def check(bit, work):
             "uri": uri, "languageId": "goose", "version": 1, "text": source}}, request=False)
         client.send("textDocument/didOpen", {"textDocument": {
             "uri": test_uri, "languageId": "goose", "version": 1, "text": test_source}}, request=False)
+
+    try:
+        open_sources()
         points_to("first")
         unlocked = test_source.replace("dep", "extra")
         test.write_text(unlocked, encoding="utf-8")
@@ -193,6 +196,42 @@ def check(bit, work):
         if client.p.poll() is None:
             client.p.kill()
             client.p.wait()
+
+    # Both the application and its test must use the validated Git checkout.
+    repo = work / "first"
+    cache = work / "cli cache"
+    with patch.dict(os.environ, SUNBIT_HOME=str(cache), GIT_ALLOW_PROTOCOL="file"):
+        for args in (["init", "-q"], ["add", "dep.goose"],
+                     ["-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "dep"]):
+            subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+        manifest.write_text(header + f'git = [["dep", "{repo.as_uri()}", "HEAD"]];\n', encoding="utf-8")
+        test.write_text(source, encoding="utf-8")
+        lock()
+        original = lockfile.read_bytes()
+        oid = json.loads(original)["packages"][0]["commit"]
+        checkout, = cache.glob(f"pkg/locked/*/*/*/{oid}")
+        client = Client(bit, work)
+        try:
+            open_sources()
+            points_to(checkout)
+            (checkout / "extra").write_bytes(b"untracked")
+            changed(lockfile)
+            for doc in (uri, test_uri):
+                assert not definition(doc)
+                assert any(oid in d["message"] and "bit fetch" in d["message"]
+                           for d in client.published[doc.lower()]), client.published
+            assert not checkout.with_name(oid + ".repair1").exists()
+            subprocess.run([bit, "fetch", "--locked"], cwd=folder, check=True, capture_output=True)
+            changed(lockfile)
+            points_to(checkout.with_name(oid + ".repair1"))
+            assert lockfile.read_bytes() == original
+            client.request("shutdown", None)
+            client.send("exit", None, request=False)
+            assert client.p.wait(timeout=10) == 0
+        finally:
+            if client.p.poll() is None:
+                client.p.kill()
+                client.p.wait()
 
 
 def check_trial_diagnostics(bit, work):

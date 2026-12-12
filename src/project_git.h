@@ -3,7 +3,7 @@
 
 namespace goose {
 
-inline string GitObjectFormat(const string &oid) {
+inline string GitObjectFormat(string_view oid) {
     if (!std::all_of(oid.begin(), oid.end(), [](char c) {
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
     })) return "";
@@ -72,6 +72,27 @@ inline string ProjectRepoKey(const string &url, bool create) {
     }
 }
 
+// Parse "H <mode> <object> 0\t<path>\0" from ls-files -v --stage -z.
+// A path can contain tabs and newlines. Lowercase and S flags can hide
+// modifications from status (assume-unchanged and skip-worktree).
+inline bool OrdinaryGitIndex(string_view entries, size_t oid_size, bool &check_modules) {
+    if (entries.empty()) return false;
+    while (!entries.empty()) {
+        auto end = entries.find('\0');
+        if (end == string_view::npos) return false;
+        auto row = entries.substr(0, end);
+        entries.remove_prefix(end + 1);
+        if (!row.starts_with("H ") || row.size() <= 9 + oid_size + 3 || row[8] != ' ' ||
+            GitObjectFormat(row.substr(9, oid_size)).empty() || row.substr(9 + oid_size, 3) != " 0\t")
+            return false;
+        auto mode = row.substr(2, 6);
+        if (mode == "160000") check_modules = true;
+        else if (mode != "100644" && mode != "100755" && mode != "120000") return false;
+        if (row.substr(9 + oid_size + 3) == ".gitmodules") check_modules = true;
+    }
+    return true;
+}
+
 inline bool CleanGitCheckout(const string &git, const string &dir, const PackageSource &s, const string &oid) {
     auto line = [&](const vector<string> &args) {
         vector<string> command { "--no-optional-locks", "-C", dir };
@@ -80,22 +101,24 @@ inline bool CleanGitCheckout(const string &git, const string &dir, const Package
         while (!out.empty() && (out.back() == '\r' || out.back() == '\n')) out.pop_back();
         return out;
     };
-    if (line({ "config", "--local", "--get", "remote.origin.url" }) != s.url ||
-        line({ "rev-parse", "--verify", "HEAD^{commit}" }) != oid ||
-        line({ "rev-parse", "--show-object-format" }) != GitObjectFormat(oid)) return false;
+    if (line({ "config", "--local", "--get", "remote.origin.url" }) != s.url) return false;
+    auto format = GitObjectFormat(oid);
+    string identity;
+    try {
+        identity = line({ "rev-parse", "--show-object-format", "--verify", "HEAD^{commit}" });
+    } catch (CompileError &) {
+        // Some Git versions cannot combine these queries. Retry both below.
+    }
+    if (identity != cat(format, "\n", oid) && identity != cat(format, "\r\n", oid)) {
+        if (line({ "rev-parse", "--verify", "HEAD^{commit}" }) != oid ||
+            line({ "rev-parse", "--show-object-format" }) != format) return false;
+    }
     if (!line({ "status", "--porcelain", "--untracked-files=all", "--ignored",
                 "--ignore-submodules=none" }).empty()) return false;
-    auto ordinary_index = [](const string &list) {
-        for (size_t pos = 0; pos < list.size();) {
-            auto end = list.find('\0', pos);
-            // Sparse or assume-unchanged entries can hide worktree changes
-            // from status. The cache publishes only full ordinary indexes.
-            if (list[pos] != 'H' || end == string::npos) return false;
-            pos = end + 1;
-        }
-        return true;
-    };
-    if (!ordinary_index(line({ "ls-files", "-v", "-z" }))) return false;
+    bool check_modules = false;
+    if (!OrdinaryGitIndex(line({ "ls-files", "-v", "--stage", "-z" }), oid.size(), check_modules))
+        return false;
+    if (!check_modules) return true;
     std::istringstream modules(line({ "submodule", "status", "--recursive" }));
     for (string row; std::getline(modules, row);)
         if (row.empty() || row.front() != ' ') return false;
@@ -105,7 +128,9 @@ inline bool CleanGitCheckout(const string &git, const string &dir, const Package
     if (!line({ "submodule", "foreach", "--quiet", "--recursive",
                 "git --no-optional-locks status --porcelain --untracked-files=all --ignored --ignore-submodules=none" }).empty())
         return false;
-    return ordinary_index(line({ "submodule", "foreach", "--quiet", "--recursive", "git ls-files -v -z" }));
+    auto nested = line({ "submodule", "foreach", "--quiet", "--recursive", "git ls-files -v --stage -z" });
+    // A submodule can point at a commit with an empty tree.
+    return nested.empty() || OrdinaryGitIndex(nested, oid.size(), check_modules);
 }
 
 inline string LockedGitRoot(const PackageSource &s, const string &name, const string &oid, string &cachekey) {

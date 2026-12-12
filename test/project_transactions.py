@@ -97,6 +97,20 @@ def check(bit, work):
         run([bit, "check", "--locked", "--offline"], environ=cold, check=True)
         assert reader.read() == snapshot
 
+    # Racing writers must recheck the winning repair under the cache lock.
+    # No writer can replace the checkout that an earlier reader selected.
+    left = next(p for p in json.loads(snapshot)["packages"] if p["name"] == "left")
+    oid = left["commit"]
+    checkout, = Path(cold["SUNBIT_HOME"]).glob(f"pkg/locked/*/*/{left['objectFormat']}/{oid}")
+    extra = checkout / "unexpected"
+    extra.write_bytes(b"untracked")
+    assert run([bit, "check", "--locked", "--offline"], environ=cold).returncode == 1
+    together([([bit, "fetch", "--locked"], cold)] * 4)
+    repaired, = checkout.parent.glob(oid + ".repair*")
+    assert repaired.name == oid + ".repair1" and not (repaired / extra.name).exists()
+    assert extra.read_bytes() == b"untracked" and lock.read_bytes() == snapshot
+    assert run([bit, "run", "--locked", "--offline"], environ=cold, check=True).stdout == b"22\n"
+
     # Stop the writer while its actual Git child is waiting for a response.
     entered, release = threading.Event(), threading.Event()
     class Hold(BaseHTTPRequestHandler):
