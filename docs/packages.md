@@ -437,9 +437,51 @@ unpublished `.bit-vendor-*` directory. Retrying uses a fresh directory.
 The first format rejects symbolic links, checkout attributes, native
 `.build` packages and names that collide across file systems. Files that
 require POSIX execute bits cannot be exported on Windows. The toolchain,
-C compiler and system libraries remain separate. This command only
-exports sources. Builds, tests and the language service still use the
-ordinary cache. See the [format and offline verification example](design/sunbit-vendor.md).
+C compiler and system libraries remain separate.
+
+### Using exported sources
+
+On the receiving machine, use a source build of `bit` and keep the original
+`bit.lock` byte for byte. From the project directory, run any of the following.
+
+```sh
+bit check --vendored
+bit run --vendored
+bit build --vendored -o program
+bit test --vendored --jit
+bit test --vendored --native
+bit lsp --vendored
+```
+
+`--vendored` selects `vendor/` beside the manifest. Use `--vendored=DIR`
+for another location. Relative paths start at the manifest directory,
+even when a test worker changes its working directory. For example, the
+second export above can be checked with the following command.
+
+```sh
+bit check --project app/bit.project --vendored="../portable sources"
+```
+
+Each invocation verifies the entire export against the lock, including
+test dependencies. Only tests can import test-only packages. Dependency
+resolution needs no Git, registry or package cache. Native compilation
+still needs the system toolchain and writable build storage. This option
+does not restrict network access by the program itself.
+
+If verification fails, the command stops even if a cached checkout exists.
+Check the lock and directory first. To replace a damaged export, run
+`bit vendor --locked --output NEW_DIR` in the original project and copy
+the fresh directory. Without `--vendored`, the presence of `vendor/` has
+no effect. `--offline` alone uses the normal local package cache.
+
+For LSP clients, set `initializationOptions.vendored` to `true` or a directory
+string. Each workspace project resolves the option relative to its own
+manifest. To switch sources, send `workspace/didChangeConfiguration` with
+`settings.sunbit.vendored` set to the new value or `false` to restore the
+normal cache. Definition requests target the verified files on disk.
+Notify the server through `workspace/didChangeWatchedFiles` when replacing
+files in the export, including metadata under `objects/`.
+See the [format and offline verification example](design/sunbit-vendor.md).
 
 ### Inspecting locked dependencies
 

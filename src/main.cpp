@@ -245,7 +245,10 @@ static Diagnostic ImportDiagnostic(const string &file, const Import &imp, const 
 void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlibdirs,
                   const string &exedir, const SourceProvider &sources, const ProjectManifest *project,
                   ProjectResolution *resolution) {
+    const auto vendor = resolution && !resolution->vendor.directory.empty() ? &resolution->vendor : nullptr;
+    const auto vendor_prefix = vendor ? vendor->directory + "/src/" : string();
     auto available = [&](const string &path) {
+        if (vendor && path.starts_with(vendor_prefix)) return vendor->ids.contains(path);
         return (sources && sources(path)) || FileExists(path);
     };
     // The program is package 0; a standard library directory becomes a
@@ -365,7 +368,9 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
         auto [path, pkg] = queue.back();
         queue.pop_back();
         auto contents = make_unique<string>();
-        if (auto text = sources ? sources(path) : nullptr) {
+        if (vendor && path.starts_with(vendor_prefix)) {
+            *contents = vendor->Load(path);
+        } else if (auto text = sources ? sources(path) : nullptr) {
             *contents = *text;
             StripBom(*contents);
         } else if (!LoadSource(path, *contents)) {
@@ -961,9 +966,11 @@ R"(  --debug               Overflow, range and tag checks that name the source
 // line, which a command line without a file prints.
 static string HelpTemplate(const string &topic) {
     auto input = sunbit_driver ? "[file.goose | --project FILE]" : "file.goose";
-    auto projectoption = sunbit_driver
+    string projectoption = sunbit_driver
         ? "  --project FILE        Use this manifest. With no input, read ./bit.project.\n"
           "  --locked              Require bit.lock in project mode (the default).\n" : "";
+    if (sunbit_driver && (topic == "check" || topic == "run" || topic == "build"))
+        projectoption += "  --vendored            Verify vendor/ beside the manifest, or use --vendored=DIR.\n";
     if (topic.empty() || topic == "help") return
 R"(usage: @cmd@ <command> file.goose [options]
        @cmd@ file.goose [options] [-- program args...]
@@ -1138,7 +1145,7 @@ Options:
   --apply ID            Recreate and retest this preview before adopting it.
 )";
     if (sunbit_driver && topic == "test") return
-R"(usage: bit test [--project FILE] [--locked] [--offline] [--jit | --native] [-O0 | -O1 | -O2]
+R"(usage: bit test [--project FILE] [--locked] [--offline] [--vendored[=DIR]] [--jit | --native] [-O0 | -O1 | -O2]
                 [--debug | -g | --debug-info] [--stats] [--list] [--json] [TEST_FILE ...]
 
 Check the application, then run each tests/*_test.goose entry in its own process.
@@ -1151,6 +1158,7 @@ Options:
   --json                Write a versioned JSON list or result document to stdout.
   --project FILE        Read this manifest (default ./bit.project).
   --locked              Require the application lock (the default).
+  --vendored            Verify vendor/ beside the manifest, or use --vendored=DIR.
   --offline             Use only packages already available locally.
   --jit                 Run with TinyCC (the default).
   --native              Build and run with the system C compiler.
@@ -1212,7 +1220,7 @@ Exit status:
   2                     A file does not parse or cannot be read or written,
                         or an option is wrong.
 )";
-    if (topic == "lsp") return
+    if (topic == "lsp") return cat(
 R"(usage: @cmd@ lsp [--stdio] [--stdlib dir]
        @cmd@ lsp --probe
 
@@ -1231,7 +1239,7 @@ Options:
   --probe               Print the protocol version and exit.
   --stdio               Serve on stdin and stdout, as it does anyway.
   --stdlib dir          The standard library's directory (or GOOSE_STDLIB).
-)";
+)", sunbit_driver ? "  --vendored            Verify vendor/ per workspace project, or use --vendored=DIR.\n" : "");
     if (topic == "toolchain") return
 R"(usage: @cmd@ toolchain [--cc name|path] [--json] [--refresh]
 
@@ -1892,7 +1900,7 @@ int Main(int argc, char **argv) {
     if (verb == "init") return RunInit(argc - firstarg, argv + firstarg);
     if (verb == "lsp") return RunLsp(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "format") return RunFormat(vector<string>(argv + firstarg, argv + argc));
-    string outname, headername, stdlibdir, shaderfile, shadersource, dumpfile, projectpath;
+    string outname, headername, stdlibdir, shaderfile, shadersource, dumpfile, projectpath, vendored;
     bool projectcommand = sunbit_driver && (verb == "check" || verb == "build" || verb == "run" ||
                                             verb == "lock" || verb == "fetch");
     bool locked = false, recover = false;
@@ -1953,6 +1961,7 @@ int Main(int argc, char **argv) {
         }
         else if (arg == "--check") nocgen = true;
         else if (sunbit_driver && arg == "--locked" && projectcommand) locked = true;
+        else if (projectcommand && verb != "fetch" && TakeVendorOption(arg, vendored)) package_nofetch = true;
         else if (sunbit_driver && arg == "--project") {
             if (!projectcommand || !projectpath.empty() || i + 1 == argc || !argv[i + 1][0] ||
                 argv[i + 1][0] == '-') {
@@ -2127,8 +2136,8 @@ int Main(int argc, char **argv) {
     ProjectManifest project;
     optional<FileLock> projectwriter;
     if (projectcommand && projectpath.empty() && files.empty() && !multitest) projectpath = "bit.project";
-    if (locked && projectpath.empty()) {
-        fprintf(stderr, "--locked requires a Sunbit project\n");
+    if ((locked || !vendored.empty()) && projectpath.empty()) {
+        fprintf(stderr, "%s requires a Sunbit project\n", vendored.empty() ? "--locked" : "--vendored");
         return 1;
     }
     if (!projectpath.empty()) {
@@ -2225,6 +2234,7 @@ int Main(int argc, char **argv) {
         if (projectpath.empty()) ParseProgram(ast, filename, stdlibdirs, DirOf(exe));
         else {
             ProjectResolution resolution(project, testentry.empty() ? ProjectResolution::UseLock : ProjectResolution::TestLock);
+            resolution.vendor.directory = VendorDirectory(project.path, vendored);
             resolution.Read();
             ParseProgram(ast, filename, stdlibdirs, DirOf(exe), {}, &project, &resolution);
             if (!ast.errors.empty()) return 1;

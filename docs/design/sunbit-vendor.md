@@ -4,7 +4,7 @@
 
 **采用原锁里的完整提交号核对源码。** 随源码带上必要的 Git 提交和目录树对象。读取者直接从文件重算 blob，逐层核对到原锁指定的提交，无须 Git、注册表索引副本或预热缓存。锁格式 1、2、3 原文不变。[全局快照实验](sunbit-dependency-cache.md)保持默认关闭。
 
-源码版已接入 [`bit vendor --locked`](../../src/project_vendor.h)。[参考读取器](../../bench/vendor_format.py)调用已有的 `bit deps` 读锁，[真实工程回归](../../test/project_vendor_format.py)比较两次命令导出和独立生成的目录。编译器的 `--vendored` 仍待 SUNB-53 接入。
+源码版已接入 [`bit vendor --locked`](../../src/project_vendor.h) 和 [`--vendored`](../packages.md#using-exported-sources)。[参考读取器](../../bench/vendor_format.py)调用已有的 `bit deps` 读锁，[真实工程回归](../../test/project_vendor_format.py)比较两次命令导出和独立生成的目录。
 
 ## 两种办法如何区分原件与改件
 
@@ -76,6 +76,18 @@ registry-app/
 [摘要实现](../../src/vendor_hash.h)使用 macOS CommonCrypto、Windows CNG 或 Linux OpenSSL。Linux 源码构建需要 OpenSSL 开发包，运行时需提供对应的 libcrypto。构建时由 [Python 标准库生成](../../cmake/vendor_names.py) Unicode 折叠及分解表，NFD 与 NFC 判断规范等价的结果相同。原始文件名保留，只有碰撞检查使用折叠结果。不同构建环境中的 Unicode 数据版本可能不同。已构建的命令不需要 Python 参与导出。
 
 [命令回归](../../test/project_vendor.py)覆盖空缓存按原锁获取、未使用包、二进制文件、中文空格路径、并发发布、等待工程锁期间的输入和暂存目录变化、强杀后重试，以及 POSIX 文件大小上限触发的写入失败。[格式回归](../../test/project_vendor_format.py)还会移开注册表索引，以全新缓存导出原锁选定的 `~1.4.0`，核对结果仍与精确 `1.4.0` 一致。
+
+## SUNB-53 从导出目录解析工程
+
+[工程解析器](../../src/project_lock.h)对 `check`、`run`、`build`、`test` 和独立 LSP 使用相同的读取流程。只有显式选择目录才启用。目录的存在不改变工程行为，`--offline` 单独使用时仍读普通缓存。路径依赖仍按清单相对位置交付。原生编译另需本机工具链与可写的构建目录。
+
+1. 在合并测试图之前，从原锁的两个作用域收集 Git 和注册表包，复用导出时的完整目录检查。读完核对原锁是否变化。即使只检查应用，测试包的损坏也会使整份导出失效。应用的导入权限仍只来自应用图。
+2. 只记录导出目录中各个 `.goose` 文件的路径与对象号。解析器对实际读入的字节再算一次摘要，核对后才去除 BOM。编辑器中未保存的依赖文本不能替换已核对的内容。代价是每次工程分析都要遍历导出件，实际导入的源码还要再读一次。
+3. [测试驱动](../../src/project_test.h)在切换工作目录前固定导出路径，传给应用预检和每个测试进程。列举和普通 JIT 测试不预先解析全局缓存配置。原生测试沿用原有的构建目录锁。
+
+[语言服务](../../src/lsp_workspace.h)支持 `bit lsp --vendored[=DIR]` 和 `initializationOptions.vendored`。协议值为 `true`、`false` 或非空目录字符串，每个工程按自己的清单定位目录。参考 [Rust 1.90.0 的 rust-analyzer 配置入口](https://github.com/rust-lang/rust/blob/1.90.0/src/tools/rust-analyzer/crates/rust-analyzer/src/config.rs)，客户端可用 [LSP 3.17 配置变更](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspace_didChangeConfiguration)更新 `settings.sunbit.vendored`。客户端应为整个导出目录发送[文件变更事件](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspace_didChangeWatchedFiles)，以便仅改动证明文件时也能撤销过期的定义跳转。切换工作区会重新关联测试入口与清单。
+
+运行 `python3 test/project_vendored.py --exe build/bit` 可重放[消费端验收](../../test/project_vendored.py)。该入口先运行完整的格式回归，再使用同一批原锁。macOS arm64、Windows x64 和 Ubuntu 22 WSL x64 上，移开仓库与旧缓存、禁用 Git 传输且 PATH 无 Git 后，三种锁的 JIT 和原生程序都输出 `1`，两种测试后端均报告 `1 passed, 0 failed`。LSP 分别定位应用和测试依赖，损坏证明后撤销跳转，恢复文件后重新定位。保留普通缓存再损坏导出件仍报错，移除选项后原锁可用。测试约束的是包获取过程，未封锁用户程序的网络访问。
 
 ## 重放与测量
 

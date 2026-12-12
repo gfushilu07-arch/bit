@@ -22,7 +22,9 @@ For CI and other tools, add `--json` to `bit deps` to read the
 without Git or a populated cache. Add `--tests` to include test dependencies.
 With an existing lock, [`bit vendor --locked`](docs/packages.md#exporting-locked-sources)
 exports application and test dependency sources from a source build.
-The compiler still uses the normal package cache to build projects.
+Use [`--vendored`](docs/packages.md#using-exported-sources) with `bit check`,
+`run`, `build`, `test` or `lsp` to verify and use that export without Git.
+Omit the option to keep using the normal package cache.
 
 The source-built [`bit add` and `bit remove`](docs/packages.md#adding-and-removing-dependencies)
 commands edit the manifest and resolve its lock without changing source files.

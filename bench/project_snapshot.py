@@ -21,6 +21,22 @@ def isolated(work):
                 SUNBIT_HOME=str(work / "home"), SUNBIT_CACHE_DIR=str(work / "cache"))
 
 
+def hide_git(env, work):
+    if os.name == "nt":
+        path = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
+                               if p and not shutil.which("git", path=p))
+    else:
+        tools = work / "tools"
+        tools.mkdir()
+        for tool in ("cc", "c++", "gcc", "g++", "clang", "clang++", "ld", "as", "ar", "xcrun",
+                     "xcode-select", "dsymutil", "nm", "strip", "uname", "lipo", "codesign"):
+            if location := shutil.which(tool, path=os.defpath):
+                (tools / tool).symlink_to(location)
+        path = str(tools)
+    assert not shutil.which("git", path=path)
+    return dict(env, PATH=path, GIT_ALLOW_PROTOCOL="", GIT_TRACE2_EVENT=(work / "trace").as_posix())
+
+
 def run(env, root, *args, error=None, timeout=180):
     proc = subprocess.run(args, cwd=root, env=env, timeout=timeout, capture_output=True)
     assert proc.returncode == (1 if error else 0), (args, proc.returncode, proc.stdout, proc.stderr)

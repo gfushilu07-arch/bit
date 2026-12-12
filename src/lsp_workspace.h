@@ -36,6 +36,7 @@ struct Root {
     bool project = false;           // path identifies a workspace folder's manifest.
     string testmanifest;            // Manifest of a tests/NAME_test.goose entry in a workspace folder.
     string lockkey;
+    string vendorkey;               // Watch proofs and unimported files too.
     string entrykey;                // Actual entry of the last project analysis.
     bool incomplete = false;        // Retry on file creation when a dependency was missing.
     unique_ptr<Analysis> analysis;  // The latest that got past resolution, which queries read.
@@ -49,6 +50,9 @@ struct Root {
     // Whether the root is the file or its latest attempt reached it.
     bool Reaches(const string &k) const { return k == key || k == entrykey || k == lockkey || files.count(k) > 0; }
     bool UsesProjectLock() const { return project || !testmanifest.empty(); }
+    bool WatchesVendor(const string &k) const {
+        return !vendorkey.empty() && (k == vendorkey || (k.starts_with(vendorkey) && k[vendorkey.size()] == '/'));
+    }
 };
 
 struct Workspace {
@@ -58,6 +62,8 @@ struct Workspace {
     map<string, Document> open;     // By PathKey.
     vector<unique_ptr<Root>> roots;
     map<string, string> manifests;  // Candidate manifest paths in explicitly selected folders.
+    string vendored;                // Resolve anew against each workspace manifest.
+    bool bad_vendor_option = false;
     map<string, string> entries;    // Explicit source entries, including ones a project already checks.
     // The commands the client runs itself, which code lenses may name: the
     // protocol has no way to ask, so its initialization options list them
@@ -120,6 +126,12 @@ struct Workspace {
     // `stdlib`, the standard library's directory.
     void Configure(const Json *options) {
         if (!options || options->kind != Json::OBJECT) return;
+        if (auto setting = options->Get("vendored"); sunbit_driver && setting) {
+            bad_vendor_option = false;
+            if (setting->kind == Json::BOOL) vendored = setting->b ? "vendor" : "";
+            else if (setting->kind == Json::STRING && !setting->str.empty()) vendored = setting->str;
+            else bad_vendor_option = true;
+        }
         if (auto lib = options->Get("stdlib"); lib && lib->kind == Json::STRING && !lib->str.empty())
             stdlibdirs = StdlibDirs(lib->str, exe);
         if (auto paths = options->Get("entryFiles"); paths && paths->kind == Json::ARRAY) {
@@ -211,6 +223,7 @@ struct Workspace {
             auto manifest = TestManifest(r->path);
             if (manifest == r->testmanifest) continue;
             r->testmanifest = manifest;
+            r->vendorkey.clear();
             r->lockkey = manifest.empty() ? string() : PathKey(cat(DirOf(manifest), "bit.lock"));
             Reap(std::move(r->analysis));
             Dirty(*r, 0);
@@ -259,7 +272,8 @@ struct Workspace {
             }
         }
         for (auto &r : roots)
-            if (r->Reaches(key) || (!r->testmanifest.empty() && PathKey(r->testmanifest) == key))
+            if (r->Reaches(key) || r->WatchesVendor(key) ||
+                (!r->testmanifest.empty() && PathKey(r->testmanifest) == key))
                 Dirty(*r, DEBOUNCE_MS);
         RootOpenFiles();
     }
@@ -376,9 +390,14 @@ struct Workspace {
                 // the check want a program without any.
                 if (r.UsesProjectLock()) {
                     if (r.project) r.entrykey.clear();
+                    r.vendorkey.clear();
                     auto project = ReadProject(r.project ? r.path : r.testmanifest, sources);
                     if (r.project) r.entrykey = PathKey(project.entry);
                     ProjectResolution resolution(project, r.project ? ProjectResolution::UseLock : ProjectResolution::TestLock);
+                    if (bad_vendor_option)
+                        ProjectResolution::FileError(project.path, "vendored must be a boolean or a nonempty directory");
+                    resolution.vendor.directory = VendorDirectory(project.path, vendored);
+                    if (!resolution.vendor.directory.empty()) r.vendorkey = PathKey(resolution.vendor.directory);
                     resolution.Read();
                     ParseProgram(ast, r.project ? project.entry : r.path, stdlibdirs, DirOf(exe), sources, &project, &resolution);
                     if (ast.errors.empty()) resolution.VerifyGraph();

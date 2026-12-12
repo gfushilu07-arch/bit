@@ -12,24 +12,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "bench")]
 from lsp_protocol import Client, uri_of
-from project_snapshot import git, isolated, package, project, run
+from project_snapshot import git, hide_git, isolated, package, project, run
 from snapshot import discard, on_disk, prepare
-
-
-def hide_git(env, work):
-    if os.name == "nt":
-        path = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
-                               if p and not shutil.which("git", path=p))
-    else:
-        tools = work / "tools"
-        tools.mkdir()
-        for tool in ("cc", "c++", "gcc", "g++", "clang", "clang++", "ld", "as", "ar", "xcrun",
-                     "xcode-select", "dsymutil", "nm", "strip", "uname", "lipo", "codesign"):
-            if location := shutil.which(tool, path=os.defpath):
-                (tools / tool).symlink_to(location)
-        path = str(tools)
-    assert not shutil.which("git", path=path)
-    return dict(env, PATH=path, GIT_ALLOW_PROTOCOL="", GIT_TRACE2_EVENT=(work / "trace").as_posix())
 
 
 def editor(bit, env, app, target):

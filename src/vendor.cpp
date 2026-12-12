@@ -142,7 +142,7 @@ struct Batch {
     }
 };
 
-string ReadObject(const fs::path &path, const string &kind, const string &oid) {
+string ReadObject(const fs::path &path, const string &kind, const string &oid, bool keep_blob = false) {
     auto input = Open(path, false);
     auto left = fs::file_size(path);
     VendorHash digest(oid.size() == 40);
@@ -155,7 +155,7 @@ string ReadObject(const fs::path &path, const string &kind, const string &oid) {
         digest.Update({ buf, n });
         // A commit can have a very large message. Hash every byte but
         // keep only the leading "tree <oid>\n" for the graph walk.
-        if (kind == "tree") body.append(buf, n);
+        if (kind == "tree" || keep_blob) body.append(buf, n);
         else if (kind == "commit" && body.empty()) body.append(buf, min(n, oid.size() + 6));
         left -= n;
     }
@@ -168,6 +168,7 @@ struct VendorTree {
     fs::path dir;
     bool writing;
     string git;
+    VendorSources *reader = nullptr;
     set<string> objects;
     struct Module { fs::path source, target; string oid; };
     vector<Module> pending;
@@ -216,6 +217,7 @@ struct VendorTree {
                         throw CompileError { cat("execute bits differ: ", path.string()) };
 #endif
                     ReadObject(path, "blob", child);
+                    if (reader && name.ends_with(".goose")) reader->ids.emplace(path.generic_string(), child);
                 }
             }
         }
@@ -265,6 +267,8 @@ struct VendorTree {
                         });
                     } else Commit(nullptr, mod);
                 }
+            } catch (const fs::filesystem_error &e) {
+                throw CompileError { cat(root.name, " at ", root.commit, ": ", e.what()) };
             } catch (const CompileError &e) {
                 throw CompileError { cat(root.name, " at ", root.commit, ": ", e.msg) };
             }
@@ -275,6 +279,12 @@ struct VendorTree {
         }
     }
 };
+
+string VendorMarker(const string &lock) {
+    VendorHash sha(false);
+    sha.Update(lock);
+    return cat("sunbit-vendor-v1\nlock-sha256 ", sha.Finish(), "\n");
+}
 
 struct Stage {
     fs::path path;
@@ -310,12 +320,51 @@ struct Stage {
 };
 }  // namespace
 
+string VendorDirectory(const string &manifest, const string &option) try {
+    if (option.empty()) return {};
+    if (option.find('\0') != string::npos || option.find_first_of("\r\n") != string::npos)
+        throw CompileError { "invalid vendor directory" };
+    auto dir = (fs::path(manifest).parent_path() / option).lexically_normal();
+    if (!dir.has_filename() && dir != dir.root_path()) dir = dir.parent_path();
+    if (!dir.is_absolute() || dir == dir.root_path())
+        throw CompileError { cat("invalid vendor directory ", dir.string()) };
+    return dir.generic_string();
+} catch (const fs::filesystem_error &e) {
+    throw CompileError { cat("invalid vendor directory: ", e.what()) };
+}
+
+void VendorSources::Verify(const string &lock, const vector<VendorRoot> &roots) {
+    ids.clear();
+    auto fail = [&](const string &message) {
+        string packages;
+        for (auto &root : roots) {
+            if (!packages.empty()) packages += ", ";
+            packages += root.name;
+        }
+        throw CompileError { cat("cannot use vendored sources at ", directory,
+            packages.empty() ? "" : cat(" (", packages, ")"), ": ", message,
+            ". Re-export from the original project with bit vendor --locked --output DIR") };
+    };
+    try {
+        VendorTree { directory, false, {}, this }.Walk(VendorMarker(lock), roots);
+    } catch (const CompileError &e) { fail(e.msg); }
+      catch (const fs::filesystem_error &e) { fail(e.what()); }
+}
+
+string VendorSources::Load(const string &path) const try {
+    auto it = ids.find(path);
+    if (it == ids.end()) throw CompileError { cat("source not in verified export: ", path) };
+    auto text = ReadObject(path, "blob", it->second, true);
+    StripBom(text);
+    return text;
+} catch (const fs::filesystem_error &e) {
+    throw CompileError { cat("cannot read vendored source ", path, ": ", e.what()) };
+}
+
 void ExportVendor(const string &destination, const string &lock, const vector<VendorRoot> &roots,
                   const string &git, const function<void()> &recheck) {
     fs::path dest(destination);
-    VendorHash sha(false);
-    sha.Update(lock);
-    auto marker = cat("sunbit-vendor-v1\nlock-sha256 ", sha.Finish(), "\n");
+    auto marker = VendorMarker(lock);
     // A case alias of the edit journal would make a project appear to
     // have an unfinished edit after an otherwise successful export.
     auto reserved = [](const fs::path &part) {

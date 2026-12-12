@@ -88,7 +88,7 @@ inline vector<string> ProjectTestsIn(const string &root) {
 }
 
 inline int RunProjectTests(const string &exe, const vector<string> &args) {
-    string manifest, backend;
+    string manifest, backend, vendored;
     vector<string> compiler_options;
     set<string> selected;
     bool offline = false, list = false, json = false;
@@ -97,6 +97,7 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         if (arg == "--project" && manifest.empty() && i + 1 < args.size() &&
             !args[i + 1].empty() && args[i + 1].front() != '-') manifest = args[++i];
         else if (arg == "--offline") offline = true;
+        else if (TakeVendorOption(arg, vendored)) offline = true;
         else if (arg == "--list") list = true;
         else if (arg == "--json") json = true;
         else if (arg == "--locked") continue;
@@ -128,9 +129,12 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         // Resolve a relative SUNBIT_HOME before workers change directory.
         const auto home = AbsolutePath(GooseHome());
         SetEnvVar(HomeVariable(), home);
-        const auto cache = SelectedCache();
+        // A vendored list or JIT run needs no package cache. Native tests
+        // still share a build directory and its lock between workers.
+        optional<string> cache;
+        if (vendored.empty() || (!list && backend == "--native")) cache = SelectedCache().dir;
         auto check_snapshot = [&] {
-            if (ResolveCache().dir != cache.dir)
+            if (cache && ResolveCache().dir != *cache)
                 throw CompileError { "cache directory changed during bit test: rerun the suite" };
             if (ReadFileSnapshot(manifest) != manifest_before || ReadFileSnapshot(lockfile) != lock_before)
                 throw CompileError { "manifest or lock changed during bit test: rerun the suite" };
@@ -148,6 +152,7 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         };
         vector<string> options { "--project", manifest, "--locked" };
         if (offline) options.push_back("--offline");
+        if (!vendored.empty()) options.push_back("--vendored=" + VendorDirectory(manifest, vendored));
         options.insert(options.end(), compiler_options.begin(), compiler_options.end());
         vector<string> check { exe, "check" };
         check.insert(check.end(), options.begin(), options.end());

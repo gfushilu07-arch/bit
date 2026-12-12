@@ -198,12 +198,16 @@ struct Server {
         } else if (method == "workspace/didChangeConfiguration") {
             auto settings = p.Get("settings");
             ws.Configure(settings ? settings->Get("goose") : nullptr);
+            if (sunbit_driver && settings) ws.Configure(settings->Get("sunbit"));
         } else if (method == "workspace/didChangeWatchedFiles") {
             if (auto changes = p.Get("changes"); changes && changes->kind == Json::ARRAY)
                 for (auto &c : changes->arr) {
                     auto key = PathKey(PathOfUri(JsonStr(c.Get("uri"))));
-                    // Resolution uses the saved lock even if an editor has it open.
-                    if (!ws.open.count(key) || (sunbit_driver && BaseName(key) == "bit.lock")) ws.Touch(key);
+                    // Locks and verified exports use the saved bytes even
+                    // if an editor has an unsaved buffer for that file.
+                    if (!ws.open.count(key) || (sunbit_driver && (BaseName(key) == "bit.lock" ||
+                        any_of(ws.roots.begin(), ws.roots.end(), [&](const auto &r) { return r->WatchesVendor(key); }))))
+                        ws.Touch(key);
                     // A previously missing dependency was never part of the
                     // reached-file set. A newly created source can resolve it.
                     if (JsonInt(c.Get("type")) == 1)
@@ -279,7 +283,7 @@ struct Server {
 
 // `goose lsp [--stdlib dir]`, or `goose lsp --probe`.
 inline int RunLsp(const string &exe, const vector<string> &args) {
-    string stdlib;
+    string stdlib, vendored;
     for (size_t i = 0; i < args.size(); i++) {
         if (args[i] == "--probe") {
             printf("goose lsp %s\n", LSP_VERSION);
@@ -292,6 +296,11 @@ inline int RunLsp(const string &exe, const vector<string> &args) {
         // The one transport there is, which clients (vscode-languageclient
         // among them) name when they start a server on stdio.
         if (args[i] == "--stdio") continue;
+        if (sunbit_driver && TakeVendorOption(args[i], vendored)) continue;
+        if (sunbit_driver) {
+            fprintf(stderr, "invalid bit lsp argument %s (see bit help lsp)\n", args[i].c_str());
+            return 1;
+        }
         fprintf(stderr, "goose lsp takes --probe, --stdio or --stdlib dir, not %s\n", args[i].c_str());
         return 1;
     }
@@ -300,6 +309,7 @@ inline int RunLsp(const string &exe, const vector<string> &args) {
     // error at its import.
     package_nofetch = true;
     Server server(exe, stdlib);
+    server.ws.vendored = vendored;
     auto code = server.Run();
     // The reader thread is still blocked in fgetc on stdin, holding the
     // stream's lock, which glibc's exit waits for while it closes the

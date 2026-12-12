@@ -167,6 +167,9 @@ def exercise(bit, work):
         flags = ("--locked", "--offline")
         output = run(env, app, bit, "run", *flags).strip()
         assert output == b"1"
+        program = work / (f"ordinary{version}" + (".exe" if os.name == "nt" else ""))
+        run(env, app, bit, "build", *flags, "-o", program)
+        assert run(env, work, program).strip() == output
         tests = {}
         for backend in ("jit", "native"):
             summary = run(env, app, bit, "test", "--" + backend, *flags).decode().strip()

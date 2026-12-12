@@ -1,6 +1,7 @@
 // The resolved package graph, its portable disk format, and the selection
 // made for each package as ParseProgram visits the program's imports.
 #pragma once
+#include "vendor.h"
 
 namespace goose {
 
@@ -303,6 +304,7 @@ struct ProjectResolution {
     string lockfile;
     string removing;  // Diagnose live imports of a declaration about to be removed.
     optional<string> original;
+    VendorSources vendor;
 
     ProjectResolution(const ProjectManifest &manifest, Mode mode) : project(manifest), mode(mode) {
         lockfile = cat(DirOf(project.path), "bit.lock");
@@ -354,7 +356,8 @@ struct ProjectResolution {
             auto doc = ParseJson(*contents);
 #ifdef SUNBIT_SNAPSHOT_EXPERIMENT
             if (doc.Str("format") == "sunbit-snapshot-v1") {
-                if (for_export) throw CompileError { "bit vendor requires the original non-experimental bit.lock" };
+                if (for_export || !vendor.directory.empty())
+                    throw CompileError { "vendor operations require the original non-experimental bit.lock" };
                 if (mode == WriteLock || !doc.Get("graph"))
                     throw CompileError { "experimental snapshots require an existing read-only graph" };
                 previous = ProjectLock::Decode(*doc.Get("graph"), &previous_tests, &previous_test_names);
@@ -364,9 +367,23 @@ struct ProjectResolution {
             previous = ProjectLock::Decode(doc, &previous_tests, &previous_test_names);
         }
         catch (CompileError &e) { FileError(lockfile, cat(lockfile, ": ", e.msg)); }
-        if (mode == WriteLock || for_export) original = std::move(contents);
         if (mode != WriteLock && (previous.name != current.name || previous.entry != current.entry))
             StaleLock("project name or entry");
+        if (!vendor.directory.empty()) {
+            // Both scopes contribute bytes. Only TestLock may combine
+            // their import edges, after verification.
+            vector<VendorRoot> roots;
+            for (auto &[name, node] : previous.packages)
+                if (!node.url.empty()) roots.push_back({ name, node.commit });
+            for (auto &[name, node] : previous_tests.packages)
+                if (!node.url.empty() && !previous.packages.contains(name)) roots.push_back({ name, node.commit });
+            try { vendor.Verify(*contents, roots); }
+            catch (const CompileError &e) { FileError(project.path, e.msg); }
+            if (ReadFileSnapshot(lockfile) != contents)
+                FileError(lockfile, cat(lockfile, " changed during vendor verification: retry"));
+            CheckProjectEdit(project.path);
+        }
+        if (mode == WriteLock || for_export) original = std::move(contents);
         if (mode == TestLock) {
             VerifyTestRoots();
             SetTestImports(previous);
@@ -480,6 +497,10 @@ struct ProjectResolution {
                     throw CompileError { cat("the source of ", name, " also changed: include --update ", name) };
                 node.commit = ResolveGitCommit(s);
             }
+        }
+        if (!vendor.directory.empty()) {
+            cachekey = cat("vendor-v1/", node.commit);
+            return cat(vendor.directory, "/src/", node.commit, "/");
         }
 #ifdef SUNBIT_SNAPSHOT_EXPERIMENT
         if (old != previous.packages.end() && !old->second.snapshot.empty()) {
