@@ -2302,7 +2302,8 @@ int Main(int argc, char **argv) {
             std::error_code ec;
             filesystem::create_directories(filesystem::path(builddir), ec);
             if (ec) {
-                fprintf(stderr, "cannot create the build directory %s\n", builddir.c_str());
+                fprintf(stderr, "cannot create the build directory %s: %s (error %d)\n",
+                        builddir.c_str(), ec.message().c_str(), ec.value());
                 return 1;
             }
             // A previously built executable may still refer to the -g C and its

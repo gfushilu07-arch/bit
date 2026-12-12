@@ -127,7 +127,7 @@ inline bool PathExists(const string &path) {
 // waits of about two seconds in all.
 inline std::error_code RenamePath(const string &from, const string &to) {
     std::error_code ec;
-    for (int wait = 1;; wait *= 2) {
+    for ([[maybe_unused]] int wait = 1;; wait *= 2) {
         filesystem::rename(filesystem::path(from), filesystem::path(to), ec);
         #ifdef _WIN32
             // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION.
@@ -164,6 +164,13 @@ inline bool WriteFileIfChanged(const string &path, const string &text) {
     if (LoadFile(path, old) && old == text) return true;
     auto tmp = cat(path, ".tmp");
     return WriteFileMakingDirs(tmp, text) && !RenamePath(tmp, path);
+}
+
+// cl reads an unmarked response file using the system code page. Leave
+// ASCII and gcc-style files alone, including on a non-Windows build host.
+inline void MarkResponseEncoding(string &text, const string &style) {
+    if (style == "msvc" && any_of(text.begin(), text.end(), [](unsigned char c) { return c >= 128; }))
+        text.insert(0, "\xEF\xBB\xBF");
 }
 
 // cl's localized banner includes its major.minor.build number in ASCII.
@@ -238,52 +245,109 @@ inline string VsInstallDir() {
                        "\\Microsoft Visual Studio\\Installer\\vswhere.exe");
     if (!PathExists(vswhere)) return found;
     auto r = RunProcess({ vswhere, "-latest", "-prerelease", "-products", "*",
-                          "-property", "installationPath" });
+                          "-utf8", "-property", "installationPath" });
     if (r.started && r.code == 0) found = FirstLine(r.output);
     return found;
 }
 
-// Imports the environment vcvars64.bat sets up (PATH, INCLUDE, LIB, ...)
-// into this process, so that cl and link work from here on. Running the
-// batch file costs a second or two, so what it printed is kept under
-// GOOSE_HOME against the file's path and modification time; `refresh`
-// ignores that. False when there is no Visual Studio with a C++ toolset.
+// Only import the compiler and SDK settings. A full "set" snapshot would
+// replay the first caller's home directories, options and other unrelated data.
+inline const char *const VcvarsKeys[] = {
+    "INCLUDE", "LIB", "LIBPATH", "VCINSTALLDIR", "VCToolsInstallDir", "VCToolsVersion",
+    "VSINSTALLDIR", "VisualStudioVersion", "WindowsSdkDir", "WindowsSDKVersion",
+    "WindowsSdkBinPath", "UniversalCRTSdkDir", "UCRTVersion", "PATH"
+};
+
+inline map<string, string> VcvarsSettings(const string &text) {
+    map<string, string> vars;
+    istringstream lines(text);
+    string line;
+    while (getline(lines, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        auto eq = line.find('=');
+        if (eq == string::npos || eq + 1 == line.size()) continue;
+        auto name = line.substr(0, eq);
+        for (auto key : VcvarsKeys) {
+            if (_stricmp(name.c_str(), key) == 0) {
+                vars[key] = line.substr(eq + 1);
+                break;
+            }
+        }
+    }
+    if (!vars.count("PATH") || !vars.count("INCLUDE") || !vars.count("LIB")) return {};
+    return vars;
+}
+
+inline map<string, string> ProbeVcvars(const string &dir) {
+    // The working directory is passed separately, so cmd never parses a
+    // user path. Only its built-in set writes to the UTF-16LE output pipe.
+    vector<string> args = { "cmd.exe", "/d", "/u", "/c", "vcvars64.bat", ">nul", "2>&1", "&&", "(" };
+    for (auto key : VcvarsKeys) {
+        if (args.back() != "(") args.push_back("&");
+        args.insert(args.end(), { "set", key });
+    }
+    args.insert(args.end(), { ")", "2>nul" });
+    return VcvarsSettings(RunCmdProbe(args, dir));
+}
+
+inline map<string, string> CachedVcvars(const string &path, const string &header) {
+    auto saved = ReadFileSnapshot(path);
+    if (!saved || !saved->starts_with(header) || saved->back() != '\n') return {};
+    // Never pass malformed UTF-8 or embedded NULs to the Windows CRT.
+    for (auto p = saved->data(), end = p + saved->size(); p < end;) {
+        auto seq = Utf8CharAt(p, end);
+        if (seq.empty()) return {};
+        p += seq.size();
+    }
+    return VcvarsSettings(saved->substr(header.size()));
+}
+
+// A second import (e.g. building a CMake package) must not prepend the
+// toolset to PATH again. Between processes, invalidate the snapshot if the
+// caller's search paths that vcvars extends have changed.
 inline bool ImportVcvars(bool refresh) {
+    static bool imported = false;
+    if (imported && !refresh) return true;
     auto vs = VsInstallDir();
     if (vs.empty()) return false;
-    auto vcvars = cat(vs, "\\VC\\Auxiliary\\Build\\vcvars64.bat");
+    auto dir = cat(vs, "\\VC\\Auxiliary\\Build");
+    auto vcvars = cat(dir, "\\vcvars64.bat");
     if (!PathExists(vcvars)) return false;
     std::error_code ec;
     auto mtime = filesystem::last_write_time(filesystem::path(vcvars), ec).time_since_epoch().count();
-    auto header = cat("# ", vcvars, " ", (long long)mtime, "\n");
+    if (ec) throw CompileError { cat("cannot inspect ", vcvars, ": ", ec.message()) };
+    string paths = InheritedPath();
+    for (auto key : { "INCLUDE", "LIB", "LIBPATH" }) {
+        paths += '\0';
+        if (auto value = getenv(key)) paths += value;
+    }
+    auto header = cat("# vcvars-v2 ", vcvars, " ", (long long)mtime, " ", Hex8(paths), "\n");
     auto cachedir = cat(GooseHome(), "/toolchain");
     auto cachefile = cat(cachedir, "/vcvars64-", Hex8(vcvars), ".env");
-    string env;
-    if (!refresh && LoadFile(cachefile, env) && env.compare(0, header.size(), header) == 0) {
-        env.erase(0, header.size());
-    } else {
-        // Through a batch file of our own: cmd's own quoting would otherwise
-        // have to agree with the runner's.
-        auto bat = cat(cachedir, "/vcvars64-probe.bat");
-        if (!WriteFileMakingDirs(bat, cat("@echo off\r\ncall \"", vcvars, "\" >nul 2>&1\r\nset\r\n")))
-            return false;
-        auto r = RunProcess({ "cmd.exe", "/c", bat });
-        if (!r.started || r.code != 0) return false;
-        env = r.output;
-        WriteFileMakingDirs(cachefile, cat(header, env));
+    map<string, string> vars;
+    if (!refresh) vars = CachedVcvars(cachefile, header);
+    if (vars.empty()) {
+        filesystem::create_directories(filesystem::path(cachedir), ec);
+        if (ec) throw CompileError { cat("cannot create ", cachedir, ": ", ec.message(), " (error ", ec.value(), ")") };
+        FileLock lock(cachefile + ".lock", "waiting for Visual Studio detection");
+        if (!refresh) vars = CachedVcvars(cachefile, header);
+        if (vars.empty()) {
+            vars = ProbeVcvars(dir);
+            if (vars.empty()) return false;
+            string text = header;
+            for (auto &[key, value] : vars) Append(text, key, "=", value, "\n");
+            auto tmp = cachefile + ".tmp";
+            if (!WriteFileMakingDirs(tmp, text))
+                throw CompileError { cat("cannot write ", tmp, ": ", strerror(errno)) };
+            if (auto error = RenamePath(tmp, cachefile)) {
+                filesystem::remove(filesystem::path(tmp), ec);
+                throw CompileError { cat("cannot publish ", cachefile, ": ", error.message(),
+                                         " (error ", error.value(), ")") };
+            }
+        }
     }
-    InheritedPath();   // Taken before the PATH below replaces it.
-    for (size_t i = 0; i < env.size();) {
-        auto end = env.find('\n', i);
-        if (end == string::npos) end = env.size();
-        auto line = env.substr(i, end - i);
-        i = end + 1;
-        while (!line.empty() && line.back() == '\r') line.pop_back();
-        auto eq = line.find('=');
-        // cmd's hidden variables start with "=" and are not for a child.
-        if (eq == string::npos || eq == 0) continue;
-        SetEnvVar(line.substr(0, eq), line.substr(eq + 1));
-    }
+    for (auto &[key, value] : vars) SetEnvVar(key, value);
+    imported = true;
     return true;
 }
 

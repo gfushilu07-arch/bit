@@ -144,6 +144,9 @@ def check(bin_dir, root, *, unpacked):
     run([bit, "build", "--cc", "sunbit-no-such-cc", source.name], status=1,
         stderr_contains="sunbit-no-such-cc")
     check_diagnostic(bit, cwd, run)
+    if os.name == "nt":
+        from windows_toolchain_home import check_msvc_home
+        check_msvc_home(bit, goose, root)
 
 
 if __name__ == "__main__":

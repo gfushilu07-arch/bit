@@ -1,6 +1,6 @@
 # Sunbit 0.1 依赖缓存、磁盘选择与版本验证
 
-2026-12-12。源码基线 `0275ef39d204d49d7a09d2667176a7166b47862f`。普通检出优化已集成到本地编译器，独立缓存盘、无 Git 快照和升级预览仍是提案。开发顺序和状态见 [Sunbit 开发路线图](https://multica.ai/sunbit/projects/7634060e-9eb7-403a-939a-b561f0a35fe2?tab=issues)。现行命令见[包指南](../packages.md)。
+2026-12-12。源码基线 `0275ef39d204d49d7a09d2667176a7166b47862f`。普通检出优化和 Windows 中文路径修复已集成到本地编译器，独立缓存盘、无 Git 快照和升级预览仍是提案。开发顺序和状态见 [Sunbit 开发路线图](https://multica.ai/sunbit/projects/7634060e-9eb7-403a-939a-b561f0a35fe2?tab=issues)。现行命令见[包指南](../packages.md)。
 
 建议先减少已有 Git 检出的验证开销，同时允许用户把缓存放到容量充足的磁盘。缓存命中只回答能否取得已锁定的源码。选版由清单和锁决定，替换版本后还要验证应用依赖的行为。
 
@@ -70,7 +70,19 @@ export SUNBIT_HOME="/Volumes/DevDisk/Sunbit"
 bit toolchain --json
 ```
 
-WSL 已验证带中文和空格的自选目录可完成临时工程检查及测试。Windows 原生 MSVC 另有中文目录退出码 3 且诊断为空的复现，SUNB-42 负责修复。当前 `$SUNBIT_HOME/config` 只接受 `cc` 键。[路径与配置](../../src/toolchain.h)
+WSL 和 Windows 原生 MSVC 均已验证中文与空格路径。当前 `$SUNBIT_HOME/config` 只接受 `cc` 键。[路径与配置](../../src/toolchain.h)
+
+### Windows 中文路径验收
+
+在 Windows x64 中文环境、MSVC 19.44.35224 上，使用 `2628bc0d` 构建同一个锁定离线工程，单独把 `SUNBIT_HOME` 改为含“批次”的目录就会退出 3，标准错误为空。旧探测把 `cmd` 输出的整个环境存入缓存。中文路径被写成 GBK，驱动又按 UTF-8 导入。只从实验缓存移除 `SUNBIT_HOME` 一行后再构建，程序输出 `42`。
+
+[CPython 3.11.9](https://github.com/python/cpython/blob/v3.11.9/Lib/distutils/_msvccompiler.py#L115-L118) 和 [setuptools 80.9.0](https://github.com/pypa/setuptools/blob/v80.9.0/setuptools/_distutils/compilers/C/msvc.py#L150-L155) 用 `cmd /u` 获取 UTF-16LE 输出。Sunbit 在 Visual Studio 工具目录中运行 [`cmd /d /u`](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd)，把路径作为工作目录单独传递。在缓存锁内探测编译器和 SDK 变量，转成 UTF-8 后原子替换缓存文件。旧格式、非法 UTF-8 或继承的搜索路径变化会触发重新探测。命中缓存时仍使用本次调用的 `SUNBIT_HOME` 或 `GOOSE_HOME`。无需清空缓存或重写工程锁。
+
+带 C 源码的路径包还会遇到 `LNK1181`。固定同一份对象文件和响应文件内容，未标记的 UTF-8 失败，加 BOM 的 UTF-8 和 UTF-16 都成功。[rustc 1.90.0](https://github.com/rust-lang/rust/blob/1.90.0/compiler/rustc_codegen_ssa/src/back/link.rs#L1510-L1526) 在 MSVC 目标使用 UTF-16 BOM。Sunbit 保留已有 UTF-8 文本，只给含非 ASCII 字符的 MSVC 响应文件加 UTF-8 BOM，并让旧的 MSVC 原生包构建记录失效一次。[原生包](../../src/native.h) · [随包库](../../src/builtin.h)
+
+在 Windows 上运行 `python test/sunbit_cli.py --bin-dir build/Debug`，按实际构建配置调整目录。[用例](../../test/windows_toolchain_home.py) 覆盖双驱动、最小工程与带 C 源码的路径包、缓存命中、原锁字节、子进程、旧缓存、目录冲突和只读文件。另用 [LSP 回归](../../test/project_lsp.py) 核对编辑器和 CLI 定位到同一份 Git 依赖。实机另测了 C 盘 4 个工程并发冷构建，共用 E 盘含中文和空格的目录，运行时只编译一次，4 个程序均输出 `42`。CMake 包在中文目录的原生构建和 JIT 均输出 `12`、`-15`。
+
+### 独立缓存目录提案
 
 **拟议接口。** 保留 `SUNBIT_HOME` 和默认的用户主目录 `.sunbit`。统一计算缓存根，按下列顺序取第一项有效配置。
 

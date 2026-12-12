@@ -30,7 +30,8 @@
 
 namespace goose {
 
-ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool echo, FILE *forward) {
+static ProcessResult RunProcessImpl(const vector<string> &argv, const string &cwd, bool echo,
+                                    FILE *forward, bool progress) {
     ProcessResult r;
     if (argv.empty()) {
         r.output = "cannot start (nothing)";
@@ -81,13 +82,17 @@ ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool ech
             fflush(forward);
         } else r.output.append(buf, n);
         if (echo) fwrite(buf, 1, n, stderr);
-        ProgressOutput(buf, n);
+        if (progress) ProgressOutput(buf, n);
     }
     int code = -1;
     if (subprocess_join(&p, &code)) code = -1;
     subprocess_destroy(&p);
     r.code = code;
     return r;
+}
+
+ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool echo, FILE *forward) {
+    return RunProcessImpl(argv, cwd, echo, forward, true);
 }
 
 static bool IsFile(const string &path) {
@@ -143,6 +148,28 @@ string FindOnPath(const string &name, const char *path) {
     }
     return "";
 }
+
+#ifdef _WIN32
+string RunCmdProbe(const vector<string> &argv, const string &cwd) {
+    auto r = RunProcessImpl(argv, cwd, false, nullptr, false);
+    if (!r.started || r.code != 0) return {};
+    auto &bytes = r.output;
+    if (bytes.empty()) return {};
+    if (bytes.size() % sizeof(wchar_t) || bytes.size() > INT_MAX)
+        throw CompileError { "invalid UTF-16 output from cmd /u" };
+    wstring wide(bytes.size() / sizeof(wchar_t), L'\0');
+    memcpy(wide.data(), bytes.data(), bytes.size());
+    auto convert = [&](char *dst, int len) {
+        return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), (int)wide.size(),
+                                   dst, len, nullptr, nullptr);
+    };
+    int n = convert(nullptr, 0);
+    string result(n, '\0');
+    if (!n || convert(result.data(), n) != n)
+        throw CompileError { "cannot decode UTF-16 output from cmd /u" };
+    return result;
+}
+#endif
 
 void SetEnvVar(const string &name, const string &value) {
     #ifdef _WIN32

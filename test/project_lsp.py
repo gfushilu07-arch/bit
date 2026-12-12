@@ -39,16 +39,17 @@ def check(bit, work):
     test_source = "\n" + source
 
     lockfile = folder / "bit.lock"
+    cache = work / "批次 cli cache"
 
     def lock():
         subprocess.run([bit, "lock"], cwd=folder, check=True, capture_output=True,
-                       env={**os.environ, "SUNBIT_HOME": str(work / "cli cache")})
+                       env={**os.environ, "SUNBIT_HOME": str(cache)})
     lock()
 
     def run_test():
         return subprocess.run([bit, "test", "--locked", "--offline", "tests/answer_test.goose"],
                               cwd=folder, capture_output=True,
-                              env={**os.environ, "SUNBIT_HOME": str(work / "cli cache")})
+                              env={**os.environ, "SUNBIT_HOME": str(cache)})
 
     passed = run_test()
     assert passed.returncode == 0 and b"1 passed, 0 failed" in passed.stdout, passed
@@ -199,7 +200,6 @@ def check(bit, work):
 
     # Both the application and its test must use the validated Git checkout.
     repo = work / "first"
-    cache = work / "cli cache"
     with patch.dict(os.environ, SUNBIT_HOME=str(cache), GIT_ALLOW_PROTOCOL="file"):
         for args in (["init", "-q"], ["add", "dep.goose"],
                      ["-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "dep"]):

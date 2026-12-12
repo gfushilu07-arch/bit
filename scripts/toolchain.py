@@ -204,9 +204,9 @@ def msvc_root():
                / "Microsoft Visual Studio" / "Installer" / "vswhere.exe")
     if not vswhere.exists():
         return None
-    r = subprocess.run([str(vswhere), "-latest", "-prerelease",
-                        "-property", "installationPath"],
-                       capture_output=True, text=True, errors="replace")
+    r = subprocess.run([str(vswhere), "-latest", "-prerelease", "-products", "*",
+                        "-utf8", "-property", "installationPath"],
+                       capture_output=True, encoding="utf-8-sig", errors="replace")
     lines = [l for l in r.stdout.splitlines() if l.strip()]
     if r.returncode != 0 or not lines:
         return None
@@ -214,14 +214,24 @@ def msvc_root():
     vcvars = root / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
     if not vcvars.exists():
         return None
-    # As one command line rather than an argument list: cmd.exe does not read
-    # the backslash-escaped quotes that the list form would produce.
-    env = subprocess.run(f'"{vcvars}" >nul 2>&1 && set', shell=True,
-                         capture_output=True, text=True, errors="replace")
-    for line in env.stdout.splitlines():
+    # Match ImportVcvars in src/toolchain.h. Only cmd's built-in set writes
+    # to stdout, so the pipe is UTF-16LE regardless of the console code page.
+    keys = ("INCLUDE", "LIB", "LIBPATH", "VCINSTALLDIR", "VCTOOLSINSTALLDIR", "VCTOOLSVERSION",
+            "VSINSTALLDIR", "VISUALSTUDIOVERSION", "WINDOWSSDKDIR", "WINDOWSSDKVERSION",
+            "WINDOWSSDKBINPATH", "UNIVERSALCRTSDKDIR", "UCRTVERSION", "PATH")
+    query = " & ".join(f"set {key}" for key in keys)
+    env = subprocess.run(f'cmd.exe /d /u /c vcvars64.bat >nul 2>&1 && ({query})',
+                         cwd=vcvars.parent, capture_output=True)
+    if env.returncode:
+        return None
+    settings = {}
+    for line in env.stdout.decode("utf-16-le").splitlines():
         key, sep, val = line.partition("=")
-        if sep:
-            os.environ[key] = val
+        if sep and val and key.upper() in keys:
+            settings[key.upper()] = val
+    if not {"PATH", "INCLUDE", "LIB"} <= settings.keys():
+        return None
+    os.environ.update(settings)
     _vs_root = root
     return root
 

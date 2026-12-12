@@ -415,6 +415,7 @@ inline bool BuildCMakePart(const Ast &ast, int pkg, const Builder &b, bool wantj
             rsp += "\"\n";
         }
     }
+    MarkResponseEncoding(rsp, b.tc.style);
     if (!WriteFileIfChanged(out.rsp, rsp)) throw CompileError { cat("cannot write ", out.rsp) };
     return true;
 }
@@ -485,6 +486,7 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
     // JIT library besides everything an AOT build has.
     auto made = cat(b.tc.id, "\n", FilesHash(inputs), "\n", Hex8(sidecartext), "\n",
                     Hex8(externtext), "\n", Hex8(GooseHeader()), "\n");
+    if (b.tc.style == "msvc") made += "utf8-rsp\n";  // Rebuild unmarked response files from older drivers.
     auto aotstamp = cat(made, "aot\n"), jitstamp = cat(made, "jit\n");
     auto stampfile = cat(dir, "/stamp");
     // Whether the build there serves this one. A CMake package from a path
@@ -549,6 +551,7 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
     string rsp;
     for (auto &o : objects) Append(rsp, "\"", o, "\"\n");
     for (auto &l : libs) Append(rsp, l, "\n");
+    MarkResponseEncoding(rsp, b.tc.style);
     if (!b.opts.dryrun && !WriteFileIfChanged(out.rsp, rsp))
         throw CompileError { cat("cannot write ", out.rsp) };
     if (wantjit) {

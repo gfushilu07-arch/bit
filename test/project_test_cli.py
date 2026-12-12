@@ -12,7 +12,7 @@ from project_test_levels import optimization_levels
 
 
 def check(bit, work):
-    env = {**os.environ, "SUNBIT_HOME": str(work / "cache"), "GIT_ALLOW_PROTOCOL": "file"}
+    env = {**os.environ, "SUNBIT_HOME": str(work / "批次 cache"), "GIT_ALLOW_PROTOCOL": "file"}
     project = work / "示例 app"
     run([bit, "init", project], cwd=work, env=env)
     manifest = project / "bit.project"

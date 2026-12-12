@@ -34,6 +34,12 @@ string FindOnPath(const string &name, const char *path = nullptr);
 // process started from here see it.
 void SetEnvVar(const string &name, const string &value);
 
+#ifdef _WIN32
+// For a fixed cmd /u probe. Decode its UTF-16LE pipe without displaying
+// the environment on the live progress line. Empty on command failure.
+string RunCmdProbe(const vector<string> &argv, const string &cwd);
+#endif
+
 // Read one generation while another process may atomically replace the file.
 // A missing file returns nullopt. Other I/O errors are reported to the caller.
 optional<string> ReadFileSnapshot(const string &path);
