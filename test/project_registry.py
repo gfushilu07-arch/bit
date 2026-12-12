@@ -87,6 +87,14 @@ def check(bit, work):
     assert git(library, "rev-parse", "HEAD") != source_oid
     run(root, "lock", "--update", "packindex")
     assert lock.read_bytes() == original
+    header = index / "registry.json"
+    saved_header = header.read_bytes()
+    header.write_bytes(b'{"format": 1.00000000000000001}\n')
+    git(index, "commit", "-qam", "noninteger index format")
+    run(root, "lock", "--update", "packindex", error=b"unsupported registry index format")
+    assert lock.read_bytes() == original
+    header.write_bytes(saved_header)
+    git(index, "commit", "-qam", "restore index format")
     record = index / "packages/packindex/1.0.0.json"
     body = record.read_text(encoding="utf-8")
     for contents, message in [(body.replace('"name":', '"name":"extra","name":'), b"duplicate"),

@@ -86,6 +86,8 @@ struct JsonOut {
 struct Json {
     enum Kind { NUL, BOOL, NUMBER, STRING, ARRAY, OBJECT } kind = NUL;
     bool b = false;
+    // A positive one-digit format tag must be exact, even in exponent notation.
+    uint8_t exact_digit = 0;
     double num = 0;
     string str;
     vector<Json> arr;
@@ -277,6 +279,7 @@ struct JsonReader {
                     p++;
                     digits();
                 }
+                auto significand_end = p;
                 if (*p == 'e' || *p == 'E') {
                     p++;
                     if (*p == '+' || *p == '-') p++;
@@ -285,6 +288,11 @@ struct JsonReader {
                 char *end;
                 v.num = strtod(begin, &end);
                 if (end != p) Fail("invalid number");
+                // A rounded double alone cannot distinguish 1 from 1.00000000000000001.
+                // A decimal equal to 1..9 has just one nonzero significand digit.
+                if (v.num >= 1 && v.num <= 9 && v.num == (int)v.num &&
+                    count_if(begin, significand_end, [](char c) { return c >= '1' && c <= '9'; }) == 1)
+                    v.exact_digit = (uint8_t)v.num;
                 v.kind = Json::NUMBER;
                 return v;
             }

@@ -166,7 +166,8 @@ def check(bit, work):
     selected.write_text(config, encoding="utf-8")
     malformed = [original.replace(b"local package", invalid) for invalid in (b"\xff", br"\ud800", b"a\nb", b"a\tb")]
     malformed.extend(original.replace(b'"format": 2', b'"format": ' + token)
-                     for token in (b"+2", b"02", b"0x2", b"2.", b"2e+"))
+                     for token in (b"+2", b"02", b"0x2", b"2.", b"2e+", b"2.00000000000000001",
+                                   b"1.99999999999999999999", b"200000000000000001e-17"))
     for bad in malformed:
         archived_lock.write_bytes(bad)
         assert "bit.lock" in query("--json", *args, code=1)
@@ -226,6 +227,8 @@ def check_scopes(lock, project, archive, query, report):
                  packages=[package("tests", "project"), package("project", "oracle", "shared"),
                            package("shared"), package("oracle")])
     scoped = dict(format=3, application=app, tests=tests, testPackages=["tests"])
+    lock.write_text(json.dumps(scoped).replace('"format": 3', '"format": 3.0000000000000001'))
+    assert "bit.lock" in query("--json", "--tests", cwd=archive, code=1)
     lock.write_text(json.dumps(scoped))
     assert "oracle" in query("--json", "--why", "oracle", cwd=archive, code=1)
     assert [p["name"] for p in report(cwd=archive)["packages"]] == ["leaf", "project", "shared"]

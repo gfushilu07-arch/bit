@@ -30,7 +30,7 @@ struct RegistrySnapshot {
         RegistrySnapshot snapshot { dest, oid };
         auto header = snapshot.Record("registry.json", { "format" });
         auto format = header.Get("format");
-        if (format->kind != Json::NUMBER || format->num != 1)
+        if (format->exact_digit != 1)
             throw CompileError { "unsupported registry index format" };
         return snapshot;
     }

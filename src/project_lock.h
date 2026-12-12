@@ -67,6 +67,11 @@ struct ProjectLock {
         j.EndArray();
     }
 
+    static void CheckSharedSource(const string &key, const LockedPackage &a, const LockedPackage &b) {
+        if (a.SourceIdentity() != b.SourceIdentity())
+            throw CompileError { cat("conflicting application and test sources for ", key) };
+    }
+
     // A package can be reached through different modules in the two scopes.
     // Preserve both sets of outgoing edges while enforcing one source per name.
     void Include(const ProjectLock &other) {
@@ -75,8 +80,7 @@ struct ProjectLock {
             auto [it, inserted] = packages.emplace(key, node);
             if (inserted) continue;
             auto &existing = it->second;
-            if (existing.SourceIdentity() != node.SourceIdentity())
-                throw CompileError { cat("conflicting application and test sources for ", key) };
+            CheckSharedSource(key, existing, node);
             existing.requires_packages.insert(node.requires_packages.begin(), node.requires_packages.end());
         }
     }
@@ -184,7 +188,7 @@ struct ProjectLock {
             return edges;
         };
         auto tag = doc.Get("format");
-        if (tag && tag->kind == Json::NUMBER && tag->num == 3 && tests && test_names) {
+        if (tag && tag->exact_digit == 3 && tests && test_names) {
             keys(doc, { "format", "testPackages", "application", "tests" });
             auto application = Decode(*doc.Get("application"));
             *tests = Decode(*doc.Get("tests"));
@@ -195,13 +199,17 @@ struct ProjectLock {
             }
             if (application.name != tests->name || application.entry != tests->entry || test_names->empty())
                 throw CompileError { "invalid test graph identity or empty test roots" };
-            auto combined = application;
-            combined.Include(*tests);
+            // Validate overlaps in place. Readers that keep the two graphs
+            // separate need neither a third copy nor a union of all edges.
+            for (const auto &[key, node] : tests->packages) {
+                auto other = application.packages.find(key);
+                if (other != application.packages.end()) CheckSharedSource(key, other->second, node);
+            }
             return application;
         }
         keys(doc, { "format", "project", "roots", "packages" });
-        auto &format = *doc.Get("format");
-        if (format.kind != Json::NUMBER || (format.num != 1 && format.num != 2)) throw CompileError { "unsupported lock format" };
+        auto format = tag->exact_digit;
+        if (format != 1 && format != 2) throw CompileError { "unsupported lock format" };
         auto &project = *doc.Get("project");
         keys(project, { "name", "entry" });
         ProjectLock lock;
@@ -213,7 +221,7 @@ struct ProjectLock {
             if (node.Str("kind") == "path") {
                 keys(node, { "name", "kind", "path", "requires" });
                 p.path = path(*node.Get("path"));
-            } else if (node.Str("kind") == "git" || (format.num == 2 && node.Str("kind") == "release")) {
+            } else if (node.Str("kind") == "git" || (format == 2 && node.Str("kind") == "release")) {
                 if (node.Str("kind") == "release") {
                     keys(node, { "name", "kind", "url", "registry", "indexCommit", "version", "commit", "objectFormat", "requires" });
                     p.registry = text(*node.Get("registry"));

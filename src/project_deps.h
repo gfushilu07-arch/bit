@@ -129,7 +129,8 @@ struct ProjectDeps {
         }
         j.EndArray();
         j.EndObject();
-        return j.s + "\n";
+        j.s += '\n';
+        return std::move(j.s);
     }
 };
 

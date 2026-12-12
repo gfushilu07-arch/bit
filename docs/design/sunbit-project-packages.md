@@ -216,7 +216,9 @@ Go 1.25 的 `go mod why` 选择一条最短导入链。Cargo 随 Rust 1.90 发�
 
 复审时发现通用 JSON 读取器会接受 `+1`、`01`、`0x1` 和未转义的换行。参照 [RFC 8259 第 6、7 节](https://www.rfc-editor.org/rfc/rfc8259.html#section-6) 和 [Go 1.25.0 的数字扫描](https://github.com/golang/go/blob/go1.25.0/src/encoding/json/scanner.go#L382-L458)，转换数字前先核对语法，字符串内的控制字符必须转义。锁解码另行拒绝无效 UTF-8 和孤立代理码，避免输出时不同的包名变成同一个替换字符。LSP 继续按 UTF-16 单元处理孤立代理码。
 
-运行 `python3 test/project_deps_cli.py --exe build/bit` 验证无源码、无 Git、空缓存时的三代锁、环、菱形、跨图去重、错误退出和锁字节不变。运行 `python3 test/project_test_cli.py --exe build/bit` 从真实工程生成格式 3 的锁，交叉检查两种作用域的直接和传递关系。
+锁与注册表的格式号必须精确匹配。`1.00000000000000001` 转为双精度后会舍入到 1，直接比较可能误收未知版本。[Go 1.25.0 的 UseNumber](https://github.com/golang/go/blob/go1.25.0/src/encoding/json/decode.go#L830-L840) 和 [serde_json 1.0.145 的 arbitrary_precision](https://github.com/serde-rs/json/blob/v1.0.145/src/de.rs#L926-L960) 都能保留数字文本。当前版本号只用正的一位整数，扫描时确认尾数恰有一位非零数字即可排除舍入误判，并保留 `0.1e1` 等等值写法。格式 3 的读者只需逐项核对共享包的来源，避免为了验证而额外复制合并图。
+
+运行 `python3 test/project_deps_cli.py --exe build/bit` 验证无源码、无 Git、空缓存时的三代锁、环、菱形、跨图去重、错误退出和锁字节不变。运行 `python3 test/project_test_cli.py --exe build/bit` 从真实工程生成格式 3 的锁，交叉检查两种作用域的直接和传递关系。运行 `python3 test/project_registry.py --exe build/bit` 验证非整数索引版本不会改写原锁。
 
 ### 编辑器选择工程与原生调试 · 2026-12-04
 
