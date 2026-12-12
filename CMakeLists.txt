@@ -135,6 +135,21 @@ target_include_directories(goose PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version")
 # The compile runs on a thread of its own, with a larger stack (main.cpp).
 find_package(Threads REQUIRED)
 target_link_libraries(goose PRIVATE Threads::Threads)
+
+# Opt-in benchmark only. Regular bit builds use the existing lock formats
+# and have no new hashing library dependency.
+option(SUNBIT_SNAPSHOT_EXPERIMENT "Enable the SUNB-45 snapshot benchmark" OFF)
+if(SUNBIT_SNAPSHOT_EXPERIMENT)
+    target_compile_definitions(goose PRIVATE SUNBIT_SNAPSHOT_EXPERIMENT)
+    target_sources(goose PRIVATE bench/snapshot.cpp)
+    if(WIN32)
+        target_link_libraries(goose PRIVATE bcrypt)
+    elseif(NOT APPLE)
+        find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+        target_link_libraries(goose PRIVATE OpenSSL::Crypto)
+    endif()
+endif()
+
 # The library the process runner (process.cpp) is built on.
 target_include_directories(goose PRIVATE third_party/subprocess)
 

@@ -1,0 +1,456 @@
+{
+  "date": "2026-12-12",
+  "baseline_commit": "1797e05eee58b9de65f84d1ec3763cda1491267b",
+  "command": "bit check --locked --offline",
+  "build": "Debug, SUNBIT_SNAPSHOT_EXPERIMENT=ON, GOOSE_BUILTIN_LIBS empty",
+  "sha256": {
+    "CMakeLists.txt": "883f1bb5cb1288457bf57680af986b37f0dcdf7ee6520ed389704256f2119a42",
+    "src/project_lock.h": "bcbeaf2b5cc39d8aa42428af73cfb356293d2a42fc72f827b1b7d2e20130a905",
+    "bench/snapshot.cpp": "5df466d48cf0cc24c2428f83e93dd69d26fedee6e6ce080513415df97f200d26",
+    "bench/snapshot.py": "b2802f2810fdb4b403da1deefa1fb417eabe5ff1076fcfd0bca54738ab96db4e",
+    "bench/project_snapshot.py": "0c70182251b61ac55d10c28dd4100375bc027cf69eadf838d9336cacc3ee0826"
+  },
+  "runs": [
+    {
+      "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+      "git": "git version 2.52.0",
+      "binary": "53869666d691a616fd1a4991911aa6b8822d0e55baf207a38996f06a3e4ed84e",
+      "rows": [
+        {
+          "case": "ordinary-1",
+          "cold_lock_ms": 505.841,
+          "export_ms": 89.875,
+          "git_bytes": 27405,
+          "snapshot_bytes": 50,
+          "git_allocated": 118784,
+          "snapshot_allocated": 8192,
+          "migration_allocated": 126976,
+          "migration_bytes": 27455,
+          "lock_growth": 271,
+          "git": {
+            "git_calls": 4,
+            "ms": [78.848, 84.351, 76.399, 97.355, 89.875, 79.609, 72.696],
+            "cpu_ms": [65.103, 69.095, 64.62, 74.632, 68.561, 65.509, 64.25],
+            "median_ms": 79.609
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [45.843, 37.32, 49.407, 43.822, 40.532, 39.138, 44.738],
+            "cpu_ms": [35.633, 31.568, 36.043, 33.77, 33.761, 33.211, 33.017],
+            "median_ms": 43.822
+          }
+        },
+        {
+          "case": "ordinary-8",
+          "cold_lock_ms": 3666.155,
+          "export_ms": 701.107,
+          "git_bytes": 219247,
+          "snapshot_bytes": 400,
+          "git_allocated": 950272,
+          "snapshot_allocated": 65536,
+          "migration_allocated": 1015808,
+          "migration_bytes": 219647,
+          "lock_growth": 1433,
+          "git": {
+            "git_calls": 32,
+            "ms": [886.811, 797.421, 423.101, 377.384, 502.914, 426.513, 381.67],
+            "cpu_ms": [426.744, 430.209, 321.768, 296.322, 347.96, 323.359, 307.503],
+            "median_ms": 426.513
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [110.052, 147.417, 88.788, 44.799, 76.118, 65.584, 52.203],
+            "cpu_ms": [42.611, 49.717, 37.687, 35.946, 43.975, 44.182, 37.503],
+            "median_ms": 76.118
+          }
+        },
+        {
+          "case": "native",
+          "cold_lock_ms": 442.068,
+          "export_ms": 152.976,
+          "git_bytes": 27753,
+          "snapshot_bytes": 100,
+          "git_allocated": 135168,
+          "snapshot_allocated": 16384,
+          "migration_allocated": 151552,
+          "migration_bytes": 27853,
+          "lock_growth": 271,
+          "git": {
+            "git_calls": 4,
+            "ms": [128.601, 86.031, 81.346, 93.946, 119.741, 127.086, 102.442],
+            "cpu_ms": [77.836, 70.5, 65.353, 72.18, 80.277, 78.219, 74.965],
+            "median_ms": 102.442
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [33.754, 49.816, 34.705, 44.248, 59.145, 41.666, 41.692],
+            "cpu_ms": [30.272, 32.417, 30.428, 34.285, 37.312, 33.466, 33.776],
+            "median_ms": 41.692
+          }
+        },
+        {
+          "case": "nested",
+          "cold_lock_ms": 1954.201,
+          "export_ms": 1055.016,
+          "git_bytes": 87442,
+          "snapshot_bytes": 492,
+          "git_allocated": 401408,
+          "snapshot_allocated": 24576,
+          "migration_allocated": 425984,
+          "migration_bytes": 87934,
+          "lock_growth": 272,
+          "git": {
+            "git_calls": 7,
+            "ms": [749.4, 727.637, 916.635, 778.407, 811.273, 696.676, 851.307],
+            "cpu_ms": [637.585, 639.955, 703.498, 663.601, 700.189, 628.107, 693.643],
+            "median_ms": 778.407
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [40.798, 50.881, 41.662, 35.839, 38.844, 35.959, 38.952],
+            "cpu_ms": [33.627, 37.429, 35.657, 31.103, 32.717, 31.617, 31.537],
+            "median_ms": 38.952
+          }
+        },
+        {
+          "case": "large-4096",
+          "cold_lock_ms": 2161.028,
+          "export_ms": 3431.062,
+          "git_bytes": 618601,
+          "snapshot_bytes": 15325,
+          "git_allocated": 17469440,
+          "snapshot_allocated": 16785408,
+          "migration_allocated": 34254848,
+          "migration_bytes": 633926,
+          "lock_growth": 272,
+          "git": {
+            "git_calls": 4,
+            "ms": [252.421, 378.562, 391.376, 334.553, 370.407, 381.34, 299.723],
+            "cpu_ms": [220.613, 230.272, 227.18, 259.182, 249.923, 257.477, 207.582],
+            "median_ms": 370.407
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [338.516, 433.958, 387.159, 348.679, 468.251, 516.461, 678.308],
+            "cpu_ms": [260.842, 236.152, 261.717, 272.019, 276.893, 292.954, 295.948],
+            "median_ms": 433.958
+          }
+        },
+        {
+          "case": "ordinary-32",
+          "cold_lock_ms": 27319.122,
+          "export_ms": 6329.987,
+          "git_bytes": 877140,
+          "snapshot_bytes": 1622,
+          "git_allocated": 3801088,
+          "snapshot_allocated": 262144,
+          "migration_allocated": 4063232,
+          "migration_bytes": 878762,
+          "lock_growth": 5439,
+          "git": {
+            "git_calls": 128,
+            "ms": [2450.872, 2441.47, 2605.731, 2857.007, 2694.509, 3800.426, 4416.897],
+            "cpu_ms": [1542.879, 1519.733, 1491.202, 1456.186, 1559.677, 1419.1, 1568.272],
+            "median_ms": 2694.509
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [72.233, 73.713, 83.009, 84.112, 109.562, 93.46, 109.195],
+            "cpu_ms": [52.561, 53.896, 54.657, 56.651, 62.444, 57.599, 53.571],
+            "median_ms": 84.112
+          }
+        }
+      ]
+    },
+    {
+      "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+      "git": "git version 2.34.1",
+      "binary": "f87d5d03655e4783a777aaea452554b6b671d328b962fe222a16091d7339174f",
+      "rows": [
+        {
+          "case": "ordinary-1",
+          "cold_lock_ms": 44.218,
+          "export_ms": 10.126,
+          "git_bytes": 24828,
+          "snapshot_bytes": 50,
+          "git_allocated": 114688,
+          "snapshot_allocated": 8192,
+          "migration_allocated": 122880,
+          "migration_bytes": 24878,
+          "lock_growth": 271,
+          "git": {
+            "git_calls": 4,
+            "ms": [6.995, 6.02, 6.19, 5.696, 5.752, 6.966, 6.401],
+            "cpu_ms": [3.691, 2.303, 4.308, 2.817, 3.03, 2.429, 2.545],
+            "median_ms": 6.19
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [3.583, 3.862, 3.458, 3.801, 4.042, 3.921, 3.793],
+            "cpu_ms": [2.508, 2.895, 2.774, 3.318, 1.98, 2.076, 2.664],
+            "median_ms": 3.801
+          }
+        },
+        {
+          "case": "ordinary-8",
+          "cold_lock_ms": 298.041,
+          "export_ms": 47.515,
+          "git_bytes": 198632,
+          "snapshot_bytes": 400,
+          "git_allocated": 917504,
+          "snapshot_allocated": 65536,
+          "migration_allocated": 983040,
+          "migration_bytes": 199032,
+          "lock_growth": 1433,
+          "git": {
+            "git_calls": 32,
+            "ms": [30.58, 30.302, 30.045, 31.088, 30.871, 30.511, 30.302],
+            "cpu_ms": [9.604, 10.422, 8.206, 8.383, 8.969, 9.808, 9.222],
+            "median_ms": 30.511
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [5.193, 4.91, 5.687, 4.919, 5.614, 4.75, 5.021],
+            "cpu_ms": [4.295, 3.027, 2.255, 3.996, 5.046, 3.391, 2.098],
+            "median_ms": 5.021
+          }
+        },
+        {
+          "case": "native",
+          "cold_lock_ms": 45.296,
+          "export_ms": 10.095,
+          "git_bytes": 25176,
+          "snapshot_bytes": 100,
+          "git_allocated": 131072,
+          "snapshot_allocated": 16384,
+          "migration_allocated": 147456,
+          "migration_bytes": 25276,
+          "lock_growth": 271,
+          "git": {
+            "git_calls": 4,
+            "ms": [6.277, 6.287, 6.061, 6.478, 6.041, 6.229, 6.065],
+            "cpu_ms": [3.883, 2.542, 2.58, 2.945, 3.187, 2.61, 2.739],
+            "median_ms": 6.229
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [4.084, 3.812, 3.833, 3.861, 3.678, 3.631, 3.654],
+            "cpu_ms": [2.332, 2.148, 1.999, 2.157, 1.866, 2.015, 2.071],
+            "median_ms": 3.812
+          }
+        },
+        {
+          "case": "nested",
+          "cold_lock_ms": 153.153,
+          "export_ms": 120.352,
+          "git_bytes": 79232,
+          "snapshot_bytes": 388,
+          "git_allocated": 380928,
+          "snapshot_allocated": 24576,
+          "migration_allocated": 405504,
+          "migration_bytes": 79620,
+          "lock_growth": 272,
+          "git": {
+            "git_calls": 7,
+            "ms": [69.068, 72.865, 81.888, 68.807, 69.221, 69.466, 70.549],
+            "cpu_ms": [37.992, 41.324, 47.501, 38.415, 37.912, 37.692, 35.768],
+            "median_ms": 69.466
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [4.222, 3.741, 3.884, 3.852, 4.223, 3.64, 3.884],
+            "cpu_ms": [2.758, 2.474, 1.948, 1.934, 2.152, 1.869, 2.079],
+            "median_ms": 3.884
+          }
+        },
+        {
+          "case": "large-4096",
+          "cold_lock_ms": 308.684,
+          "export_ms": 417.851,
+          "git_bytes": 599576,
+          "snapshot_bytes": 15325,
+          "git_allocated": 17444864,
+          "snapshot_allocated": 16785408,
+          "migration_allocated": 34230272,
+          "migration_bytes": 614901,
+          "lock_growth": 272,
+          "git": {
+            "git_calls": 4,
+            "ms": [20.961, 19.967, 20.569, 21.594, 20.966, 20.357, 21.048],
+            "cpu_ms": [13.31, 14.167, 16.1, 14.144, 16.264, 12.225, 15.53],
+            "median_ms": 20.961
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [46.705, 47.796, 48.974, 46.598, 45.587, 44.388, 45.589],
+            "cpu_ms": [44.336, 45.68, 45.32, 44.311, 43.057, 41.422, 43.598],
+            "median_ms": 46.598
+          }
+        },
+        {
+          "case": "ordinary-32",
+          "cold_lock_ms": 1138.878,
+          "export_ms": 181.34,
+          "git_bytes": 794679,
+          "snapshot_bytes": 1622,
+          "git_allocated": 3670016,
+          "snapshot_allocated": 262144,
+          "migration_allocated": 3932160,
+          "migration_bytes": 796301,
+          "lock_growth": 5439,
+          "git": {
+            "git_calls": 128,
+            "ms": [114.189, 115.145, 114.66, 118.127, 117.836, 118.871, 118.733],
+            "cpu_ms": [37.515, 31.843, 31.836, 38.489, 32.605, 38.249, 33.976],
+            "median_ms": 117.836
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [9.688, 9.106, 9.412, 9.373, 9.693, 9.629, 10.681],
+            "cpu_ms": [8.928, 7.153, 8.176, 6.875, 5.515, 7.728, 8.391],
+            "median_ms": 9.629
+          }
+        }
+      ]
+    },
+    {
+      "platform": "Windows-11-10.0.26200-SP0",
+      "git": "git version 2.49.0.windows.1",
+      "binary": "2e0aa4a279a611c38890a77650b7faced297502fff9a16fae9599c686e83e906",
+      "rows": [
+        {
+          "case": "ordinary-1",
+          "cold_lock_ms": 1373.137,
+          "export_ms": 237.169,
+          "git_bytes": 27297,
+          "snapshot_bytes": 50,
+          "git_allocated": 48624,
+          "snapshot_allocated": 56,
+          "migration_allocated": 48680,
+          "migration_bytes": 27347,
+          "lock_growth": 271,
+          "git": {
+            "git_calls": 4,
+            "ms": [178.938, 177.204, 182.132, 178.722, 181.577, 192.688, 182.898],
+            "median_ms": 181.577
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [18.216, 18.372, 19.088, 18.087, 19.672, 19.774, 20.494],
+            "median_ms": 19.088
+          }
+        },
+        {
+          "case": "ordinary-8",
+          "cold_lock_ms": 9050.2,
+          "export_ms": 1553.878,
+          "git_bytes": 218386,
+          "snapshot_bytes": 400,
+          "git_allocated": 389024,
+          "snapshot_allocated": 448,
+          "migration_allocated": 389472,
+          "migration_bytes": 218786,
+          "lock_growth": 1433,
+          "git": {
+            "git_calls": 32,
+            "ms": [1285.588, 1282.612, 1321.15, 1305.231, 1282.004, 1287.813, 1239.98],
+            "median_ms": 1285.588
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [21.866, 20.517, 21.295, 21.216, 21.551, 21.159, 22.015],
+            "median_ms": 21.295
+          }
+        },
+        {
+          "case": "native",
+          "cold_lock_ms": 1190.667,
+          "export_ms": 216.232,
+          "git_bytes": 27645,
+          "snapshot_bytes": 100,
+          "git_allocated": 49008,
+          "snapshot_allocated": 120,
+          "migration_allocated": 49128,
+          "migration_bytes": 27745,
+          "lock_growth": 271,
+          "git": {
+            "git_calls": 4,
+            "ms": [177.519, 179.943, 179.203, 177.526, 178.956, 174.885, 178.475],
+            "median_ms": 178.475
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [18.291, 19.641, 18.596, 18.084, 18.415, 18.3, 19.821],
+            "median_ms": 18.415
+          }
+        },
+        {
+          "case": "nested",
+          "cold_lock_ms": 4089.639,
+          "export_ms": 2577.482,
+          "git_bytes": 86892,
+          "snapshot_bytes": 418,
+          "git_allocated": 156808,
+          "snapshot_allocated": 440,
+          "migration_allocated": 157248,
+          "migration_bytes": 87310,
+          "lock_growth": 272,
+          "git": {
+            "git_calls": 7,
+            "ms": [2495.869, 2502.655, 2485.196, 2618.711, 2530.513, 2772.549, 2715.601],
+            "median_ms": 2530.513
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [19.584, 19.007, 19.606, 18.676, 18.875, 18.841, 20.762],
+            "median_ms": 19.007
+          }
+        },
+        {
+          "case": "large-4096",
+          "cold_lock_ms": 2968.865,
+          "export_ms": 3510.265,
+          "git_bytes": 618492,
+          "snapshot_bytes": 15325,
+          "git_allocated": 670832,
+          "snapshot_allocated": 32832,
+          "migration_allocated": 703664,
+          "migration_bytes": 633817,
+          "lock_growth": 272,
+          "git": {
+            "git_calls": 4,
+            "ms": [285.9, 283.727, 280.004, 285.376, 294.454, 295.077, 312.915],
+            "median_ms": 285.9
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [199.434, 192.904, 196.828, 197.452, 196.087, 190.317, 190.865],
+            "median_ms": 196.087
+          }
+        },
+        {
+          "case": "ordinary-32",
+          "cold_lock_ms": 38742.2,
+          "export_ms": 6927.824,
+          "git_bytes": 873687,
+          "snapshot_bytes": 1622,
+          "git_allocated": 1556464,
+          "snapshot_allocated": 1968,
+          "migration_allocated": 1558432,
+          "migration_bytes": 875309,
+          "lock_growth": 5439,
+          "git": {
+            "git_calls": 128,
+            "ms": [5276.968, 5068.773, 5213.697, 5131.27, 5192.646, 5080.217, 5140.796],
+            "median_ms": 5140.796
+          },
+          "snapshot": {
+            "git_calls": 0,
+            "ms": [56.11, 30.832, 55.848, 32.096, 55.544, 32.137, 56.004],
+            "median_ms": 55.544
+          }
+        }
+      ]
+    }
+  ]
+}

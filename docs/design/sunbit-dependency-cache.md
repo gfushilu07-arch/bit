@@ -1,6 +1,6 @@
 # Sunbit 0.1 依赖缓存、磁盘选择与版本验证
 
-2026-12-12。源码基线 `0275ef39d204d49d7a09d2667176a7166b47862f`。普通检出优化、Windows 中文路径修复和独立缓存目录已集成到本地编译器，无 Git 快照和升级预览仍是提案。开发顺序和状态见 [Sunbit 开发路线图](https://multica.ai/sunbit/projects/7634060e-9eb7-403a-939a-b561f0a35fe2?tab=issues)。现行命令见[包指南](../packages.md)。
+2026-12-12。源码基线 `0275ef39d204d49d7a09d2667176a7166b47862f`。普通检出优化、Windows 中文路径修复和独立缓存目录已集成到本地编译器，无 Git 快照已完成实验，默认关闭。升级预览仍是提案。开发顺序和状态见 [Sunbit 开发路线图](https://multica.ai/sunbit/projects/7634060e-9eb7-403a-939a-b561f0a35fe2?tab=issues)。现行命令见[包指南](../packages.md)。
 
 建议先减少已有 Git 检出的验证开销，同时允许用户把缓存放到容量充足的磁盘。缓存命中只回答能否取得已锁定的源码。选版由清单和锁决定，替换版本后还要验证应用依赖的行为。
 
@@ -104,13 +104,54 @@ macOS 另用独立 20 MiB 测试卷验证卸载、只读挂载和剩余 0 字节
 
 ## 再评估无 Git 的热检查
 
-[SUNB-45](https://multica.ai/sunbit/issues/01a26963-3e82-7e01-beab-e80251d0e5c0) · 中优先级 · 依赖 SUNB-43、SUNB-44
+[SUNB-45](https://multica.ai/sunbit/issues/01a26963-3e82-7e01-beab-e80251d0e5c0) · 2026-12-12 · 基线 `1797e05e` · 已完成评估
 
-若跨机器离线交付或多包校验仍有明显成本，试验只读源码快照。先对固定提交和递归子模块做完整验证，再按规范化相对路径、文件类型、可执行位、源码内容、符号链接目标和子模块身份生成版本化摘要。定义跨平台文件名、换行和检出过滤规则，无法保证可复现的包先保留 Git 路径。需要读取 `.git` 的原生构建也保留原路径。
+**决定保留实验开关，默认继续校验 Git 检出。** 多个小包和嵌套子模块的热检查明显提速。只有一个包却有几千个文件时，每次遍历并读取所有内容可能更慢。导出还要保留旧检出，首次迁移需要额外空间。后续 [SUNB-49 离线交付](https://multica.ai/sunbit/issues/01a26976-248f-7b59-bea2-3946ebd6dd79) 可复用这套完整性测试。在处理好跨文件系统表示、原生包依赖声明和旧缓存回收之前，普通用户无须改锁或迁移。
 
-来源、提交和快照摘要由明确升级的锁记录。校验时从实际文件集合重新计算，与锁中的预期值比较。缓存目录里的清单和时间戳只能辅助定位。旧锁沿用原 Git 验证，日常命令不得暗中改锁。导出摘要与快照的发布都要能经受并发和写入中断。[Go 1.25 的校验实现](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modcmd/verify.go) · [Cargo 1.90 的目录来源](https://github.com/rust-lang/cargo/blob/rust-1.90.0/src/cargo/sources/directory.rs)
+### 设计依据与边界
 
-目标是支持快照的包在已缓存、断网、隐藏 Git 时仍可运行检查、JIT、原生构建、测试和 LSP，直接 Git 调用为零。加入等长改写后恢复时间戳、额外文件、篡改缓存清单、子模块变化和换盘的回归。比较 CPU、冷启动、热检查、磁盘常驻和迁移峰值。对容量紧张的用户，避免长期同时保留完整 Git 检出、归档和同一份展开源码。
+[Go x/mod v0.28.0](https://github.com/golang/mod/blob/v0.28.0/sumdb/dirhash/hash.go#L37-L65) 对文件名排序再汇总内容摘要，按行编码会限制文件名。[Cargo 0.91.0](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/sources/directory.rs#L213-L232) 逐个验证清单所列文件。Sunbit 同时检查新增文件和目录，需要从磁盘重新枚举整个集合。[Nix 2.31.2](https://github.com/NixOS/nix/blob/2.31.2/src/libutil/archive.cc#L44-L93) 对普通文件、可执行属性、目录和符号链接分别编码。这里另加 Git 提交和递归 gitlink。参考[七种包管理器的锁文件研究 v3](https://arxiv.org/abs/2505.04834v3) 和 [Andrew Nesbitt 的锁文件设计分析](https://nesbitt.io/2026/01/17/lockfile-format-design-and-tradeoffs.html)，保留既有来源、索引提交、精确版本与依赖图，验证摘要随工程交付。
+
+- **冷导出。** [独立导出器](../../bench/snapshot.py) 在已有检出上执行 `bit fetch --locked --offline`。通过 [git cat-file --batch](https://git-scm.com/docs/git-cat-file) 直接读取固定提交、树和 blob，禁用替换对象，按 SHA-1 或 SHA-256 逐个重算 Git 对象 ID。遇到 gitlink 就在对应子模块中核对指定提交，递归构造源码。工作区文件、索引时间和缓存内清单均不能提供预期摘要。
+- **实验锁。** 仅向试验副本写出 `sunbit-snapshot-v1`，`graph` 为原锁对象，`sha256` 将包名映射到预期摘要。常规构建拒绝实验锁。实验构建也拒绝用 `bit lock` 改写它。没有摘要的包沿用原校验，格式 1 至 3 的旧锁继续走原路径。[读取与选包](../../src/project_lock.h)
+- **摘要。** 以版本行、长度前缀的 URL、完整提交号和递归子模块表的 SHA-256 开头。随后按 UTF-8 相对路径的字节序排列，路径用十进制字节长度、冒号和原始字节表示。每项记录目录、链接目标摘要，或文件执行位与原始内容摘要。保留换行，不做路径大小写、Unicode 或换行转换。[编译器验证器](../../bench/snapshot.cpp) 每次从实际目录重算。拒绝改名、增删、类型变化和内容不符，即使文件大小和时间戳相同。
+- **发布与恢复。** 在 `pkg/snap-v1` 内准备只读副本，独立重读并核对摘要后同盘改名。实验锁通过同目录临时文件和排他硬链接发布，目标文件系统需支持硬链接。并发导出者复验已发布目录。修复时追加 `.repairN`，已有读者继续使用原目录。若 Git 检出也丢失，先在保留原锁的工程运行 `bit fetch --locked`，再用相同参数运行导出器。导出器拒绝覆盖不同内容的旧锁。
+- **适用范围。** 带 `.gitattributes` 的包保留 Git 检出。含 `.build` 的包默认也保留检出，测试中仅对已确认不读取 `.git` 的纯 C 夹具显式授权。符号链接仅试验 POSIX 同目录目标。Windows 不接受 POSIX 可执行文件或链接，验证时拒绝重解析点。文件系统改变名称或权限会导致校验失败。实验按文件读入内存，不支持超大单文件。只读权限用于避免误写，验证后并发改写文件、锁本身被改动和断电持久性不在这次保证范围内。
+
+### 快照对照结果
+
+三套 Debug 构建各用同一份 `bit` 比较两种锁。每组使用本地 Git 源，先用 Trace2 在计时外计数，再各预热一次，交错测量 7 轮完整的 `bit check --locked --offline`。两种锁计时时的 PATH 和环境相同，另在无 Git 的 PATH 上复验快照。普通、原生和大仓库每包原有 4 次直接 Git 调用，两层子模块原有 7 次，快照均为 0 次。下表为中位毫秒，左侧为原锁，右侧为实验锁。[测量脚本](../../bench/project_snapshot.py) · [逐轮数据与二进制摘要](../../bench/project_snapshot_results.json)
+
+| 平台 | 1 包 | 8 包 | 32 包 | C 源码包 | 两层子模块 | 另加 4,096 个小文件 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| macOS arm64 | 79.61 → 43.82 | 426.51 → 76.12 | 2694.51 → 84.11 | 102.44 → 41.69 | 778.41 → 38.95 | 370.41 → 433.96 |
+| Ubuntu 22 WSL x64 | 6.19 → 3.80 | 30.51 → 5.02 | 117.84 → 9.63 | 6.23 → 3.81 | 69.47 → 3.88 | 20.96 → 46.60 |
+| Windows x64 | 181.58 → 19.09 | 1285.59 → 21.30 | 5140.80 → 55.54 | 178.47 → 18.41 | 2530.51 → 19.01 | 285.90 → 196.09 |
+
+8 包时，macOS 和 WSL 的子进程 CPU 时间中位数分别从 323.36 降至 42.61 ms、从 9.22 降至 3.39 ms。4,096 个小文件时 WSL 从 14.17 增至 44.31 ms。Windows 仅统计墙钟时间。macOS 测量时系统负载高，Windows 和 WSL 共用一台主机，部分测量与回归重叠。各组适合在同一系统内对照，不能直接与 SUNB-43 的构建成绩相减。
+
+**冷启动与磁盘。** 8 包从空缓存执行一次 `bit lock`，macOS、WSL、Windows 分别耗时 3,666、298、9,050 ms。保留旧检出再核验和导出额外耗时 701、48、1,554 ms。计时包含进程启动和本地 Git 传输。实验没有自动清理旧检出。
+
+| 4,096 个小文件 | Git 检出文件分配量 | 快照文件分配量 | 初次导出两者并存 |
+| --- | ---: | ---: | ---: |
+| macOS | 17,469,440 B | 16,785,408 B | 34,254,848 B |
+| WSL Linux | 17,444,864 B | 16,785,408 B | 34,230,272 B |
+| Windows | 670,832 B | 32,832 B | 703,664 B |
+
+快照内文件的逻辑大小合计只有 15,325 字节。POSIX 用 `st_blocks × 512`，Windows 用 [FILE_STANDARD_INFO.AllocationSize](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_standard_info)。表中峰值是单写者首次导出、同盘改名时两份源码的文件分配量之和，未计入目录、NTFS 文件记录、构建产物和并发修复副本。尤其不能用 Windows 的数值推算整盘剩余空间变化。
+
+### 复验方法
+
+默认构建不增加依赖。实验构建在 macOS 使用 CommonCrypto，Windows 使用 BCrypt，Linux 需要 OpenSSL Crypto 开发库。导出和基准使用 Python 标准库及 Git，热检查由编译器直接完成。以下命令从仓库根目录运行，`build/bit` 为常规驱动。在 Windows 多配置构建中改用相应的 `Debug/bit.exe`。
+
+```sh
+cmake -S . -B build/snapshot -DCMAKE_BUILD_TYPE=Debug -DGOOSE_BUILTIN_LIBS= -DSUNBIT_SNAPSHOT_EXPERIMENT=ON
+cmake --build build/snapshot --target bit --config Debug
+python3 test/project_snapshot.py --exe build/snapshot/bit --previous build/bit
+python3 bench/project_snapshot.py --exe build/snapshot/bit
+```
+
+[验收脚本](../../test/project_snapshot.py) 在隔离目录生成工程和锁。移走 Git 检出、隐藏 Git 并禁用 Git 传输，使用 `--offline` 验证检查、JIT、原生程序、两种测试后端以及 LSP 从应用和测试跳转到实际快照。另验证注册表索引与源码提交、测试专用依赖、等长改写后恢复时间戳、额外目录、链接目标、执行位、子模块源码与身份表、发布失败和三个并发修复者。可传 `--disk PATH` 指定第二块磁盘。macOS 和 Windows 实机跨盘复验成功，WSL 拷贝到 `/mnt/e` 后因执行位变化被拒绝，原缓存仍可用。
 
 ## 选版与兼容性分开验证
 

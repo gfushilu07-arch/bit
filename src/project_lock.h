@@ -12,6 +12,9 @@ struct LockRequirement {
 struct LockedPackage {
     string path, url, ref, commit;
     string registry, index_commit, version;
+#ifdef SUNBIT_SNAPSHOT_EXPERIMENT
+    string snapshot;
+#endif
     set<LockRequirement> requires_packages;
     bool operator==(const LockedPackage &) const = default;
     auto SourceIdentity() const { return tie(path, url, ref, commit, registry, index_commit, version); }
@@ -237,6 +240,32 @@ struct ProjectLock {
     }
 };
 
+#ifdef SUNBIT_SNAPSHOT_EXPERIMENT
+// Experimental locks wrap an unmodified graph. A normal bit rejects the
+// envelope, and even the experimental compiler cannot write or update one.
+string VerifiedSnapshot(const string &cache, const string &name, const string &url,
+                        const string &commit, const string &digest, string &cachekey);
+
+inline void DecodeSnapshots(const Json &doc, ProjectLock &app, ProjectLock &tests) {
+    auto digests = doc.Get("sha256");
+    if (doc.obj.size() != 3 || !digests || digests->kind != Json::OBJECT || digests->obj.empty())
+        throw CompileError { "invalid snapshot envelope" };
+    for (auto &[name, value] : digests->obj) {
+        bool found = false;
+        for (auto graph : { &app, &tests }) {
+            auto it = graph->packages.find(name);
+            if (it == graph->packages.end()) continue;
+            auto &node = it->second;
+            if (!node.snapshot.empty() || node.url.empty() || GitObjectFormat(value.str) != "sha256")
+                throw CompileError { cat("invalid snapshot for ", name) };
+            node.snapshot = value.str;
+            found = true;
+        }
+        if (!found) throw CompileError { cat("unknown snapshot package ", name) };
+    }
+}
+#endif
+
 struct ProjectResolution {
     enum Mode { WriteLock, UseLock, TestLock };
     const ProjectManifest &project;
@@ -296,7 +325,16 @@ struct ProjectResolution {
         }
         try {
             if (contents->find('\0') != string::npos) throw CompileError { "NUL in lock file" };
-            previous = ProjectLock::Decode(ParseJson(*contents), &previous_tests, &previous_test_names);
+            auto doc = ParseJson(*contents);
+#ifdef SUNBIT_SNAPSHOT_EXPERIMENT
+            if (doc.Str("format") == "sunbit-snapshot-v1") {
+                if (mode == WriteLock || !doc.Get("graph"))
+                    throw CompileError { "experimental snapshots require an existing read-only graph" };
+                previous = ProjectLock::Decode(*doc.Get("graph"), &previous_tests, &previous_test_names);
+                DecodeSnapshots(doc, previous, previous_tests);
+            } else
+#endif
+            previous = ProjectLock::Decode(doc, &previous_tests, &previous_test_names);
         }
         catch (CompileError &e) { FileError(lockfile, cat(lockfile, ": ", e.msg)); }
         if (mode == WriteLock) original = std::move(contents);
@@ -401,16 +439,23 @@ struct ProjectResolution {
         if (ProjectUrlHasCredentials(s.url)) throw CompileError { cat("embedded credentials for ", name) };
         node.url = s.url;
         node.ref = s.ref;
-        if (!node.registry.empty()) return LockedGitRoot(s, name, node.commit, cachekey);
-        if (!Updating(name) && old != previous.packages.end() &&
-            old->second.url == s.url && old->second.ref == s.ref)
-            node.commit = old->second.commit;
-        else {
-            if (mode != WriteLock) Stale(name);
-            if (!updates.empty() && !Updating(name) && old != previous.packages.end())
-                throw CompileError { cat("the source of ", name, " also changed: include --update ", name) };
-            node.commit = ResolveGitCommit(s);
+        if (node.registry.empty()) {
+            if (!Updating(name) && old != previous.packages.end() &&
+                old->second.url == s.url && old->second.ref == s.ref)
+                node.commit = old->second.commit;
+            else {
+                if (mode != WriteLock) Stale(name);
+                if (!updates.empty() && !Updating(name) && old != previous.packages.end())
+                    throw CompileError { cat("the source of ", name, " also changed: include --update ", name) };
+                node.commit = ResolveGitCommit(s);
+            }
         }
+#ifdef SUNBIT_SNAPSHOT_EXPERIMENT
+        if (old != previous.packages.end() && !old->second.snapshot.empty()) {
+            node.snapshot = old->second.snapshot;
+            return PackageDir(VerifiedSnapshot(CacheDir(), name, node.url, node.commit, node.snapshot, cachekey));
+        }
+#endif
         return LockedGitRoot(s, name, node.commit, cachekey);
     }
 
