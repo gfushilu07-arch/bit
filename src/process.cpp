@@ -20,6 +20,7 @@
     #define NOMINMAX
     #include <windows.h>
     #include <io.h>
+    #include <fcntl.h>
 #else
     #include <unistd.h>
     #include <dlfcn.h>
@@ -65,6 +66,12 @@ static ProcessResult RunProcessImpl(const vector<string> &argv, const string &cw
     // it may wait for input before it prints anything or exits.
     fclose(p.stdin_file);
     p.stdin_file = nullptr;
+#ifdef _WIN32
+    // The worker already translated its line endings. Forward bytes as
+    // received, even across multiple pipes (upgrade -> test -> worker).
+    int fd = forward ? _fileno(forward) : -1;
+    int mode = fd >= 0 && !fflush(forward) ? _setmode(fd, _O_BINARY) : -1;
+#endif
     char buf[4096];
     for (;;) {
         #ifndef _WIN32
@@ -84,6 +91,9 @@ static ProcessResult RunProcessImpl(const vector<string> &argv, const string &cw
         if (echo) fwrite(buf, 1, n, stderr);
         if (progress) ProgressOutput(buf, n);
     }
+#ifdef _WIN32
+    if (mode != -1) _setmode(fd, mode);  // Each forwarded chunk was flushed.
+#endif
     int code = -1;
     if (subprocess_join(&p, &code)) code = -1;
     subprocess_destroy(&p);

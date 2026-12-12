@@ -27,6 +27,22 @@ inline string AbsolutePath(const string &path) {
     return ec ? path : abs.lexically_normal().string();
 }
 
+// A preview has a unique source path. Keep its per-program and local
+// package outputs with the copy, so deleting it reclaims those outputs.
+inline string LocalBuildRoot(const string &rootfile) {
+    if (sunbit_driver) {
+        auto path = filesystem::path(rootfile).lexically_relative(filesystem::path(CacheDir()) / "upgrade");
+        auto it = path.begin();
+        if (it != path.end()) {
+            auto id = (it++)->string();
+            if (!id.empty() && id.find_first_not_of("0123456789") == string::npos &&
+                it != path.end() && *it == "tree")
+                return cat(CacheDir(), "/upgrade/", id, "/build");
+        }
+    }
+    return cat(CacheDir(), "/build");
+}
+
 // GOOSE_HOME/build/prog/<stem>-<hash of the root's absolute path>/: where a
 // program's C, objects and logs go.
 inline string ProgramBuildDir(const string &rootfile) {
@@ -34,7 +50,7 @@ inline string ProgramBuildDir(const string &rootfile) {
     #ifdef _WIN32
         for (auto &c : abs) c = (char)tolower((unsigned char)c);   // One directory per file, however spelled.
     #endif
-    return cat(CacheDir(), "/build/prog/", PathStem(rootfile), "-", Hex8(abs));
+    return cat(LocalBuildRoot(rootfile), "/prog/", PathStem(rootfile), "-", Hex8(abs));
 }
 
 // Runs the toolchain's commands, printing them as -v and --dry-run ask, and

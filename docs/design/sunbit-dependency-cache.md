@@ -1,6 +1,6 @@
 # Sunbit 0.1 依赖缓存、磁盘选择与版本验证
 
-2026-12-12。源码基线 `0275ef39d204d49d7a09d2667176a7166b47862f`。普通检出优化、Windows 中文路径修复和独立缓存目录已集成到本地编译器，无 Git 快照已完成实验，默认关闭。升级预览仍是提案。开发顺序和状态见 [Sunbit 开发路线图](https://multica.ai/sunbit/projects/7634060e-9eb7-403a-939a-b561f0a35fe2?tab=issues)。现行命令见[包指南](../packages.md)。
+2026-12-12。源码基线 `0275ef39d204d49d7a09d2667176a7166b47862f`。普通检出优化、Windows 中文路径修复、独立缓存目录、依赖图和升级预览已集成到本地编译器，无 Git 快照已完成实验，默认关闭。开发顺序和状态见 [Sunbit 开发路线图](https://multica.ai/sunbit/projects/7634060e-9eb7-403a-939a-b561f0a35fe2?tab=issues)。现行命令见[包指南](../packages.md)。
 
 建议先减少已有 Git 检出的验证开销，同时允许用户把缓存放到容量充足的磁盘。缓存命中只回答能否取得已锁定的源码。选版由清单和锁决定，替换版本后还要验证应用依赖的行为。
 
@@ -180,4 +180,17 @@ python3 bench/project_snapshot.py --exe build/snapshot/bit
 | `^1.4.0`，两版均可选时创建新锁 | 1.6.0 | 通过 | 失败 | 失败 |
 | `^1.4.0`，显式更新原锁 | 1.6.0 | 通过 | 失败 | 失败 |
 
-现有显式更新成功解析后会写锁，应用行为要另跑测试。拟议的升级预览可在隔离副本中生成候选锁，报告版本、来源、提交和受影响的依赖链，再执行应用测试及相关平台的原生 ABI 检查。验证失败保留工程原锁；通过也只说明所跑用例覆盖的行为。应用层面的兼容性不能从版本号直接推断。[Go 兼容性指南](https://go.dev/blog/module-compatibility) · [Go 生态实证研究](https://arxiv.org/abs/2309.02894) · [cargo-semver-checks 作者的 2025 年回顾](https://predr.ag/blog/cargo-semver-checks-2025-year-in-review/) · [Package Calculus v5](https://arxiv.org/abs/2602.18602v5)
+现有显式更新成功解析后会写锁，应用行为要另跑测试。版本号和 API 检查只能回答部分兼容性问题。上例的函数签名相同，必须运行使用该函数的程序才能发现行为变化。[Go 兼容性指南](https://go.dev/blog/module-compatibility) · [Go 生态实证研究](https://arxiv.org/abs/2309.02894) · [cargo-semver-checks 作者的 2025 年回顾](https://predr.ag/blog/cargo-semver-checks-2025-year-in-review/) · [Package Calculus v5](https://arxiv.org/abs/2602.18602v5)
+
+## 隔离预览与显式采纳
+
+[SUNB-47](https://multica.ai/sunbit/issues/01a26975-ae3c-782c-bbe6-e909045b6ae3) 基于 `35df2e10`，面向已有根清单和锁的单包升级。[命令与适用范围](../packages.md#previewing-one-dependency-update) · [驱动实现](../../src/project_upgrade.h)
+
+[Cargo 0.91.0](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/cargo_update.rs#L170-L183) 在解析后报告变动，dry run 跳过写锁。[uv 0.9.5](https://github.com/astral-sh/uv/blob/0.9.5/crates/uv/src/commands/project/lock.rs#L355-L391) 让预览和写入共用解析器。[Go 1.25.0](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modload/init.go#L1871-L1886) 在文件锁内检查读入时的原文，拒绝覆盖并发编辑。Sunbit 沿用已有的 Git、编译器和原生工具链，以独立工程副本复用 `bit lock --update` 和项目测试，无需增加另一套选版器或引入包管理器运行时。
+
+1. 先用原锁说明目标包的来源和生产、测试两条路径。复制工程及锁内已有的外部路径包，跳过 Git 元数据、写锁协调文件和当前缓存。拒绝链接、特殊文件、位于工程外的入口和包含整个工程的祖先目录包。临时目录放在用户选定的缓存盘中。
+2. 用原清单在副本中重新选择一个 Git 或注册表依赖，展示旧、新提交与版本，并逐作用域列出额外变动的节点和边。根清单未授权的新传递依赖仍会报错。随后离线运行检查、原生构建及 JIT 与原生两套测试。一套测试断言失败时继续跑另一套。两套使用不同目录，避免生成的相对路径文件影响另一次测试。没有用例就显示未验证，不提供采纳 ID。
+3. 对包名、清单原文、原锁和完整候选锁逐段加字节长度，调用 [Git hash-object --no-filters](https://git-scm.com/docs/git-hash-object) 生成比较用 ID，不写入 Git 对象库。ID 便于核对选择，不能证明代码来源可信。显式采纳时重新解析，ID 一致才按当前源码重跑验证。最后取得 `.bit.lock.guard`，复查原清单和锁字节，调用现有的同目录原子替换。网络访问与测试期间不占用原工程写锁。未使用协调文件的外部编辑器仍应避免在最终替换瞬间保存。
+4. 正常退出回收副本和工程专用的构建产物，复用共享 Git 检出与运行时缓存。强制终止后可能遗留工作目录和仍在运行的子进程。重试使用新目录，旧子进程只持有副本，不能代替驱动发布锁。副本没有限制测试进程的系统权限，运行前需信任项目、依赖与构建脚本。
+
+执行 `python3 test/project_upgrade.py --exe build/bit`。用例覆盖上表反例、撤回 1.6.0 后验证 1.5.0、标签移动、离线缺包、测试缺失、原清单或锁被并发编辑、终止采纳进程后重试、传递包授权和失败位置。Windows 另验证诊断经两层子进程转发后保持原有换行，按 [MSVC 的流模式说明](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/setmode?view=msvc-170) 在转发期间切换为二进制并恢复。

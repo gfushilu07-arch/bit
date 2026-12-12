@@ -53,7 +53,7 @@ inline string NativeBuildDir(const Ast &ast, int pkg, const string &rootfile, co
     if (pkg == 0)
         return cat(ProgramBuildDir(rootfile), "/native/", b.tc.id, b.opts.debug ? "-debug" : "");
     if (!p.cachekey.empty()) return cat(CacheDir(), "/build/pkg/", p.cachekey, "/", b.tc.id);
-    return cat(CacheDir(), "/build/pkg/local/", Hex8(p.root), "/", b.tc.id);
+    return cat(LocalBuildRoot(rootfile), "/pkg/local/", Hex8(p.root), "/", b.tc.id);
 }
 
 // The C symbols a file's extern fns name: `extern fn f(...) = "sym"` (or the

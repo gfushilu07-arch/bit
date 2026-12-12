@@ -61,6 +61,7 @@
 #include "project_lock.h"
 #include "project_deps.h"
 #include "project_test.h"
+#include "project_upgrade.h"
 #include "native.h"
 #include "format.h"
 #include "lsp_rpc.h"
@@ -1024,6 +1025,18 @@ Options:
   --locked              Use the existing lock (always in effect).
   --offline             Read local metadata only (always in effect).
 )";
+    if (sunbit_driver && topic == "upgrade") return
+R"(usage: bit upgrade PACKAGE [--project FILE] [--offline] [--apply ID]
+
+Preview one locked Git or registry dependency in a copy of a trusted project.
+Show both selections, check and build the application, then run its JIT and
+native tests. No tests means unverified. Only --apply can replace bit.lock.
+
+Options:
+  --project FILE        Use this manifest (default ./bit.project).
+  --offline             Do not fetch or look up remote refs.
+  --apply ID            Recreate and retest this preview before adopting it.
+)";
     if (sunbit_driver && topic == "test") return
 R"(usage: bit test [--project FILE] [--locked] [--offline] [--jit | --native] [-O0 | -O1 | -O2]
                 [--debug | -g | --debug-info] [--stats] [--list] [--json] [TEST_FILE ...]
@@ -1221,6 +1234,7 @@ static string DriverText(string text) {
                                                  "  lock       Record exact project dependencies in bit.lock.\n"
                                                   "  test       Run the project tests.\n"
                                                   "  deps       Inspect the locked dependency graph.\n"
+                                                  "  upgrade    Preview and verify a dependency update.\n"
                                                   "  cache      Show or set the shared cache directory.\n" : "");
     substitute("@cacheenv@", sunbit_driver ? "  SUNBIT_CACHE_DIR  Override the saved cache directory with an absolute path.\n" : "");
     substitute("@home@", HomeVariable());
@@ -1361,7 +1375,7 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
 // The commands, in the order the help lists them.
 static vector<string> DriverVerbs() {
     vector<string> verbs { "run", "build", "check", "fetch" };
-    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "cache" });
+    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "upgrade", "cache" });
     verbs.insert(verbs.end(), { "format", "toolchain", "version", "lsp", "completion", "help" });
     return verbs;
 }
@@ -1751,10 +1765,11 @@ int Main(int argc, char **argv) {
     }
     if (verb == "cache") return RunCache(vector<string>(argv + firstarg, argv + argc));
     if (verb == "deps") return RunProjectDeps(vector<string>(argv + firstarg, argv + argc));
-    if (verb == "test") {
+    if (verb == "test" || verb == "upgrade") {
         // A bit symlink may resolve to goose; keep the name that selects the Sunbit driver.
         auto driver = LowerNoExe(BaseName(exe)) == "bit" ? exe : FindOnPath(argv[0]);
-        if (driver.empty()) { fputs("bit test: cannot locate bit executable\n", stderr); return 1; }
+        if (driver.empty()) { fprintf(stderr, "bit %s: cannot locate bit executable\n", verb.c_str()); return 1; }
+        if (verb == "upgrade") return RunProjectUpgrade(AbsolutePath(driver), vector<string>(argv + firstarg, argv + argc));
         return RunProjectTests(AbsolutePath(driver), vector<string>(argv + firstarg, argv + argc));
     }
     // Private worker invocation so that a JIT assertion or exit ends only one test.

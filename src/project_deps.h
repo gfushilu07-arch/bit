@@ -56,26 +56,33 @@ struct ProjectDeps {
         return text;
     }
 
+    static string SourceText(const string &name, const LockedPackage &node) {
+        auto out = Quote(name);
+        if (!node.path.empty()) Append(out, " path ", Quote(node.path));
+        else if (node.registry.empty()) Append(out, " git ", Quote(node.url), " ref ", Quote(node.ref),
+                                               " commit ", node.commit);
+        else Append(out, " release ", Quote(node.version), " source ", Quote(node.url), " commit ", node.commit,
+                    " index ", Quote(node.registry), " index-commit ", node.index_commit);
+        return out;
+    }
+
+    static string EdgeText(const string &from, const LockRequirement &edge) {
+        auto out = cat(from, " -> ", Quote(edge.name));
+        if (!edge.path.empty()) Append(out, " path ", Quote(edge.path));
+        if (!edge.url.empty()) Append(out, " git ", Quote(edge.url), " ref ", Quote(edge.ref));
+        return out;
+    }
+
     string Text(const string &project, const string &why) const {
         string out = cat("project ", Quote(project), "\n");
         if (nodes.empty()) return out + "no locked dependencies\n";
         for (const auto &[name, item] : nodes) {
             if (!why.empty() && name != why) continue;
-            auto &node = *item.source;
             if (!(item.scopes & Application)) out += "test-";
-            Append(out, item.direct ? "direct " : "transitive ", Quote(name));
-            if (!node.path.empty()) Append(out, " path ", Quote(node.path));
-            else if (node.registry.empty()) Append(out, " git ", Quote(node.url), " ref ", Quote(node.ref),
-                                                   " commit ", node.commit);
-            else Append(out, " release ", Quote(node.version), " source ", Quote(node.url), " commit ", node.commit,
-                        " index ", Quote(node.registry), " index-commit ", node.index_commit);
-            out += '\n';
+            Append(out, item.direct ? "direct " : "transitive ", SourceText(name, *item.source), "\n");
         }
         auto emit = [&](const string &from, const LockRequirement &edge) {
-            Append(out, from, " -> ", Quote(edge.name));
-            if (!edge.path.empty()) Append(out, " path ", Quote(edge.path));
-            if (!edge.url.empty()) Append(out, " git ", Quote(edge.url), " ref ", Quote(edge.ref));
-            out += '\n';
+            Append(out, EdgeText(from, edge), "\n");
         };
         for (const auto &[parent, children] : edges) {
             if (parent.empty()) {

@@ -20,6 +20,9 @@ build/bit build -o logq examples/logq/main.goose
 For CI and other tools, add `--json` to `bit deps` to read the
 [locked dependency graph](docs/packages.md#inspecting-locked-dependencies)
 without Git or a populated cache. Add `--tests` to include test dependencies.
+In a trusted project, [`bit upgrade NAME`](docs/packages.md#previewing-one-dependency-update)
+tries a new selection in a copy, builds the application and runs both test
+backends before offering a preview ID for explicit adoption.
 
 To start your own project with the source-built compiler, run `build/bit init hello`.
 It creates the manifest, entry point and lock for an offline build. Add an entry under

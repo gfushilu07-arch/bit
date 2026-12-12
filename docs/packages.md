@@ -291,6 +291,62 @@ source files differ or extra files are present. An online `bit fetch` can
 publish a clean checkout alongside the old one. The editor only reads the
 cache and refreshes the project after a saved lock change.
 
+### Previewing one dependency update
+
+From a trusted application with an existing lock, use the source-built
+compiler to preview a single Git or registry package. For example, if the
+project depends on `demojson`, run
+
+```sh
+bit upgrade demojson
+```
+
+The report shows the current and proposed sources, exact commits, registry
+versions where applicable, and dependency paths from the application and its
+tests. Lines beginning with `+` or `-` show other package and edge changes.
+An exact `1.4.0` stays exact. A range such as `^1.4.0` may select `1.6.0`,
+which can still break a test even when compilation succeeds.
+
+The command runs `bit lock --update` on a copy, then checks and builds the
+application offline. JIT and native tests run in separate copies. The two
+test results are reported independently, with diagnostics on stderr. An
+error returns status 1. With no tests, a successful check and build give
+an `unverified` preview with status 0 and no approval ID.
+
+If both suites pass and the lock changed, inspect the report. To adopt
+the change, rerun the command with the full ID printed after `preview`.
+
+```sh
+read -r preview_id
+bit upgrade demojson --apply "$preview_id"
+```
+
+Paste the ID when `read` waits for input. Use the same `--project FILE` for
+both commands if the manifest is elsewhere. Adoption resolves again and
+requires the same package name, original manifest bytes, original lock
+bytes and complete candidate lock. If a tag or index moved, preview again.
+The command repeats the build and both test suites against the current
+sources, then checks the original files under the project writer lock
+before replacing `bit.lock` atomically. A failed verification leaves the
+original lock alone. `bit lock --update NAME` remains the direct update
+command without these checks.
+
+**Scope and storage.** Use an entry inside the manifest directory. Ordinary
+files, test fixtures and locked sibling path packages are copied under the
+selected cache. Keep space for two copies and temporary build products.
+The copier skips Git metadata, writer guards and the active cache. Links,
+special files and path packages containing the project are unsupported.
+Path packages have no release to upgrade. The resolver needs Git.
+`--offline` forbids fetching and remote ref lookups, so a registry HEAD or
+mutable tag that needs a lookup cannot be refreshed offline.
+
+Only run this command with trusted sources and tests. The copies isolate
+relative file writes. Programs still have the caller's permissions and
+can write absolute paths or contact services. A forced process kill can
+leave a worker running and a temporary directory under `upgrade/` in the
+cache. A retry uses a fresh directory. Remove an abandoned directory only
+after its workers exit.
+
 ### Inspecting locked dependencies
 
 Run `bit deps` in a project to list the packages selected in its lock. Each

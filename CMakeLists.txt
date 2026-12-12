@@ -20,6 +20,7 @@ add_executable(goose
     src/buildfile.h
     src/project.h
     src/project_deps.h
+    src/project_upgrade.h
     src/project_git.h
     src/project_registry.h
     src/project_test.h
