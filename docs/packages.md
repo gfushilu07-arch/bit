@@ -400,6 +400,47 @@ leave a worker running and a temporary directory under `upgrade/` in the
 cache. A retry uses a fresh directory. Remove an abandoned directory only
 after its workers exit.
 
+### Exporting locked sources
+
+Use a source build of Sunbit 0.1 with Git on the exporting machine.
+Start with a project that has a reviewed `bit.lock`.
+
+```sh
+bit vendor --locked
+bit vendor --locked --offline --project app/bit.project --output "../portable sources"
+```
+
+The first command creates `vendor/` next to the manifest. The second
+uses only previously fetched packages. Relative output paths start at the
+manifest directory, even when invoked from elsewhere. An absolute path
+can put the export on a different drive.
+
+The command validates the same application and test graphs as `bit fetch`.
+It keeps the original manifest and lock, including locked versions selected
+from ranges. Run `bit lock` to fix a missing or stale lock, review any
+changes, then retry. If a checkout is missing offline, run `bit fetch`
+on a connected machine first.
+
+An export includes Git and registry sources, nested submodules and the
+commit and tree records needed to verify every file against the lock.
+Keep `bit.project` and the original `bit.lock` with your project. Copy
+path packages separately and preserve their relative paths. Inspect the
+source and commit metadata before sharing them. They may include author
+addresses, submodule URLs and commit messages.
+
+Repeating a command verifies and reuses an identical directory. If your
+lock changes, use a new `--output` path. The command leaves existing files
+and earlier exports intact. It stages files beside the destination and
+publishes only a complete verified directory. A hard kill can leave an
+unpublished `.bit-vendor-*` directory. Retrying uses a fresh directory.
+
+The first format rejects symbolic links, checkout attributes, native
+`.build` packages and names that collide across file systems. Files that
+require POSIX execute bits cannot be exported on Windows. The toolchain,
+C compiler and system libraries remain separate. This command only
+exports sources. Builds, tests and the language service still use the
+ordinary cache. See the [format and offline verification example](design/sunbit-vendor.md).
+
 ### Inspecting locked dependencies
 
 Run `bit deps` in a project to list the packages selected in its lock. Each

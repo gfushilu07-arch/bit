@@ -4,7 +4,7 @@
 
 **采用原锁里的完整提交号核对源码。** 随源码带上必要的 Git 提交和目录树对象。读取者直接从文件重算 blob，逐层核对到原锁指定的提交，无须 Git、注册表索引副本或预热缓存。锁格式 1、2、3 原文不变。[全局快照实验](sunbit-dependency-cache.md)保持默认关闭。
 
-本轮交付[参考读取器](../../bench/vendor_format.py)和[真实工程回归](../../test/project_vendor_format.py)。下文的 `bit vendor` 和编译器 `--vendored` 是后续命令约定。当前验证器调用已有的 `bit deps` 读锁，尚未接管编译器的模块搜索。
+源码版已接入 [`bit vendor --locked`](../../src/project_vendor.h)。[参考读取器](../../bench/vendor_format.py)调用已有的 `bit deps` 读锁，[真实工程回归](../../test/project_vendor_format.py)比较两次命令导出和独立生成的目录。编译器的 `--vendored` 仍待 SUNB-53 接入。
 
 ## 两种办法如何区分原件与改件
 
@@ -62,6 +62,20 @@ registry-app/
 [导出实现 SUNB-52](https://multica.ai/sunbit/issues/01a26a5b-2d72-7b40-9a3f-a5d795afe6de) 使用 `bit vendor --locked [--project FILE] [--offline] [--output DIR]`。默认位置是清单旁的 `vendor/`。显式相对目录也以清单所在目录为基准，允许绝对路径。按锁导出生产和测试实际可达的包，不重新选版。先写同盘临时目录，复核输入和结果后再切换，保留之前可用的导出件及用户文件。
 
 [读取实现 SUNB-53](https://multica.ai/sunbit/issues/01a26a5b-38af-704f-bba3-7a064c1d1c97) 使用 `--vendored` 选择默认目录，`--vendored=DIR` 指定其他目录，路径基准相同。测试子进程及显式启用的 LSP 要使用同一个解析后的目录。未选择时继续原有缓存流程。选择后发现缺件、错锁或格式不支持，须给出路径、受影响的包与提交（若可知），提示使用匹配的工具链或从原锁重新导出，不回退缓存或联网。
+
+## SUNB-52 导出实现与取舍
+
+[驱动](../../src/main.cpp)与 `bit fetch` 共用 `ResolveProjectGraphs`。只有两张图均与原锁一致才继续。从已解析的包取得实际检出目录，包括缓存修复后选中的那一代。保留首次解码的锁字节，按提交号去重。纯路径工程生成空的 `src` 和 `objects`，不调用 Git。
+
+[目录写入和读取](../../src/vendor.cpp)按仓库调用 [Git 2.52.0 的 `cat-file --batch`](https://github.com/git/git/blob/v2.52.0/Documentation/git-cat-file.adoc#L99-L114)，逐对象读取原文。标准错误单独排空，避免进度文本混入二进制内容。子模块按 gitlink 指定的提交另开批处理，每个文件不再单独启动进程。二进制文件按 64 KiB 分块写入并从磁盘重算摘要。离线读者保留独立的 Python 实现，以便发现两端编码分歧。
+
+[Go 1.25.0 的导出流程](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modcmd/vendor.go#L90-L102)会清理目标目录。[Cargo 0.91.0](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/vendor.rs#L130-L213)管理已有来源和校验记录。Sunbit 允许用户指定任意磁盘目录，无法假设目录里的其他文件可以删除。本版选择保留已有目录。相同的锁和源码通过完整复验后直接复用。更新锁或检测到额外文件时要求使用新的 `--output`。
+
+新导出件先写入目标旁的独立临时目录。在申请工程写锁后复核原清单、锁和源文件，遍历磁盘上的完整产物，再复核输入。最后使用系统的排他改名操作发布，避免覆盖并发创建的目录。常规错误会清理暂存目录。进程被强杀后可留下未发布的临时目录，重跑使用新目录。本阶段未承诺断电后的持久性。
+
+[摘要实现](../../src/vendor_hash.h)使用 macOS CommonCrypto、Windows CNG 或 Linux OpenSSL。Linux 源码构建需要 OpenSSL 开发包，运行时需提供对应的 libcrypto。构建时由 [Python 标准库生成](../../cmake/vendor_names.py) Unicode 折叠及分解表，NFD 与 NFC 判断规范等价的结果相同。原始文件名保留，只有碰撞检查使用折叠结果。不同构建环境中的 Unicode 数据版本可能不同。已构建的命令不需要 Python 参与导出。
+
+[命令回归](../../test/project_vendor.py)覆盖空缓存按原锁获取、未使用包、二进制文件、中文空格路径、并发发布、等待工程锁期间的输入和暂存目录变化、强杀后重试，以及 POSIX 文件大小上限触发的写入失败。[格式回归](../../test/project_vendor_format.py)还会移开注册表索引，以全新缓存导出原锁选定的 `~1.4.0`，核对结果仍与精确 `1.4.0` 一致。
 
 ## 重放与测量
 

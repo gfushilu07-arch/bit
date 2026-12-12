@@ -23,6 +23,10 @@ struct ProcessResult {
 // A forward stream receives child output immediately instead of retaining it in memory.
 ProcessResult RunProcess(const vector<string> &argv, const string &cwd = "", bool echo = false, FILE *forward = nullptr);
 
+// Exchange framed binary requests and replies. Keep stderr out of the data
+// stream and drain it concurrently even when the child is tracing each read.
+void RunProcessSession(const vector<string> &argv, const function<void(FILE *, FILE *)> &exchange);
+
 // The full path of the program `name` on PATH, or on `path` (a list in PATH's
 // form) where that is given, or "" when there is none. On Windows a name
 // without an extension is tried with the ones PATHEXT lists (.exe, .cmd,

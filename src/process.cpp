@@ -105,6 +105,38 @@ ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool ech
     return RunProcessImpl(argv, cwd, echo, forward, true);
 }
 
+void RunProcessSession(const vector<string> &argv, const function<void(FILE *, FILE *)> &exchange) {
+    vector<const char *> args;
+    for (auto &a : argv) args.push_back(a.c_str());
+    args.push_back(nullptr);
+    subprocess_s p;
+    if (subprocess_create(args.data(), subprocess_option_inherit_environment |
+                          subprocess_option_no_window | subprocess_option_search_user_path, &p))
+        throw CompileError { cat("cannot start ", argv.front()) };
+    string errors;
+    thread drain;
+    try {
+        drain = thread([&] {
+            char buf[4096];
+            while (auto n = fread(buf, 1, sizeof buf, p.stderr_file))
+                if (errors.size() < 8192) errors.append(buf, n);
+        });
+        exchange(p.stdin_file, p.stdout_file);
+    } catch (...) {
+        // A partially consumed object may still be filling the output pipe.
+        subprocess_terminate(&p);
+        subprocess_join(&p, nullptr);
+        if (drain.joinable()) drain.join();
+        subprocess_destroy(&p);
+        throw;
+    }
+    int code = -1;
+    if (subprocess_join(&p, &code)) code = -1;
+    drain.join();
+    subprocess_destroy(&p);
+    if (code != 0) throw CompileError { cat(argv.front(), " exited with code ", code, " ", errors) };
+}
+
 static bool IsFile(const string &path) {
     #ifdef _WIN32
         auto attr = GetFileAttributesA(path.c_str());

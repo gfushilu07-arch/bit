@@ -13,6 +13,9 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 add_executable(goose
     src/main.cpp
     src/process.cpp
+    src/vendor.cpp
+    src/vendor.h
+    src/vendor_hash.h
     src/version.cpp
     src/process.h
     src/progress.cpp
@@ -20,6 +23,7 @@ add_executable(goose
     src/buildfile.h
     src/project.h
     src/project_deps.h
+    src/project_vendor.h
     src/project_edit.h
     src/project_upgrade.h
     src/project_git.h
@@ -138,18 +142,27 @@ target_include_directories(goose PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version")
 find_package(Threads REQUIRED)
 target_link_libraries(goose PRIVATE Threads::Threads)
 
-# Opt-in benchmark only. Regular bit builds use the existing lock formats
-# and have no new hashing library dependency.
+# Vendor validation uses the host digest implementation. Python is only a
+# build tool: ship the sparse Unicode filename table in the compiler.
+if(WIN32)
+    target_link_libraries(goose PRIVATE bcrypt)
+elseif(NOT APPLE)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(goose PRIVATE OpenSSL::Crypto)
+endif()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/version")
+set(vendor_names "${CMAKE_CURRENT_BINARY_DIR}/version/vendor_names.inc")
+add_custom_command(OUTPUT "${vendor_names}"
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/cmake/vendor_names.py" "${vendor_names}"
+    DEPENDS cmake/vendor_names.py VERBATIM)
+add_custom_target(generate_vendor_names DEPENDS "${vendor_names}")
+add_dependencies(goose generate_vendor_names)
+
 option(SUNBIT_SNAPSHOT_EXPERIMENT "Enable the SUNB-45 snapshot benchmark" OFF)
 if(SUNBIT_SNAPSHOT_EXPERIMENT)
     target_compile_definitions(goose PRIVATE SUNBIT_SNAPSHOT_EXPERIMENT)
     target_sources(goose PRIVATE bench/snapshot.cpp)
-    if(WIN32)
-        target_link_libraries(goose PRIVATE bcrypt)
-    elseif(NOT APPLE)
-        find_package(OpenSSL REQUIRED COMPONENTS Crypto)
-        target_link_libraries(goose PRIVATE OpenSSL::Crypto)
-    endif()
 endif()
 
 # The library the process runner (process.cpp) is built on.
@@ -296,7 +309,7 @@ if(GOOSE_BUILD_LSP_TESTS)
     foreach(prop INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_OPTIONS LINK_LIBRARIES)
         set_property(TARGET goose_lsp_test PROPERTY ${prop} "$<TARGET_PROPERTY:goose,${prop}>")
     endforeach()
-    add_dependencies(goose_lsp_test tcc_runtime)
+    add_dependencies(goose_lsp_test tcc_runtime generate_vendor_names)
     enable_testing()
     add_test(NAME lsp_call_hierarchy COMMAND goose_lsp_test
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib" "${CMAKE_CURRENT_BINARY_DIR}/lsp_calls.goose")

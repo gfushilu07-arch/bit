@@ -340,7 +340,7 @@ struct ProjectResolution {
         FileError(lockfile, cat(lockfile, " is stale (", what, "): run bit lock"));
     }
 
-    void Read() {
+    void Read(bool for_export = false) {
         optional<string> contents;
         try { contents = ReadFileSnapshot(lockfile); }
         catch (CompileError &e) { FileError(lockfile, e.msg); }
@@ -354,6 +354,7 @@ struct ProjectResolution {
             auto doc = ParseJson(*contents);
 #ifdef SUNBIT_SNAPSHOT_EXPERIMENT
             if (doc.Str("format") == "sunbit-snapshot-v1") {
+                if (for_export) throw CompileError { "bit vendor requires the original non-experimental bit.lock" };
                 if (mode == WriteLock || !doc.Get("graph"))
                     throw CompileError { "experimental snapshots require an existing read-only graph" };
                 previous = ProjectLock::Decode(*doc.Get("graph"), &previous_tests, &previous_test_names);
@@ -363,7 +364,7 @@ struct ProjectResolution {
             previous = ProjectLock::Decode(doc, &previous_tests, &previous_test_names);
         }
         catch (CompileError &e) { FileError(lockfile, cat(lockfile, ": ", e.msg)); }
-        if (mode == WriteLock) original = std::move(contents);
+        if (mode == WriteLock || for_export) original = std::move(contents);
         if (mode != WriteLock && (previous.name != current.name || previous.entry != current.entry))
             StaleLock("project name or entry");
         if (mode == TestLock) {

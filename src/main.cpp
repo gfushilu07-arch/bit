@@ -70,6 +70,7 @@
 #include "lsp_features.h"
 #include "lsp.h"
 #include "project_edit.h"
+#include "project_vendor.h"
 
 extern "C" char **gs_cli_args(int *argc, char **argv);
 
@@ -660,11 +661,11 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
 // primes exactly the same sources for subsequent offline builds and tests.
 static int ResolveProjectGraphs(Ast &ast, const ProjectManifest &project, const vector<string> &stdlibdirs,
                                 const string &exedir, bool writing, const set<string> &updates,
-                                ProjectEdit *edit = nullptr) {
+                                ProjectEdit *edit = nullptr, ProjectVendor *vendor = nullptr) {
     ProjectResolution resolution(project, writing ? ProjectResolution::WriteLock : ProjectResolution::UseLock);
     if (edit && !edit->adding) resolution.removing = edit->name;
     resolution.updates = updates;
-    resolution.Read();
+    resolution.Read(vendor != nullptr);
     if (edit && resolution.original != edit->old_lock)
         throw CompileError { "lock changed during dependency edit: retry" };
     // A change of scope alone must not update a mutable Git ref or select
@@ -708,6 +709,7 @@ static int ResolveProjectGraphs(Ast &ast, const ProjectManifest &project, const 
         }
         combined.Include(tests.current);
     }
+    if (vendor) vendor->Publish(resolution, combined, ast, test_ast.get(), synthetic);
     if (writing) {
         resolution.CheckUpdates(combined);
         auto test_graph = project.test_packages.empty() ? nullptr : &tests.current;
@@ -726,6 +728,19 @@ static int ResolveProjectGraphs(Ast &ast, const ProjectManifest &project, const 
         } else resolution.current.Save(resolution.lockfile, resolution.original, test_graph, project.test_packages);
     }
     return 0;
+}
+
+static int RunProjectVendor(const string &exe, const vector<string> &args) try {
+    ProjectVendor vendor(args);
+    auto project = ReadProject(vendor.path);
+    auto ast = make_unique<Ast>();
+    return ResolveProjectGraphs(*ast, project, StdlibDirs("", exe), DirOf(exe), false, {}, nullptr, &vendor);
+} catch (const CompileError &e) {
+    fprintf(stderr, "bit vendor: %s\n", e.msg.c_str());
+    return 1;
+} catch (const filesystem::filesystem_error &e) {
+    fprintf(stderr, "bit vendor: %s\n", e.what());
+    return 1;
 }
 
 static int RunProjectEdit(const string &exe, const string &verb, const vector<string> &args) try {
@@ -1054,6 +1069,19 @@ Options:
   --set PATH            Check the directory and save it for this user.
   --reset               Clear the saved choice, retaining both caches.
 )";
+    if (sunbit_driver && topic == "vendor") return
+R"(usage: bit vendor --locked [--project FILE] [--offline] [--output DIR]
+
+Export locked Git and registry sources for the application and tests.
+Path dependencies stay in place. Reuse an identical export. Choose a new
+directory when the lock changes or the destination contains other files.
+
+  --locked              Require the existing lock without updating it.
+  --project FILE        Read this manifest (default ./bit.project).
+  --offline             Use only packages already available locally.
+  --output DIR          Destination relative to the manifest, or an absolute
+                        path (default vendor next to the manifest).
+)";
     if (sunbit_driver && topic == "deps") return
 R"(usage: bit deps [--project FILE] [--why PACKAGE] [--tests] [--json] [--locked] [--offline]
 
@@ -1308,6 +1336,7 @@ static string DriverText(string text) {
                                                  "  lock       Record exact project dependencies in bit.lock.\n"
                                                   "  test       Run the project tests.\n"
                                                   "  deps       Inspect the locked dependency graph.\n"
+                                                  "  vendor     Export verified dependency sources.\n"
                                                   "  add        Declare a project or test dependency.\n"
                                                   "  remove     Remove an unused dependency.\n"
                                                   "  upgrade    Preview and verify a dependency update.\n"
@@ -1451,7 +1480,7 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
 // The commands, in the order the help lists them.
 static vector<string> DriverVerbs() {
     vector<string> verbs { "run", "build", "check", "fetch" };
-    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "upgrade", "add", "remove", "cache" });
+    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "vendor", "upgrade", "add", "remove", "cache" });
     verbs.insert(verbs.end(), { "format", "toolchain", "version", "lsp", "completion", "help" });
     return verbs;
 }
@@ -1840,6 +1869,7 @@ int Main(int argc, char **argv) {
         return 0;
     }
     if (verb == "cache") return RunCache(vector<string>(argv + firstarg, argv + argc));
+    if (verb == "vendor") return RunProjectVendor(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "deps") return RunProjectDeps(vector<string>(argv + firstarg, argv + argc));
     if (verb == "add" || verb == "remove")
         return RunProjectEdit(exe, verb, vector<string>(argv + firstarg, argv + argc));

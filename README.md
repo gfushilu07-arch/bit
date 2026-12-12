@@ -20,6 +20,10 @@ build/bit build -o logq examples/logq/main.goose
 For CI and other tools, add `--json` to `bit deps` to read the
 [locked dependency graph](docs/packages.md#inspecting-locked-dependencies)
 without Git or a populated cache. Add `--tests` to include test dependencies.
+With an existing lock, [`bit vendor --locked`](docs/packages.md#exporting-locked-sources)
+exports application and test dependency sources from a source build.
+The compiler still uses the normal package cache to build projects.
+
 The source-built [`bit add` and `bit remove`](docs/packages.md#adding-and-removing-dependencies)
 commands edit the manifest and resolve its lock without changing source files.
 In a trusted project, [`bit upgrade NAME`](docs/packages.md#previewing-one-dependency-update)
@@ -640,7 +644,9 @@ and run `mise install` to install Goose and its dependencies.
 ## Build and run
 
 You need CMake 3.27 or later, a C++20 compiler (MSVC, clang or gcc) and Python
-3 for the test and sample runners. TinyCC, which the in-process backend is
+3 for the Unicode filename table, tests and sample runners. Linux builds
+also need the OpenSSL development package (`libssl-dev` on Ubuntu) for
+dependency verification. Windows and macOS use their system digest APIs. TinyCC, which the in-process backend is
 built from, is part of the tree. The graphics, audio, ui and physics
 modules are packages in repositories of their own
 ([goose_gfx](https://github.com/aardappel/goose_gfx) and

@@ -176,15 +176,19 @@ def exercise(bit, work):
         case = work / f"format{version}"
         shutil.copytree(app, case, ignore=shutil.ignore_patterns(".bit.lock.guard"))
         vendor = case / "vendor"
-        export_fixture(vendor, lock, nodes, env)
+        run(env, work, bit, "vendor", "--locked", "--offline", "--project", case / "bit.project")
+        assert (case / "bit.project").read_bytes() == config.encode()
         source_count, proofs = verify(vendor, lock, nodes)
         assert source_count == (2 if version == 3 else 1)
         assert proofs == {1: 6, 2: 2, 3: 4}[version]
         source_hash, source_bytes = inventory(vendor / "src", lock)
         proof_bytes = sum(p.stat().st_size for p in (vendor / "objects").iterdir())
         replica = case / "second export"
-        export_fixture(replica, lock, nodes, env)
-        assert inventory(replica, lock) == inventory(vendor, lock)
+        run(env, work, bit, "vendor", "--locked", "--project", case / "bit.project", "--output", replica.name)
+        reference = case / "reference"
+        export_fixture(reference, lock, nodes, env)
+        assert inventory(replica, lock) == inventory(vendor, lock) == inventory(reference, lock)
+        discard(reference)
         assert all(repos.as_uri().encode() not in f.read_bytes() for f in vendor.rglob("*") if f.is_file())
         discard(replica)
         assert (app / "bit.lock").read_bytes() == (case / "bit.lock").read_bytes() == lock
@@ -193,6 +197,20 @@ def exercise(bit, work):
                                 independent_sha256=source_hash, source_bytes=source_bytes, proof_bytes=proof_bytes)
         print(f"format {version}: {len(lock)} lock bytes, {source_count} roots, {proofs} proofs, "
               f"output {output.decode()}, JIT/native tests passed", flush=True)
+
+    # With no index available, a compatible range must retain its selection.
+    # A fresh package cache exercises the locked fetch, not just reuse.
+    index.rename(repos / "retired-index")
+    ranged = work / "ranged"
+    shutil.copytree(work / "format3", ranged, ignore=shutil.ignore_patterns("vendor"))
+    project = ranged / "bit.project"
+    config = project.read_bytes().replace(b'"1.4.0"', b'"~1.4.0"')
+    assert b'~1.4.0' in config
+    project.write_bytes(config)
+    run(dict(env, SUNBIT_CACHE_DIR=str(work / "fresh")), ranged, bit, "vendor", "--locked")
+    assert (ranged / "bit.lock").read_bytes() == lock and project.read_bytes() == config
+    assert inventory(ranged / "vendor", lock) == inventory(work / "format3/vendor", lock)
+    discard(work / "fresh")
 
     # The reader must work with the ordinary compiler, outside the project,
     # with both the original repos and the producer's cache gone.

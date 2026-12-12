@@ -1,0 +1,344 @@
+// sunbit-vendor-v1. Walk the locked object graph, never the checkout's
+// working files. The disk-only walk starts at the same trusted commit IDs.
+#include "includes.h"
+#include "utils.h"
+#include "process.h"
+#include "vendor.h"
+#include "vendor_hash.h"
+#if defined(__linux__)
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+#endif
+
+namespace goose {
+namespace {
+namespace fs = filesystem;
+#include "vendor_names.inc"
+
+string NameKey(const string &name) {
+    // NFD(casefold(name)) compares equal exactly when NFC(casefold(name))
+    // does. Preserve original bytes for both Git hashing and filesystem I/O.
+    auto lookup = [](unsigned cp) -> const Fold * {
+        auto it = lower_bound(begin(folds), end(folds), cp, [](const Fold &f, unsigned c) { return f.code < c; });
+        return it != end(folds) && it->code == cp ? it : nullptr;
+    };
+    string key;
+    vector<pair<unsigned, unsigned>> marks;
+    auto flush = [&] {
+        stable_sort(marks.begin(), marks.end(), [](auto a, auto b) { return a.first < b.first; });
+        for (auto [order, cp] : marks) key.append((const char *)&cp, sizeof cp);
+        marks.clear();
+    };
+    auto append = [&](unsigned cp) {
+        auto row = lookup(cp);
+        if (row && row->order) marks.emplace_back(row->order, cp);
+        else {
+            if (!marks.empty()) flush();
+            key.append((const char *)&cp, sizeof cp);
+        }
+    };
+    for (auto p = name.data(), last = p + name.size(); p < last;) {
+        auto seq = Utf8CharAt(p, last);
+        if (seq.empty()) throw CompileError { "non-UTF-8 name in Git tree" };
+        unsigned cp = (unsigned char)*p++;
+        if (seq.size() > 1) {
+            cp &= 0x7f >> seq.size();
+            for (size_t i = 1; i < seq.size(); ++i) cp = cp * 64 + (*p++ & 63);
+        }
+        if (auto row = lookup(cp)) {
+            for (auto part : row->parts) if (part) append(part);
+        } else append(cp);
+    }
+    flush();
+    return key;
+}
+
+void CheckName(const string &name, set<string> &seen) {
+    string lower = name;
+    for (auto &c : lower) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    auto base = lower.substr(0, lower.find('.'));
+    while (!base.empty() && base.back() == ' ') base.pop_back();
+    static const set<string> digits { "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³" };
+    if (name.empty() || lower == ".git" || lower == ".gitattributes" || name.back() == '.' ||
+        name.back() == ' ' || name.find_first_of("<>:\"/\\|?*") != string::npos ||
+        any_of(name.begin(), name.end(), [](unsigned char c) { return c < 32; }) ||
+        base == "con" || base == "prn" || base == "aux" || base == "nul" ||
+        ((base.starts_with("com") || base.starts_with("lpt")) && digits.contains(base.substr(3))))
+        throw CompileError { cat("nonportable name in Git tree: ", name) };
+    if (lower.ends_with(".build"))
+        throw CompileError { cat("native package ", name, " requires a Git checkout") };
+    if (!seen.insert(NameKey(name)).second)
+        throw CompileError { cat("duplicate or case-colliding name: ", name) };
+}
+
+fs::file_status Status(const fs::path &path) {
+#ifdef _WIN32
+    auto attrs = GetFileAttributesW(path.c_str());
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+        throw CompileError { cat("unsupported reparse point: ", path.string()) };
+#endif
+    return fs::symlink_status(path);
+}
+
+void Directory(const fs::path &path, bool create) {
+    if (create ? !fs::create_directory(path) : !fs::is_directory(Status(path)))
+        throw CompileError { cat("expected directory ", path.string()) };
+}
+
+void Entries(const fs::path &dir, const set<string> &expected) {
+    size_t count = 0;
+    for (auto &entry : fs::directory_iterator(dir)) {
+        if (!expected.contains(entry.path().filename().string()))
+            throw CompileError { cat("unexpected vendor entry ", entry.path().string()) };
+        ++count;
+    }
+    if (count != expected.size()) throw CompileError { cat("missing entries under ", dir.string()) };
+}
+
+using File = unique_ptr<FILE, decltype(&fclose)>;
+File Open(const fs::path &path, bool write) {
+    if (!write && !fs::is_regular_file(Status(path)))
+        throw CompileError { cat("expected regular file ", path.string()) };
+#ifdef _WIN32
+    auto f = _wfopen(path.c_str(), write ? L"wbx" : L"rb");
+#else
+    auto f = fopen(path.c_str(), write ? "wbx" : "rb");
+#endif
+    if (!f) throw CompileError { cat("cannot open ", path.string(), ": ", strerror(errno)) };
+    return File(f, fclose);
+}
+
+void Finish(File &file, const fs::path &path) {
+    if (fclose(file.release())) throw CompileError { cat("cannot finish ", path.string(), ": ", strerror(errno)) };
+}
+
+// Request one object at a time. This bounds memory for large blobs and
+// avoids starting a Git process per file. No text conversions or filters.
+struct Batch {
+    FILE *request, *reply;
+    void Copy(const string &kind, const string &oid, const fs::path &path) {
+        char header[128];
+        auto prefix = cat(oid, " ", kind, " ");
+        if (fprintf(request, "%s\n", oid.c_str()) < 0 || fflush(request) ||
+            !fgets(header, sizeof header, reply) || !string_view(header).starts_with(prefix))
+            throw CompileError { cat("cannot read locked ", kind, " ", oid, " from Git") };
+        uint64_t left;
+        auto end = header + strlen(header);
+        auto result = from_chars(header + prefix.size(), end, left);
+        if (result.ec != errc() || result.ptr == end || *result.ptr != '\n')
+            throw CompileError { cat("invalid Git size for ", oid) };
+        auto output = Open(path, true);
+        char buf[65536];
+        while (left) {
+            auto n = (size_t)min<uint64_t>(left, sizeof buf);
+            if (fread(buf, 1, n, reply) != n) throw CompileError { cat("short Git object ", oid) };
+            if (fwrite(buf, 1, n, output.get()) != n)
+                throw CompileError { cat("cannot write ", path.string(), ": ", strerror(errno)) };
+            left -= n;
+        }
+        if (fgetc(reply) != '\n') throw CompileError { cat("invalid Git object boundary for ", oid) };
+        Finish(output, path);
+    }
+};
+
+string ReadObject(const fs::path &path, const string &kind, const string &oid) {
+    auto input = Open(path, false);
+    auto left = fs::file_size(path);
+    VendorHash digest(oid.size() == 40);
+    digest.Update(cat(kind, " ", left, '\0'));
+    string body;
+    char buf[65536];
+    while (left) {
+        auto n = (size_t)min<uintmax_t>(left, sizeof buf);
+        if (fread(buf, 1, n, input.get()) != n) throw CompileError { cat("short read at ", path.string()) };
+        digest.Update({ buf, n });
+        if (kind != "blob") body.append(buf, n);
+        left -= n;
+    }
+    if (fgetc(input.get()) != EOF || ferror(input.get()) || digest.Finish() != oid)
+        throw CompileError { cat(kind, " does not match ", oid, " at ", path.string()) };
+    return body;
+}
+
+struct VendorTree {
+    fs::path dir;
+    bool writing;
+    string git;
+    set<string> objects;
+    struct Module { fs::path source, target; string oid; };
+    vector<Module> pending;
+
+    string Metadata(Batch *batch, const string &kind, const string &oid) {
+        auto path = dir / "objects" / oid;
+        if (objects.insert(oid).second && batch) batch->Copy(kind, oid, path);
+        return ReadObject(path, kind, oid);
+    }
+
+    void Tree(Batch *batch, const Module &mod, size_t depth) {
+        if (depth > 256) throw CompileError { "vendor tree too deep" };
+        auto raw = Metadata(batch, "tree", mod.oid);
+        Directory(mod.target, writing);
+        set<string> names, folded;
+        for (size_t i = 0; i < raw.size();) {
+            auto space = raw.find(' ', i), zero = raw.find('\0', i);
+            auto width = mod.oid.size() / 2;
+            if (space >= zero || zero == string::npos || raw.size() - zero <= width)
+                throw CompileError { cat("malformed Git tree ", mod.oid) };
+            auto mode = raw.substr(i, space - i), name = raw.substr(space + 1, zero - space - 1);
+            auto child = VendorHash::Hex(string_view(raw).substr(zero + 1, width));
+            i = zero + 1 + width;
+            CheckName(name, folded);
+            names.insert(name);
+            auto path = mod.target / name;
+            if (mode == "40000") Tree(batch, { mod.source / name, path, child }, depth + 1);
+            else if (mode == "160000") pending.push_back({ mod.source / name, path, child });
+            else {
+                bool executable = mode == "100755";
+                if (!executable && mode != "100644")
+                    throw CompileError { cat("unsupported Git mode ", mode, " for ", path.string()) };
+#ifdef _WIN32
+                if (executable) throw CompileError { cat("cannot preserve execute bits for ", name) };
+#endif
+                if (batch) {
+                    batch->Copy("blob", child, path);
+#ifndef _WIN32
+                    fs::permissions(path, fs::perms(executable ? 0755 : 0644));
+#endif
+                } else {
+#ifndef _WIN32
+                    if (((unsigned)Status(path).permissions() & 0111) != (executable ? 0111u : 0u))
+                        throw CompileError { cat("execute bits differ: ", path.string()) };
+#endif
+                    ReadObject(path, "blob", child);
+                }
+            }
+        }
+        if (!writing) Entries(mod.target, names);
+    }
+
+    void Commit(Batch *batch, const Module &mod) {
+        auto data = Metadata(batch, "commit", mod.oid);
+        if (!data.starts_with("tree ") || data.find('\n') != mod.oid.size() + 5)
+            throw CompileError { cat("bad tree header for ", mod.oid) };
+        auto tree = data.substr(5, mod.oid.size());
+        if (tree.find_first_not_of("0123456789abcdef") != string::npos)
+            throw CompileError { cat("bad tree header for ", mod.oid) };
+        Tree(batch, { mod.source, mod.target, tree }, 0);
+    }
+
+    void Walk(const string &marker, const vector<VendorRoot> &roots) {
+        if (!writing) Directory(dir, false);
+        auto header = dir / "FORMAT";
+        if (writing) {
+            auto out = Open(header, true);
+            if (fwrite(marker.data(), 1, marker.size(), out.get()) != marker.size())
+                throw CompileError { cat("cannot write ", header.string()) };
+            Finish(out, header);
+        } else {
+            Entries(dir, { "FORMAT", "objects", "src" });
+            if (!fs::is_regular_file(Status(header)) || fs::file_size(header) != marker.size() ||
+                ReadFileSnapshot(header.string()) != marker)
+                throw CompileError { cat("unsupported format or bit.lock mismatch at ", header.string()) };
+        }
+        Directory(dir / "src", writing);
+        Directory(dir / "objects", writing);
+        set<string> commits;
+        for (auto &root : roots) {
+            if (!commits.insert(root.commit).second) continue;
+            pending.push_back({ root.checkout, dir / "src" / root.commit, root.commit });
+            try {
+                while (!pending.empty()) {
+                    auto mod = std::move(pending.back());
+                    pending.pop_back();
+                    if (writing) {
+                        RunProcessSession({ git, "--no-replace-objects", "-c", "core.longpaths=true",
+                                            "-C", mod.source.string(), "cat-file", "--batch" },
+                                          [&](FILE *in, FILE *out) {
+                            Batch batch { in, out };
+                            Commit(&batch, mod);
+                        });
+                    } else Commit(nullptr, mod);
+                }
+            } catch (const CompileError &e) {
+                throw CompileError { cat(root.name, " at ", root.commit, ": ", e.msg) };
+            }
+        }
+        if (!writing) {
+            Entries(dir / "src", commits);
+            Entries(dir / "objects", objects);
+        }
+    }
+};
+
+struct Stage {
+    fs::path path;
+    explicit Stage(const fs::path &target) {
+        fs::create_directories(target.parent_path());
+        auto prefix = cat(".bit-vendor-", chrono::steady_clock::now().time_since_epoch().count(), "-");
+        for (int i = 0; i < 100; ++i) {
+            path = target.parent_path() / cat(prefix, i);
+            if (path != target && fs::create_directory(path)) return;
+        }
+        throw CompileError { cat("cannot reserve staging directory for ", target.string()) };
+    }
+    ~Stage() {
+        error_code ec;
+        if (!path.empty()) fs::remove_all(path, ec);
+    }
+    void Publish(const fs::path &dest) {
+        // Even an empty directory created by a different writer must survive.
+#ifdef _WIN32
+        if (!MoveFileExW(path.c_str(), dest.c_str(), MOVEFILE_WRITE_THROUGH))
+            throw CompileError { cat("cannot publish ", dest.string(), " (Windows error ", GetLastError(), ")") };
+#elif defined(__APPLE__)
+        if (renamex_np(path.c_str(), dest.c_str(), RENAME_EXCL))
+            throw CompileError { cat("cannot publish ", dest.string(), ": ", strerror(errno)) };
+#elif defined(__linux__)
+        if (syscall(SYS_renameat2, AT_FDCWD, path.c_str(), AT_FDCWD, dest.c_str(), RENAME_NOREPLACE))
+            throw CompileError { cat("cannot publish ", dest.string(), ": ", strerror(errno)) };
+#else
+        throw CompileError { "exclusive directory publication unavailable on this platform" };
+#endif
+        path.clear();
+    }
+};
+}  // namespace
+
+void ExportVendor(const string &destination, const string &lock, const vector<VendorRoot> &roots,
+                  const string &git, const function<void()> &recheck) {
+    fs::path dest(destination);
+    VendorHash sha(false);
+    sha.Update(lock);
+    auto marker = cat("sunbit-vendor-v1\nlock-sha256 ", sha.Finish(), "\n");
+    // Never create files inside a previous export, even via a parent alias.
+    auto parent = fs::weakly_canonical(dest.parent_path());
+    for (auto p = parent; p != p.root_path(); p = p.parent_path()) {
+        if (p.filename() == ".bit.lock.guard" || p.filename() == ".bit.edit.pending" ||
+            (fs::is_regular_file(p / "FORMAT") && fs::is_directory(p / "objects") && fs::is_directory(p / "src")))
+            throw CompileError { cat("cannot export inside ", p.string(), ": choose another --output DIR") };
+    }
+    optional<Stage> stage;
+    if (!fs::exists(Status(dest))) {
+        stage.emplace(dest);
+        VendorTree { stage->path, true, git }.Walk(marker, roots);
+    }
+    // Waiting for a writer can take arbitrarily long. Do the complete disk
+    // walk after acquiring the guard, then recheck inputs right before rename.
+    recheck();
+    if (!stage || fs::exists(Status(dest))) {
+        try {
+            VendorTree { dest, false }.Walk(marker, roots);
+        } catch (const CompileError &e) {
+            throw CompileError { cat("will not overwrite ", destination, ": ", e.msg,
+                                      ". Choose a new directory with --output DIR") };
+        }
+        recheck();
+        return;
+    }
+    VendorTree { stage->path, false }.Walk(marker, roots);
+    recheck();
+    stage->Publish(dest);
+}
+
+}  // namespace goose
