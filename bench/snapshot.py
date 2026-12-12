@@ -60,7 +60,7 @@ def portable_text(raw):
         raise Unsupported("non-UTF-8 path or link target") from e
 
 
-def materialize(repo, commit, dest, env, records, links, native, prefix=b""):
+def materialize(repo, commit, dest, env, records, links, native, prefix=b"", *, metadata=None):
     """Walk the actual object graph, even if a working tree or index lies."""
     algorithm = {40: "sha1", 64: "sha256"}[len(commit)]
     cmd = ["git", "--no-replace-objects", "cat-file", "--batch"]
@@ -77,6 +77,8 @@ def materialize(repo, commit, dest, env, records, links, native, prefix=b""):
             check = hashlib.new(algorithm, kind + b" %d\0" % len(data) + data)
             if git.stdout.read(1) != b"\n" or check.hexdigest().encode() != oid:
                 raise ValueError(f"object mismatch {oid!r}")
+            if metadata is not None and kind != b"blob":
+                metadata(oid.decode(), kind, data)
             return data
 
         def tree(oid, parent, directory):
@@ -98,7 +100,7 @@ def materialize(repo, commit, dest, env, records, links, native, prefix=b""):
                     if mode == b"160000":
                         links[key.decode()] = child.decode()
                         materialize(repo / key[len(prefix):].decode(), child.decode(), path, env,
-                                    records, links, native, key + b"/")
+                                    records, links, native, key + b"/", metadata=metadata)
                     else:
                         tree(child, path, key + b"/")
                     continue

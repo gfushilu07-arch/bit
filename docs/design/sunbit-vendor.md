@@ -1,0 +1,95 @@
+# 凭原锁核对离线源码
+
+2026-12-12 · [SUNB-51](https://multica.ai/sunbit/issues/01a26a5b-2237-71f3-84cf-87c92456cb6f) · Sunbit 0.1，源码起点 `459fb267`
+
+**采用原锁里的完整提交号核对源码。** 随源码带上必要的 Git 提交和目录树对象。读取者直接从文件重算 blob，逐层核对到原锁指定的提交，无须 Git、注册表索引副本或预热缓存。锁格式 1、2、3 原文不变。[全局快照实验](sunbit-dependency-cache.md)保持默认关闭。
+
+本轮交付[参考读取器](../../bench/vendor_format.py)和[真实工程回归](../../test/project_vendor_format.py)。下文的 `bit vendor` 和编译器 `--vendored` 是后续命令约定。当前验证器调用已有的 `bit deps` 读锁，尚未接管编译器的模块搜索。
+
+## 两种办法如何区分原件与改件
+
+原锁和工具链来自可信的工程交付渠道。验证对象是另行复制的目录。若工程和锁本身也被替换，以下两种办法都需要另一个可信来源来确认工程修订。
+
+| 方案 | 随工程保留的依据 | 离线检查与成本 |
+| --- | --- | --- |
+| 从 Git 对象反算 | 现有锁内的对象格式、完整提交号和依赖关系 | 保存每个引用到的 commit 和 tree 的原始内容。读取全部文件，保留原仓库采用的 SHA-1 或 SHA-256。 |
+| 项目另外提交 SHA-256 | 在导出目录之外，随工程独立评审并提交覆盖锁和全部源码的 32 字节摘要 | 无须携带 commit 和 tree。仍需读取全部文件。换锁时多一个需要同步、可信分发的输入。 |
+
+测试的 `inventory` 用锁原文的 SHA-256 和按相对路径排序的记录计算第二种摘要。记录包括目录和文件类型、文件执行位及内容摘要。结果写到样例外的 `report.json`，仅用于对照。将 `extra.goose` 的 `return 1` 等长改成 `return 9` 并恢复时间戳，再为新内容重写 tree 和 commit，导出件内部可以自洽。新的独立摘要与原先保存的不同，新的 commit 也无法匹配原锁。把可重算的摘要和源码放在同一可改写目录里，无法单独确认原件。
+
+选用第一种办法省去第二份项目级锁定输入。已有 SHA-1 提交仍按 SHA-1 检查，目录标记里的 SHA-256 只识别锁的字节。验证不会提升原提交算法的强度，也不证明提交作者或注册表发布者的身份。[Git 2.52.0 对象格式过渡](https://git-scm.com/docs/hash-function-transition/2.52.0)
+
+## 目录与字节约定
+
+下面是格式 3 的例子。显示时缩短了对象名，磁盘上一律使用 40 或 64 位小写十六进制全名。目录版本与语言版本独立。
+
+```text
+registry-app/
+  bit.project
+  bit.lock
+  main.goose
+  tests/value_test.goose
+  vendor/
+    FORMAT
+    objects/
+      e1f7a21d…   # extra 的原始 commit 内容
+      f17116a9…   # helper 的原始 commit 内容
+      …           # 两个 commit 各自引用的 tree 内容
+    src/
+      e1f7a21d…/extra.goose
+      f17116a9…/helper.goose
+```
+
+- `FORMAT` 固定为 94 个 ASCII 字节，内容为 `sunbit-vendor-v1\nlock-sha256 <hex>\n`。两处 `\n` 均表示单个 LF。`<hex>` 为原始 `bit.lock` 全部字节的 SHA-256 小写十六进制。拒绝未知版本、额外字节及不匹配的锁。锁内空白改变也要重新导出。
+- `objects/<id>` 保存未压缩的对象正文，不加 Git 头、尾换行或文本转换。保留根提交、递归子模块提交及所有可达目录树，每个对象存一次。无需父提交历史、索引仓库和 blob 副本。提交正文含作者、邮件地址和提交说明，源码中可能有 `.gitmodules` 地址，分发前应审阅。导出器不得新增本机路径。
+- `src/<commit>/` 保存按 Git blob 原文展开的完整源码。去重只影响存储。[工程锁](../../src/project_lock.h)继续决定 URL、索引修订、精确版本、包名和导入权限。格式 3 中应用直接使用 `extra@1.4.0`，测试通过 `helper` 传递依赖同一个 `extra`。两份图共享一个 `extra` 目录，应用没有获得 `helper` 的导入权限。
+- 参考读取器调用 `bit deps --locked --offline --tests --json` 解析两份图。对每个锁定根，以 `类型 + ASCII 空格 + 十进制正文字节数 + NUL + 正文` 重算提交 ID。只从已验证的 commit 首行取得根 tree ID。按同样方式验证 tree，再解码每条记录的八进制模式、空格、UTF-8 文件名、NUL 和 20 或 32 字节的二进制 ID。递归核对目录、子模块或 blob。目录项和对象集合必须完全一致。检查前后比较原锁字节。
+- 目录只提供文件和校验材料，不产生新的依赖边。生产读取器还要沿用正常工程加载时的清单、导入及锁有效性检查。参考读取器仅验证静止的导出件，不处理并发写入。
+
+### 可移植范围
+
+| 输入 | 处理 |
+| --- | --- |
+| 工程内路径包、工程外路径包 | 继续按清单解析，不复制进 `src`。工程内路径随工程交付，外部路径需另行提供并保持相对关系。锁没有固定这些文件的内容，验证结果只覆盖 Git 和注册表源码。 |
+| 目录 `40000` 和子模块 `160000` | 递归展开到原路径，依次核对子模块提交及其树。缺失对象即报错。读取时不解析 URL 下载子模块。 |
+| 文件 `100644` 和 `100755` | POSIX 严格核对三组执行位。Windows 拒绝需要执行位的文件。跨盘复制丢失或新增执行位时拒绝使用。 |
+| 符号链接、重解析点及特殊文件 | 拒绝链接模式 `120000`、Windows 重解析点以及与预期文件类型不符的条目。 |
+| 名称与检出转换 | 逐字比较名称。同目录按 Unicode casefold 后 NFC 检查冲突，保留原名。拒绝非 UTF-8、路径分隔符、保留设备名、尾点或尾空格、`.git` 和 `.gitattributes`。文件系统无法原样表示时拒绝。 |
+| 依赖 `.git` 的构建、原生包和系统库 | 不携带仓库元数据。首版保守拒绝带 `.build` 的包，提示继续使用普通 Git 检出。编译器、C 工具链和所需系统库另行安装。 |
+
+## 命令约定
+
+[导出实现 SUNB-52](https://multica.ai/sunbit/issues/01a26a5b-2d72-7b40-9a3f-a5d795afe6de) 使用 `bit vendor --locked [--project FILE] [--offline] [--output DIR]`。默认位置是清单旁的 `vendor/`。显式相对目录也以清单所在目录为基准，允许绝对路径。按锁导出生产和测试实际可达的包，不重新选版。先写同盘临时目录，复核输入和结果后再切换，保留之前可用的导出件及用户文件。
+
+[读取实现 SUNB-53](https://multica.ai/sunbit/issues/01a26a5b-38af-704f-bba3-7a064c1d1c97) 使用 `--vendored` 选择默认目录，`--vendored=DIR` 指定其他目录，路径基准相同。测试子进程及显式启用的 LSP 要使用同一个解析后的目录。未选择时继续原有缓存流程。选择后发现缺件、错锁或格式不支持，须给出路径、受影响的包与提交（若可知），提示使用匹配的工具链或从原锁重新导出，不回退缓存或联网。
+
+## 重放与测量
+
+用正常构建的 `build/bit` 运行。第一条需要 Git 和原生工具链，输出目录必须尚不存在。后两条只需 Python、普通 `bit` 和对应样例。参考脚本的 `--vendored DIR` 可覆盖读取目录。
+
+```sh
+python3 test/project_vendor_format.py --exe build/bit --keep build/vendor-replay
+python3 bench/vendor_format.py --exe build/bit --project build/vendor-replay/format3/bit.project
+python3 bench/vendor_format.py --exe build/bit --project build/vendor-replay/changed/bit.project
+```
+
+第二条输出 `verified 2 source roots and 4 commit/tree objects`，退出 0。第三条应报告 `extra` 的 `commit does not match`，退出 1。`format1`、`format2`、`format3` 分别保留原锁字节。`report.json` 记录完整来源、提交、锁摘要、字节数、应用输出和两种测试结果。临时仓库 URL 随目录改变，重新生成样例时锁的长度和摘要会变化。
+
+macOS arm64 的一次实测如下。源码和对象列是文件正文逻辑字节，不含 94 字节的标记和文件系统分配开销。
+
+| 原锁 | 来源与提交前缀 | 锁字节 | 源码根数 | 源码字节 | commit 和 tree 数量 | 对象字节 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Git `direct 7fb3c9a8`，两层子模块 | 372 | 1 | 240 | 6 | 850 |
+| 2 | 注册表 `extra@1.4.0 e1f7a21d` | 518 | 1 | 49 | 2 | 233 |
+| 3 | 同一发布版及 Git `helper f17116a9` | 1379 | 2 | 130 | 4 | 490 |
+
+macOS arm64、Windows x64 和 Ubuntu 22 WSL x64 各自生成两份工程，注册表工程分别保留添加测试依赖前后的锁。普通缓存下，三个版本的 `bit run --locked --offline` 均输出 `1`，JIT 和原生测试各为 `1 passed, 0 failed`。每份锁导出两次，目录内容、文件类型及执行位一致。
+
+移开源仓库和原缓存，使用找不到 Git 的 PATH、禁用 Git 传输并指向新缓存。三个原件均通过离线验证，未产生 Git Trace2 事件或创建包缓存。另行验证了错误锁、未知版本、对象增删、文件改名、嵌套子模块改写及源码与对象同时改写。此处测得的是离线完整性验证。直接从导出件编译和跨盘验收分别由 SUNB-53 与 [SUNB-54](https://multica.ai/sunbit/issues/01a26a5b-43e8-78bd-ad47-177b718e3e5c) 覆盖。
+
+## 设计对照
+
+- [Git 2.52.0 对象实现](https://github.com/git/git/blob/v2.52.0/object-file.c)与[树读取逻辑](https://github.com/git/git/blob/v2.52.0/tree-walk.c#L14-L54)提供对象编码依据。生成样例时复用 [SUNB-45 对象读取](../../bench/snapshot.py)，由 Git 提供实际对象。接收端只需解析受限的对象类型。
+- [Cargo 0.91.0 导出](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/vendor.rs#L204)及[目录源验证](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/sources/directory.rs#L213-L232)展示了逐文件校验的做法。本项目还要处理源码与随包记录一起被更换的情形，因而将校验追溯到原锁。
+- [Go 1.25.0](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modload/vendor.go#L128-L178)检查工程声明和导出清单的一致性。[Bazel 8.4.0](https://github.com/bazelbuild/bazel/blob/8.4.0/src/main/java/com/google/devtools/build/lib/bazel/commands/VendorCommand.java#L324-L367)按校验信息处理注册表文件。Sunbit 原锁已有索引修订和选中包提交，离线读取无须恢复选版环境。
+- [锁文件设计空间研究 v3](https://arxiv.org/abs/2505.04834v3)及 [Andrew Nesbitt 的格式分析](https://nesbitt.io/2026/01/17/lockfile-format-design-and-tradeoffs.html)用于区分来源、解析结果与完整性。这里将导入权限留在原锁，避免新增同步维护的第二份依赖图。
