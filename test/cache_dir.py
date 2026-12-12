@@ -130,6 +130,36 @@ def check(bit, work, disk, previous=None):
 
     setting = home / "cache-dir"
     saved = setting.read_bytes()
+    marker = chosen / ".sunbit-cache-id"
+    os.utime(marker, (1000000000, 1000000000))
+    stamp = marker.stat().st_mtime_ns
+    cache("--set", chosen)
+    assert marker.stat().st_mtime_ns == stamp and setting.read_bytes() == saved
+    broken = disk / "broken"
+    broken.mkdir()
+    bad_marker = broken / ".sunbit-cache-id"
+    for record in (b"sunbit-cache-v1 \n", b"sunbit-cache-v1 invalid\n", b"sunbit-cache-v1 1\n2\n"):
+        bad_marker.write_bytes(record)
+        assert b"invalid cache marker" in cache("--set", broken, status=1).stderr
+        assert bad_marker.read_bytes() == record and setting.read_bytes() == saved
+        setting.write_bytes(record + broken.as_posix().encode() + b"\n")
+        assert b"cache-dir" in cache(status=1).stderr
+        setting.write_bytes(saved)
+    bad_marker.unlink()
+    if os.name != "nt":
+        dangling = broken / "pkg"
+        dangling.symlink_to(broken / "unmounted", target_is_directory=True)
+        assert b"pkg" in cache("--set", broken, status=1).stderr
+        assert b"pkg" in cache(settings=dict(env, SUNBIT_CACHE_DIR=str(dangling)), status=1).stderr
+        assert setting.read_bytes() == saved and not bad_marker.exists()
+        setting.unlink()
+        setting.symlink_to(work / "missing-setting")
+        assert b"cache-dir" in cache(status=1).stderr
+        assert b"cache-dir" in run(bit, "check", *flags, cwd=app, status=1).stderr
+        report(override, "SUNBIT_CACHE_DIR", overridden)
+        cache("--reset")
+        assert not setting.is_symlink()
+        setting.write_bytes(saved)
     assert cache("--set", config, status=1).stderr
     cache("--set", override, settings=dict(env, SUNBIT_CACHE_DIR="relative"), status=1)
     assert setting.read_bytes() == saved

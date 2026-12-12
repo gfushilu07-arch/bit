@@ -713,7 +713,10 @@ a choice. Clear it in your shell to use the saved choice.
 A saved selection pairs the user's `cache-dir` file with a
 `.sunbit-cache-id` marker in the selected directory. If that directory
 disappears or the marker changes, cache access fails with the path.
-Reconnect the drive or run `bit cache dir --reset`. Direct environment
+An unreadable link at `cache-dir` also stops access. Reconnect the drive
+or run `bit cache dir --reset` to remove the setting itself, including a
+dangling link. Saving a choice checks existing cache subdirectories and
+preserves the identity of an initialized cache. Direct environment
 overrides name a path and do not verify a saved disk marker.
 The language server reads a changed selection on the next analysis.
 Restart it to pick up changes to its environment.

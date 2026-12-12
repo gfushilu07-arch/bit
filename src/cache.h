@@ -42,11 +42,27 @@ inline string AbsoluteCacheDir(const string &value, const string &source) {
     return path.generic_string();
 }
 
+// A dangling link is an existing selection or cache entry, not an invitation
+// to fall back to the home drive or to initialize a new directory.
+inline filesystem::file_status CacheEntry(const string &path) {
+    std::error_code ec;
+    auto entry = filesystem::symlink_status(filesystem::path(path), ec);
+    if (ec && ec != errc::no_such_file_or_directory)
+        throw CompileError { cat("cannot inspect ", path, ": ", ec.message()) };
+    return entry;
+}
+
+inline bool ValidCacheMarker(string_view line) {
+    constexpr string_view prefix = "sunbit-cache-v1 ";
+    return line.starts_with(prefix) && line.size() > prefix.size() + 1 && line.back() == '\n' &&
+           line.find_first_not_of("0123456789", prefix.size()) == line.size() - 1;
+}
+
 inline void CheckCacheDirectory(const string &dir, bool allow_new) {
     std::error_code ec;
     auto path = filesystem::path(dir);
     if (filesystem::is_directory(path, ec)) return;
-    if (allow_new && ec == errc::no_such_file_or_directory &&
+    if (allow_new && ec == errc::no_such_file_or_directory && !filesystem::exists(CacheEntry(dir)) &&
         filesystem::is_directory(path.parent_path(), ec)) return;
     if (!ec) ec = make_error_code(errc::not_a_directory);
     throw CompileError { cat("cannot use cache directory ", dir, ": ", ec.message(), " (error ", ec.value(), ")") };
@@ -64,6 +80,8 @@ inline CacheLocation ResolveCache() {
     auto path = CacheSettingPath();
     auto setting = ReadFileSnapshot(path);
     if (!setting) {
+        if (filesystem::is_symlink(CacheEntry(path)))
+            throw CompileError { cat("cannot read linked cache setting ", path, ": use bit cache dir --reset") };
         auto env = getenv("SUNBIT_HOME");
         std::error_code ec;
         auto dir = filesystem::absolute(home, ec);
@@ -73,7 +91,7 @@ inline CacheLocation ResolveCache() {
     // A mount point can still be a directory after its volume disappears.
     // Match the saved identity before any code can recreate pkg/ or build/.
     auto split = setting->find('\n');
-    if (split == string::npos || !setting->starts_with("sunbit-cache-v1 ") || setting->back() != '\n')
+    if (split == string::npos || !ValidCacheMarker(string_view(*setting).substr(0, split + 1)) || setting->back() != '\n')
         throw CompileError { cat("invalid cache setting ", path, ": use bit cache dir --reset") };
     auto dir = AbsoluteCacheDir(setting->substr(split + 1, setting->size() - split - 2), path);
     CheckCacheDirectory(dir, false);
@@ -127,16 +145,16 @@ inline void SaveCacheDir(const string &dir) {
         FileLock lock(marker + ".lock", "waiting for the cache directory");
         for (const auto name : {"pkg", "build", "toolchain"}) {
             auto path = cat(dir, "/", name);
-            if (!PathExists(path)) continue;
+            if (!filesystem::exists(CacheEntry(path))) continue;
             CheckCacheDirectory(path, false);
             WriteCacheRecord(cat(path, "/.sunbit-probe"), "test\n", true);
         }
         auto old = ReadFileSnapshot(marker);
-        if (old && (!old->starts_with("sunbit-cache-v1 ") || old->find('\n') != old->size() - 1))
+        if (old ? !ValidCacheMarker(*old) : filesystem::exists(CacheEntry(marker)))
             throw CompileError { cat("invalid cache marker ", marker) };
         identity = old ? *old : cat("sunbit-cache-v1 ", (long long)chrono::system_clock::now().time_since_epoch().count(), "\n");
-        // Also probe an already initialized directory for a real write.
-        WriteCacheRecord(marker, identity);
+        // Probe an initialized directory without replacing its shared marker.
+        WriteCacheRecord(marker, identity, old.has_value());
     }
     CreateCacheDirectory(GooseHome());
     auto path = CacheSettingPath();
@@ -146,7 +164,10 @@ inline void SaveCacheDir(const string &dir) {
 
 inline void ResetCacheDir() {
     auto path = CacheSettingPath();
-    if (!ReadFileSnapshot(path)) return;
+    auto entry = CacheEntry(path);
+    if (!filesystem::exists(entry)) return;
+    if (!filesystem::is_regular_file(entry) && !filesystem::is_symlink(entry))
+        throw CompileError { cat("cannot reset ", path, ": expected a file or link") };
     FileLock lock(path + ".lock", "waiting for cache settings");
     std::error_code ec;
     filesystem::remove(filesystem::path(path), ec);
