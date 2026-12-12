@@ -6,4 +6,7 @@ samples/*.pgm
 samples/*.png
 __pycache__
 .bit.lock.guard
+.bit.edit.pending
+.bit.edit.pending.*.tmp
+bit.project.*.tmp
 bit.lock.*.tmp

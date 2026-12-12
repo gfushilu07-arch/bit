@@ -20,6 +20,8 @@ build/bit build -o logq examples/logq/main.goose
 For CI and other tools, add `--json` to `bit deps` to read the
 [locked dependency graph](docs/packages.md#inspecting-locked-dependencies)
 without Git or a populated cache. Add `--tests` to include test dependencies.
+The source-built [`bit add` and `bit remove`](docs/packages.md#adding-and-removing-dependencies)
+commands edit the manifest and resolve its lock without changing source files.
 In a trusted project, [`bit upgrade NAME`](docs/packages.md#previewing-one-dependency-update)
 tries a new selection in a copy, builds the application and runs both test
 backends before offering a preview ID for explicit adoption.

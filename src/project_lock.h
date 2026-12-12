@@ -301,6 +301,7 @@ struct ProjectResolution {
     set<string> updates;
     map<string, RegistrySnapshot> indexes;
     string lockfile;
+    string removing;  // Diagnose live imports of a declaration about to be removed.
     optional<string> original;
 
     ProjectResolution(const ProjectManifest &manifest, Mode mode) : project(manifest), mode(mode) {
@@ -343,6 +344,7 @@ struct ProjectResolution {
         optional<string> contents;
         try { contents = ReadFileSnapshot(lockfile); }
         catch (CompileError &e) { FileError(lockfile, e.msg); }
+        CheckProjectEdit(project.path);
         if (!contents) {
             if (mode != WriteLock) FileError(project.path, cat("missing ", lockfile, ": run bit lock"));
             return;
@@ -366,10 +368,14 @@ struct ProjectResolution {
             StaleLock("project name or entry");
         if (mode == TestLock) {
             VerifyTestRoots();
-            test_imports = previous_test_names;
-            for (auto &edge : previous.roots) test_imports.insert(edge.name);
+            SetTestImports(previous);
             previous.Include(previous_tests);
         }
+    }
+
+    void SetTestImports(const ProjectLock &application) {
+        test_imports = project.test_packages;
+        for (const auto &edge : application.roots) test_imports.insert(edge.name);
     }
 
     void VerifyTestRoots() const {
@@ -411,15 +417,15 @@ struct ProjectResolution {
         }
     }
 
-    void VerifyInputs(const Ast &ast, const string &synthetic = {}) const {
-        auto verify = [&](const string &path, const string &snapshot) {
-            string contents;
-            if (!LoadSource(path, contents) || contents != snapshot)
-                throw CompileError { cat("source changed during bit lock: ", path, ". Retry bit lock") };
-        };
-        verify(project.path, project.contents);
+    static void VerifySource(const string &path, const string &snapshot) {
+        string contents;
+        if (!LoadSource(path, contents) || contents != snapshot)
+            throw CompileError { cat("source changed during dependency resolution: ", path, ". Retry the command") };
+    }
+
+    static void VerifySources(const Ast &ast, const string &synthetic = {}) {
         for (auto &[path, source] : ast.sources)
-            if (path != synthetic) verify(path, *source);
+            if (path != synthetic) VerifySource(path, *source);
     }
 
     PackageSource SelectRelease(const string &name, const ProjectPackage &declaration) {

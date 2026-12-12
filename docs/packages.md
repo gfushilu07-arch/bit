@@ -280,8 +280,9 @@ Changing the manifest or creating a missing package source refreshes the
 analysis when the client sends a watched-file notification. The editor reads
 Git dependencies from the local cache and reports missing packages at the import.
 
-Run `bit lock` once before using the project CLI, including for a project
-with only path dependencies. `bit fetch`, `bit check`, `bit test`, `bit build` and
+Run `bit lock` after creating a manifest by hand or changing its imports.
+`bit init`, `bit add` and `bit remove` generate a lock as part of the command.
+`bit fetch`, `bit check`, `bit test`, `bit build` and
 `bit run` read the lock. They report a missing or stale lock with the
 command to regenerate it. After `bit fetch`, `bit build --locked --offline`
 can use the pinned Git objects without querying tags or branches.
@@ -290,6 +291,56 @@ the lock. An offline check reports the affected package and commit when
 source files differ or extra files are present. An online `bit fetch` can
 publish a clean checkout alongside the old one. The editor only reads the
 cache and refreshes the project after a saved lock change.
+
+### Adding and removing dependencies
+
+Use a source-built `bit` in the directory containing `bit.project`, or pass
+`--project FILE`. A path is relative to that manifest even when you run the
+command from another directory. The examples below are independent.
+
+```sh
+bit add packindex --path ./packindex
+bit add fixtures --test --path ../fixtures
+bit add parser --git "$repo" --rev "$commit"
+bit add demojson --registry team --index "$index_url" --version 1.4.0
+bit add codec --registry team --version '~2.3.0'
+bit remove packindex --offline
+```
+
+Use the full lowercase 40- or 64-digit Git commit ID for `--rev`. A registry
+alias must already exist or be introduced with `--index`. An existing alias
+cannot be redirected. A bare `1.4.0` always means that release. Request a
+range explicitly with `'^1.4.0'` or `'~1.4.0'`. The editor raises the manifest
+format only when needed, to 2 for an exact release and 3 for a range or a
+test grant. Removing a declaration retains the format and registry aliases.
+
+Both commands resolve the candidate with the same rules as `bit lock`.
+They preserve comments, existing declarations and matching pins. Neither
+command edits imports. An unused application declaration prints
+`not reachable` and has no node in the lock. It does not contact its source.
+After adding an import, run `bit lock`. A `--test` declaration is a test root
+immediately. Application code cannot import it. Use `--offline` to prohibit
+fetches and remote ref lookups. Selecting a new registry release requires
+access to the index.
+
+Remove imports from application, dependency and test sources before running
+`bit remove NAME`. The command also checks real test entries and their modules.
+A live import reports its file, line and a chain such as
+`project -> bridge -> demojson`. Removing a test package drops its grant in
+the same edit. A duplicate add, unknown removal or failed resolution leaves
+both files untouched. Review and commit the resulting manifest and lock.
+
+**Interrupted edits.** The commands take the project writer lock for the
+final input check and publication. If the lock changes, the driver writes
+`.bit.edit.pending`, replaces `bit.lock` and then replaces the manifest.
+Each replacement is atomic. A reader seeing the journal asks you to retry.
+If the writer exited before cleanup, use `bit lock --recover` with the same
+`--project FILE`. This runs locally, restores the old lock when only the
+lock was replaced, and keeps a completed pair. If either file has unrelated
+edits, recovery stops for review. Keep copies of both files and the journal
+before reconciling them. Do not commit the journal. An external editor
+does not participate in the writer lock. Avoid saving either file during
+publication.
 
 ### Previewing one dependency update
 

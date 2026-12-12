@@ -194,3 +194,27 @@ python3 bench/project_snapshot.py --exe build/snapshot/bit
 4. 正常退出回收副本和工程专用的构建产物，复用共享 Git 检出与运行时缓存。强制终止后可能遗留工作目录和仍在运行的子进程。重试使用新目录，旧子进程只持有副本，不能代替驱动发布锁。副本没有限制测试进程的系统权限，运行前需信任项目、依赖与构建脚本。
 
 执行 `python3 test/project_upgrade.py --exe build/bit`。用例覆盖上表反例、撤回 1.6.0 后验证 1.5.0、标签移动、离线缺包、测试缺失、原清单或锁被并发编辑、终止采纳进程后重试、新增和迁移外部路径包、等待写锁期间修改源码、传递包授权和失败位置。Windows 另验证诊断经两层子进程转发后保持原有换行，按 [MSVC 的流模式说明](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/setmode?view=msvc-170) 在转发期间切换为二进制并恢复。
+
+## 依赖声明增删与中断恢复
+
+[SUNB-48](https://multica.ai/sunbit/issues/01a26975-e6fb-7169-afce-ae9846659865) 从 `ec1145e5` 开始，沿用清单、锁格式 1 至 3。[用法](../packages.md#adding-and-removing-dependencies) · [编辑与恢复](../../src/project_edit.h) · [端到端用例](../../test/project_edit.py)
+
+### 对照与选择
+
+| 参考实现 | 取舍 |
+| --- | --- |
+| [Cargo 0.91.0 的 cargo add](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/cargo_add/mod.rs#L35-L43) 使用可编辑的 TOML 清单 | Sunbit 清单已有独立语法。让已有解析器记录值与分隔符的字节范围，只替换要变动的词法单元，保留注释、原换行与 BOM，无需引入 TOML 依赖。 |
+| [uv 0.9.5 的 add](https://github.com/astral-sh/uv/blob/0.9.5/crates/uv/src/commands/project/add.rs#L659-L709) 在中断和错误路径使用快照回退 | 直接结束进程时无法依靠清理回调。在内存中解析候选，尽量缩短磁盘上两个文件不同步的时间。 |
+| [Go 1.25.0 的 modload](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modload/init.go#L1871-L1886) 在写文件前比较旧内容，[SQLite 单文件回滚日志](https://www.sqlite.org/atomiccommit.html#the_rollback_journal) 保存恢复所需的原始信息 | 复用 `.bit.lock.guard` 和同目录原子替换。必须更新两个文件时记录新旧字节，恢复只针对同一清单旁的 `bit.lock`。这里没有数据库引擎，也不提供跨文件的瞬时原子读取。 |
+
+[锁文件设计研究 v3](https://arxiv.org/abs/2505.04834v3) 与 [Andrew Nesbitt 的格式取舍分析，2026-01-17](https://nesbitt.io/2026/01/17/lockfile-format-design-and-tradeoffs.html) 提供了比较声明、选版结果和可审阅差异的视角。Sunbit 保留用户输入的精确版本。只有显式的 `^` 和 `~` 参与范围选择。选中更高的版本仍需由项目测试验证行为。
+
+### 读写顺序与边界
+
+1. 保存原始清单和可缺失的锁。校验原清单后进行局部编辑。增加路径或固定 Git 修订沿用格式 1，注册表至少需要格式 2，测试授权和范围至少需要格式 3。移除时保留共享的索引别名和格式号。
+2. 重新读取内存中的清单，复用 `ResolveProjectGraphs` 及现有锁定选择。未导入的普通包只写入声明，不查询远端。测试授权本身是测试图的根。移除时还要用候选图解析实际测试入口，避免删除授权后漏掉真实引用。根据当前解析的首次导入路径报告位置和链。这里只解析依赖，不执行测试或改写源码。
+3. 取得工程写锁后重新核对清单、原锁及读过的源码，移除时还要复核测试列表。若锁字节不变，只替换清单。否则先完整写入 `.bit.edit.pending`，再依次原子替换锁、清单，最后删除记录。网络访问不占用工程写锁。
+4. 日志包含以 NUL 结尾的六段原始字节，依次为 `sunbit-edit-v1`、清单文件名、旧清单、新清单、旧锁、新锁。有效输入不包含 NUL，旧锁空段表示原本无锁。读者发现记录时提示重试。写进程正常返回错误会撤销自己的锁变动。
+5. 强制中断后，使用同一清单执行 `bit lock --recover`。旧清单配新锁时还原旧锁或移除本次新建的锁。原配对或已完整替换的配对只清除记录。内容不匹配、日志不完整或选错清单时保留现场并停止。编辑器没有参加写锁，最终替换瞬间仍要避免外部并发保存。进程被杀时可能留下同目录的临时文件。
+
+用 `python3 test/project_edit.py --exe build/bit` 在两个独立工程验证声明、删除、固定版本与范围、测试隔离、LSP 跳转、冷缓存填充后离线原生构建。回归还覆盖改动清单、锁或源码时的并发拒绝，第二次替换失败，以及发布前、仅锁更新和整对更新三种恢复状态。Windows 通过打开清单阻止第二次替换，观察到新锁后终止写进程，再执行本地恢复。

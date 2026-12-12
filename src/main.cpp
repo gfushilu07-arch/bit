@@ -69,6 +69,7 @@
 #include "lsp_workspace.h"
 #include "lsp_features.h"
 #include "lsp.h"
+#include "project_edit.h"
 
 extern "C" char **gs_cli_args(int *argc, char **argv);
 
@@ -403,6 +404,20 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
             // The package this import declares or loads, where it does.
             string pkgname;
             try {
+                if (resolution && !resolution->removing.empty() && !imp.relative &&
+                    imp.path.substr(0, imp.path.find('/')) == resolution->removing) {
+                    // Follow the first live import back to this entry. The
+                    // old lock can be stale or the entry may be a real test.
+                    auto chain = resolution->removing;
+                    for (auto file = filename; file != rootpath && importedat.contains(file);
+                         file = importedat.at(file).first) {
+                        auto owner = ast.filepkg[fileof.at(file)];
+                        auto parent = ast.filepkg[fileof.at(importedat.at(file).first)];
+                        if (owner != parent) chain = ast.packages[owner].name + " -> " + chain;
+                    }
+                    ImportError(filename, imp, cat("cannot remove ", resolution->removing, ": still imported (",
+                                resolution->IncludesTestPackages() ? "tests" : "project", " -> ", chain, ")"));
+                }
                 auto imppkg = pkg;
                 string imppath;
                 PackageSource src;
@@ -644,10 +659,14 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
 // Resolve both scopes before publishing a new lock. Reading a locked graph
 // primes exactly the same sources for subsequent offline builds and tests.
 static int ResolveProjectGraphs(Ast &ast, const ProjectManifest &project, const vector<string> &stdlibdirs,
-                                const string &exedir, bool writing, const set<string> &updates) {
+                                const string &exedir, bool writing, const set<string> &updates,
+                                ProjectEdit *edit = nullptr) {
     ProjectResolution resolution(project, writing ? ProjectResolution::WriteLock : ProjectResolution::UseLock);
+    if (edit && !edit->adding) resolution.removing = edit->name;
     resolution.updates = updates;
     resolution.Read();
+    if (edit && resolution.original != edit->old_lock)
+        throw CompileError { "lock changed during dependency edit: retry" };
     // A change of scope alone must not update a mutable Git ref or select
     // another compatible release. The newly traversed roots determine access.
     if (writing) resolution.previous.Include(resolution.previous_tests);
@@ -663,6 +682,7 @@ static int ResolveProjectGraphs(Ast &ast, const ProjectManifest &project, const 
     auto synthetic = cat(DirOf(project.path), ".bit-test-packages");
     if (!project.test_packages.empty()) {
         tests.application_inputs = &resolution.current;
+        tests.removing = resolution.removing;
         tests.previous = writing ? resolution.previous : resolution.previous_tests;
         tests.updates = resolution.updates;
         tests.indexes = std::move(resolution.indexes);
@@ -690,12 +710,35 @@ static int ResolveProjectGraphs(Ast &ast, const ProjectManifest &project, const 
     }
     if (writing) {
         resolution.CheckUpdates(combined);
-        resolution.VerifyInputs(ast);
-        if (test_ast) tests.VerifyInputs(*test_ast, synthetic);
-        resolution.current.Save(resolution.lockfile, resolution.original,
-                                project.test_packages.empty() ? nullptr : &tests.current, project.test_packages);
+        auto test_graph = project.test_packages.empty() ? nullptr : &tests.current;
+        optional<FileLock> guard;
+        if (edit) {
+            if (!edit->CheckTests(project, resolution.current, combined, stdlibdirs, exedir)) return 1;
+            guard.emplace(DirOf(project.path) + ".bit.lock.guard", "waiting for bit lock");
+        } else ProjectResolution::VerifySource(project.path, project.contents);
+        ProjectResolution::VerifySources(ast);
+        if (test_ast) ProjectResolution::VerifySources(*test_ast, synthetic);
+        if (edit) {
+            edit->Publish(resolution.current.Encode(test_graph, project.test_packages));
+            if (edit->adding && !combined.packages.contains(edit->name))
+                printf("declared %s: not reachable, no lock entry until imported\n", edit->name.c_str());
+            else printf("%s %s\n", edit->adding ? "added" : "removed", edit->name.c_str());
+        } else resolution.current.Save(resolution.lockfile, resolution.original, test_graph, project.test_packages);
     }
     return 0;
+}
+
+static int RunProjectEdit(const string &exe, const string &verb, const vector<string> &args) try {
+    ProjectEdit edit(verb == "add", args);
+    auto project = edit.Prepare();
+    auto ast = make_unique<Ast>();
+    return ResolveProjectGraphs(*ast, project, StdlibDirs("", exe), DirOf(exe), true, {}, &edit);
+} catch (const CompileError &e) {
+    fprintf(stderr, "bit %s: %s\n", verb.c_str(), e.msg.c_str());
+    return 1;
+} catch (const filesystem::filesystem_error &e) {
+    fprintf(stderr, "bit %s: %s\n", verb.c_str(), e.what());
+    return 1;
 }
 
 // Parses a program's dump as a program of its own and requires that dumping
@@ -1025,6 +1068,35 @@ Options:
   --locked              Use the existing lock (always in effect).
   --offline             Read local metadata only (always in effect).
 )";
+    if (sunbit_driver && topic == "add") return
+R"(usage: bit add PACKAGE (--path DIR | --git URL --rev COMMIT |
+                       --registry ALIAS --version VERSION [--index URL])
+               [--test] [--project FILE] [--offline]
+
+Declare a dependency and lock reachable imports. An unused application
+declaration does not fetch the package.
+
+Options:
+  --path DIR            Package directory relative to the manifest.
+  --git URL             Git repository, requires --rev.
+  --rev COMMIT          Full lowercase Git commit ID.
+  --registry ALIAS      Registry name, requires --version.
+  --index URL           Declare the alias with this Git index URL.
+  --version VERSION     Exact version (1.4.0) or explicit ^ or ~ range.
+  --test                Authorize this dependency for tests only.
+  --project FILE        Edit this manifest (default ./bit.project).
+  --offline             Do not fetch or look up remote refs.
+)";
+    if (sunbit_driver && topic == "remove") return
+R"(usage: bit remove PACKAGE [--project FILE] [--offline]
+
+Remove an unused package declaration and any test grant. Resolve the
+application and tests first. Imports in source files are never rewritten.
+
+Options:
+  --project FILE        Edit this manifest (default ./bit.project).
+  --offline             Do not fetch or look up remote refs.
+)";
     if (sunbit_driver && topic == "upgrade") return
 R"(usage: bit upgrade PACKAGE [--project FILE] [--offline] [--apply ID]
 
@@ -1071,6 +1143,7 @@ parent. If any of the three files already exists, initialization fails.
 )";
     if (sunbit_driver && topic == "lock") return
 R"(usage: bit lock [--project FILE] [--update PACKAGE]... [--offline]
+       bit lock --recover [--project FILE]
 
 Record reachable path packages and exact Git commits in bit.lock.
 Matching Git selections in an existing lock are reused.
@@ -1078,6 +1151,7 @@ Matching Git selections in an existing lock are reused.
 Options:
   --project FILE        Read this manifest (default ./bit.project).
   --update PACKAGE      Resolve this package's Git ref again. Repeat to update together.
+  --recover             Finish recovery of an interrupted add or remove without resolving.
   --offline             Use only cached commits and existing selections.
 )";
     if (topic == "fetch") return cat("usage: @cmd@ fetch ", input, R"( [options]
@@ -1234,6 +1308,8 @@ static string DriverText(string text) {
                                                  "  lock       Record exact project dependencies in bit.lock.\n"
                                                   "  test       Run the project tests.\n"
                                                   "  deps       Inspect the locked dependency graph.\n"
+                                                  "  add        Declare a project or test dependency.\n"
+                                                  "  remove     Remove an unused dependency.\n"
                                                   "  upgrade    Preview and verify a dependency update.\n"
                                                   "  cache      Show or set the shared cache directory.\n" : "");
     substitute("@cacheenv@", sunbit_driver ? "  SUNBIT_CACHE_DIR  Override the saved cache directory with an absolute path.\n" : "");
@@ -1375,7 +1451,7 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
 // The commands, in the order the help lists them.
 static vector<string> DriverVerbs() {
     vector<string> verbs { "run", "build", "check", "fetch" };
-    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "upgrade", "cache" });
+    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "upgrade", "add", "remove", "cache" });
     verbs.insert(verbs.end(), { "format", "toolchain", "version", "lsp", "completion", "help" });
     return verbs;
 }
@@ -1765,6 +1841,8 @@ int Main(int argc, char **argv) {
     }
     if (verb == "cache") return RunCache(vector<string>(argv + firstarg, argv + argc));
     if (verb == "deps") return RunProjectDeps(vector<string>(argv + firstarg, argv + argc));
+    if (verb == "add" || verb == "remove")
+        return RunProjectEdit(exe, verb, vector<string>(argv + firstarg, argv + argc));
     if (verb == "test" || verb == "upgrade") {
         // A bit symlink may resolve to goose; keep the name that selects the Sunbit driver.
         auto driver = LowerNoExe(BaseName(exe)) == "bit" ? exe : FindOnPath(argv[0]);
@@ -1787,7 +1865,7 @@ int Main(int argc, char **argv) {
     string outname, headername, stdlibdir, shaderfile, shadersource, dumpfile, projectpath;
     bool projectcommand = sunbit_driver && (verb == "check" || verb == "build" || verb == "run" ||
                                             verb == "lock" || verb == "fetch");
-    bool locked = false;
+    bool locked = false, recover = false;
     auto dump = false, dumpdocs = false, tokens = false, parseonly = false, specs = false;
     auto nocgen = false;
     auto roundtrip = false, multitest = false;
@@ -1811,7 +1889,7 @@ int Main(int argc, char **argv) {
     for (int i = firstarg; i < argc; i++) {
         string arg = argv[i];
         if (verb == "lock" && arg != "--project" && arg != "--offline" && arg != "--update" &&
-            arg != "--diagnostics" && arg != "--color") {
+            arg != "--recover" && arg != "--diagnostics" && arg != "--color") {
             fprintf(stderr, "unexpected bit lock argument: %s\n", arg.c_str());
             return 1;
         }
@@ -1935,6 +2013,7 @@ int Main(int argc, char **argv) {
             stderrcolor = when == "always" ? StderrColor(true) : when == "auto" && StderrColor(false);
         }
         else if (arg == "--dry-run") dryrun = true;
+        else if (arg == "--recover" && verb == "lock") recover = true;
         else if (arg == "--update" && verb == "lock") {
             if (i + 1 == argc || !argv[i + 1][0] || argv[i + 1][0] == '-') {
                 fprintf(stderr, "bit lock --update requires a package name\n");
@@ -2036,6 +2115,13 @@ int Main(int argc, char **argv) {
                 if (!PathExists(projectpath)) throw CompileError { cat("cannot read project manifest: ", projectpath) };
                 auto directory = DirOf(ForwardSlashes(AbsolutePath(projectpath)));
                 projectwriter.emplace(cat(directory, ".bit.lock.guard"), "waiting for bit lock");
+                if (recover) {
+                    if (!lockupdates.empty()) throw CompileError { "cannot combine --recover and --update" };
+                    try { ProjectEdit::Recover(ForwardSlashes(AbsolutePath(projectpath))); }
+                    catch (const filesystem::filesystem_error &e) { throw CompileError { e.what() }; }
+                    puts("dependency edit recovered");
+                    return 0;
+                }
             }
             project = ReadProject(projectpath);
         } catch (CompileError &e) {

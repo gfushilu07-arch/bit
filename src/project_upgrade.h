@@ -261,6 +261,7 @@ inline int RunProjectUpgrade(const string &exe, const vector<string> &args) try 
     }
     // Don't hold the project writer lock during network access or tests.
     FileLock guard(root + ".bit.lock.guard", "waiting for bit lock");
+    CheckProjectEdit(path);
     verify_sources();
     verify_copy();
     verify();

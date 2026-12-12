@@ -14,6 +14,9 @@ struct BuildValue {
     bool b = false;
     vector<BuildValue> list;
     int line = 0;
+    // Half-open byte range of the value and its optional list separator.
+    // Keep whitespace and comments outside these spans for manifest edits.
+    size_t start = 0, end = 0, comma = string::npos;
 };
 
 struct BuildFile {
@@ -83,36 +86,42 @@ struct BuildFile {
 inline BuildValue ParseBuildValue(Lexer &lex) {
     BuildValue v;
     v.line = lex.tokline;
+    v.start = lex.attr.data() - lex.source;
     switch (lex.tok) {
         case T_STRLIT:
             v.kind = BuildValue::STR;
             v.s = lex.sval;
             lex.Next();
-            return v;
+            break;
         case T_INTLIT:
             v.kind = BuildValue::INT;
             v.i = lex.ival;
             lex.Next();
-            return v;
+            break;
         case T_TRUE:
         case T_FALSE:
             v.kind = BuildValue::BOOL;
             v.b = lex.tok == T_TRUE;
             lex.Next();
-            return v;
+            break;
         case T_LBRACKET:
             v.kind = BuildValue::LIST;
             lex.Next();
             while (lex.tok != T_RBRACKET) {
                 v.list.push_back(ParseBuildValue(lex));
-                if (lex.tok == T_COMMA) lex.Next();
+                if (lex.tok == T_COMMA) {
+                    v.list.back().comma = lex.attr.data() - lex.source;
+                    lex.Next();
+                }
                 else if (lex.tok != T_RBRACKET) lex.Error("expected , or ] in a list");
             }
             lex.Next();
-            return v;
+            break;
         default:
             lex.Error("expected a string, an integer, true, false or a [list]");
     }
+    v.end = lex.prevend - lex.source;
+    return v;
 }
 
 // Parses `source`, the text of the build file at `path`, whose name

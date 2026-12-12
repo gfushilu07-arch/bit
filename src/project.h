@@ -79,10 +79,21 @@ inline bool RegistryUrl(const string &url) {
 
 enum class ProjectFiles { RequireEntry, ManifestOnly };
 
+inline string ProjectEditJournal(const string &manifest) {
+    return DirOf(manifest) + ".bit.edit.pending";
+}
+
+inline void CheckProjectEdit(const string &manifest) {
+    if (PathExists(ProjectEditJournal(manifest)))
+        throw CompileError { cat("unfinished dependency edit in ", DirOf(manifest),
+                                 ": wait for the writer or run bit lock --recover --project ", manifest) };
+}
+
 inline ProjectManifest ReadProject(const string &path, const SourceProvider &sources = {},
                                    ProjectFiles files = ProjectFiles::RequireEntry) try {
     ProjectManifest project;
     project.path = ForwardSlashes(AbsolutePath(path));
+    CheckProjectEdit(project.path);
     if (auto overlay = sources ? sources(project.path) : nullptr) {
         project.contents = *overlay;
         StripBom(project.contents);
