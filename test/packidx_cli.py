@@ -226,6 +226,7 @@ def main():
         # Only the disposable repos may receive objects, refs or index writes,
         # including Git subprocesses launched by the compiler during fetch.
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.pop("SUNBIT_CACHE_DIR", None)
         env.update(SUNBIT_HOME=str(root / "cache"), GIT_ALLOW_PROTOCOL="file",
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         indexes = [make_index(root, algorithm, env) for algorithm in ("sha1", "sha256")]

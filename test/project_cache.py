@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 def check(bit, work):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.pop("SUNBIT_CACHE_DIR", None)
     env.update(SUNBIT_HOME=str(work / "cache"), GIT_ALLOW_PROTOCOL="file",
                GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
 

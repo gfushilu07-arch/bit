@@ -36,6 +36,7 @@ def open_snapshot(path, *, share_delete=True, delete_access=False):
 
 def check(bit, work):
     env = {**os.environ, "SUNBIT_HOME": str(work / "cache"), "GIT_ALLOW_PROTOCOL": "file"}
+    env.pop("SUNBIT_CACHE_DIR", None)
     app = work / "app"
     app.mkdir()
 

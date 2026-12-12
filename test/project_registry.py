@@ -24,12 +24,14 @@ def check(bit, work):
     source_oid = setup(bit, projects, registry=True)
     index, library = projects / "index", projects / "packindex"
     env = {**os.environ, "GIT_ALLOW_PROTOCOL": "file", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    env.pop("SUNBIT_CACHE_DIR", None)
     def git(cwd, *args):
         return subprocess.check_output(["git", "-c", "user.name=Team", "-c", "user.email=team@example.org",
                                         *args], cwd=cwd, env=env).decode().strip()
     def run(project, *args, error=None, offline=False):
         cache = projects / "caches" / project.name
-        settings = dict(env, SUNBIT_HOME=str(cache), GIT_ALLOW_PROTOCOL="" if offline else "file")
+        settings = dict(env, SUNBIT_HOME=str(projects / "homes" / project.name),
+                        SUNBIT_CACHE_DIR=str(cache), GIT_ALLOW_PROTOCOL="" if offline else "file")
         r = subprocess.run([bit, *args], cwd=project, env=settings, capture_output=True, timeout=90)
         assert (r.returncode == 0 if error is None else r.returncode == 1 and error in r.stderr), (args, r)
         return r
@@ -271,7 +273,8 @@ def check(bit, work):
     # LSP opens the exact source in the CLI's populated cache with both
     # upstream repositories unavailable and every Git transport disabled.
     from lsp_protocol import Client, uri_of
-    with patch.dict(os.environ, SUNBIT_HOME=str(projects / "caches" / root.name), GIT_ALLOW_PROTOCOL=""):
+    with patch.dict(os.environ, SUNBIT_HOME=str(projects / "homes" / root.name),
+                    SUNBIT_CACHE_DIR=str(projects / "caches" / root.name), GIT_ALLOW_PROTOCOL=""):
         client = Client(bit, work)
     try:
         client.request("initialize", {"processId": None, "capabilities": {},

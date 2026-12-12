@@ -15,6 +15,7 @@ OVERFLOW = Path(__file__).resolve().parent / "runtime/overflow_abort_location.go
 
 def check(bit, work):
     env = {**os.environ, "SUNBIT_HOME": str(work / "cache"), "GIT_ALLOW_PROTOCOL": ""}
+    env.pop("SUNBIT_CACHE_DIR", None)
     project = work / "debug"
     run([bit, "init", project], work, env)
     lock = project / "bit.lock"

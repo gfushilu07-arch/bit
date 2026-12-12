@@ -150,6 +150,7 @@ if __name__ == "__main__":
     with TemporaryDirectory(prefix="sunbit consumers ") as tmp:
         root = Path(tmp).resolve()
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.pop("SUNBIT_CACHE_DIR", None)
         env.pop("GOOSE_STDLIB", None)
         env.pop("GOOSE_TCCLIB", None)
         env.update(SUNBIT_HOME=str(root / "cache"), GIT_ALLOW_PROTOCOL="",

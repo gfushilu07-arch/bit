@@ -190,6 +190,7 @@ def finish_release(out):
     with TemporaryDirectory(prefix=".sunbit-release-", dir=out) as work:
         temp = Path(work)
         env = {**os.environ, "SUNBIT_HOME": str(temp / "cache")}
+        env.pop("SUNBIT_CACHE_DIR", None)
         env.pop("GOOSE_STDLIB", None)
         outputs = [Path("man/bit.1"), Path("man/goose.1")]
         for name in EXAMPLE_PROGRAMS:

@@ -85,6 +85,7 @@ def check(bin_dir, root, *, unpacked):
     profile = root / "home"
     profile.mkdir()
     env = {**os.environ, "SUNBIT_HOME": str(root / "bit cache"), "GOOSE_HOME": str(root / "goose cache")}
+    env.pop("SUNBIT_CACHE_DIR", None)
     env.pop("GOOSE_STDLIB", None)
     env.pop("GOOSE_CC", None)
 

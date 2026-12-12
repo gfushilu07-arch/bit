@@ -51,6 +51,7 @@
 #include "json.h"
 #include "codegen_debugmap.h"
 #include "toolchain.h"
+#include "cache.h"
 #include "builtin.h"
 #include "build.h"
 #include "packages.h"
@@ -934,9 +935,9 @@ Common options:
   -- args...      What follows is the program's arguments.
 
 Environment:
-  @home@      Fetched packages, build intermediates and settings
+  @home@      Settings and default cache for packages and builds
                   (default ~/@dir@).
-  GOOSE_CC        The C compiler, where --cc is not given.
+@cacheenv@  GOOSE_CC        The C compiler, where --cc is not given.
   GOOSE_STDLIB    The standard library, where --stdlib is not given.
   GOOSE_PROGRESS  plain or live: how progress shows on stderr.
 
@@ -966,7 +967,7 @@ R"(  --cc name|path        The C compiler for packages' native parts: msvc,
 Builds an executable beside the source with a C compiler on this machine,
 or a shared library with --shared (@cmd@ toolchain says which), linking the
 runtime and the native parts of the packages the program uses. Intermediates
-go under @home@.
+go under the cache directory.
 
 Options:
   -o exe                Where the executable goes.
@@ -997,6 +998,18 @@ nothing.
 
 Options:
 )", projectoption, COMPILEOPTIONS);
+    if (sunbit_driver && topic == "cache") return
+R"(usage: bit cache dir [--set PATH | --reset]
+
+Show the active cache directory and its source. SUNBIT_CACHE_DIR overrides
+the saved choice. Otherwise the cache defaults to SUNBIT_HOME (~/.sunbit).
+Choose an absolute path for packages, build files and toolchain probes.
+Settings stay under SUNBIT_HOME. Switching leaves all old files in place.
+
+Options:
+  --set PATH            Check the directory and save it for this user.
+  --reset               Clear the saved choice, retaining both caches.
+)";
     if (sunbit_driver && topic == "deps") return
 R"(usage: bit deps [--project FILE] [--why PACKAGE] [--tests] [--locked] [--offline]
 
@@ -1055,7 +1068,7 @@ Options:
 )";
     if (topic == "fetch") return cat("usage: @cmd@ fetch ", input, R"( [options]
 
-Fetches the packages the program declares from git into @home@, and
+Fetches the packages the program declares from git into the cache, and
 compiles nothing. A run or a build fetches what is missing as well.
 
 Options:
@@ -1206,7 +1219,9 @@ static string DriverText(string text) {
     substitute("@projectcommands@", sunbit_driver ? "  init       Create an executable Sunbit project.\n"
                                                  "  lock       Record exact project dependencies in bit.lock.\n"
                                                   "  test       Run the project tests.\n"
-                                                  "  deps       Inspect the locked dependency graph.\n" : "");
+                                                  "  deps       Inspect the locked dependency graph.\n"
+                                                  "  cache      Show or set the shared cache directory.\n" : "");
+    substitute("@cacheenv@", sunbit_driver ? "  SUNBIT_CACHE_DIR  Override the saved cache directory with an absolute path.\n" : "");
     substitute("@home@", HomeVariable());
     substitute("@dir@", HomeDirectoryName());
     substitute("@language@", sunbit_driver ? "Sunbit" : "Goose");
@@ -1345,7 +1360,7 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
 // The commands, in the order the help lists them.
 static vector<string> DriverVerbs() {
     vector<string> verbs { "run", "build", "check", "fetch" };
-    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps" });
+    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "cache" });
     verbs.insert(verbs.end(), { "format", "toolchain", "version", "lsp", "completion", "help" });
     return verbs;
 }
@@ -1733,6 +1748,7 @@ int Main(int argc, char **argv) {
             printf("goose %s (runtime %s)\n", CompilerVersion(), RuntimeVersion().c_str());
         return 0;
     }
+    if (verb == "cache") return RunCache(vector<string>(argv + firstarg, argv + argc));
     if (verb == "deps") return RunProjectDeps(vector<string>(argv + firstarg, argv + argc));
     if (verb == "test") {
         // A bit symlink may resolve to goose; keep the name that selects the Sunbit driver.
@@ -2250,7 +2266,7 @@ int Main(int argc, char **argv) {
         if (!outfile.empty() && !nocgen) {
             auto out = assemble(!standalone);
             if (!WriteFileMakingDirs(outfile, out))
-                throw CompileError { cat("cannot write output file: ", outfile) };
+                throw CompileError { cat("cannot write output file: ", outfile, ": ", strerror(errno)) };
             // -g's map, beside the C a debugger finds through its
             // debug information (codegen_debugmap.h).
             if (debuginfo) {
@@ -2297,24 +2313,18 @@ int Main(int argc, char **argv) {
                 outfile.replace(pos, 1, stem);
         }
         includes = includenames;
-        if (verb == "build") {
-            builddir = ProgramBuildDir(file);
-            std::error_code ec;
-            filesystem::create_directories(filesystem::path(builddir), ec);
-            if (ec) {
-                fprintf(stderr, "cannot create the build directory %s: %s (error %d)\n",
-                        builddir.c_str(), ec.message().c_str(), ec.value());
-                return 1;
-            }
-            // A previously built executable may still refer to the -g C and its
-            // adjacent map. Keep that path even when rebuilding without -g.
-            outfile = cat(builddir, debuginfo ? "/" : "/generated/", PathStem(file), ".c");
-        }
         program.clear();
         astp.reset();
         nativepkgs.clear();
         found.clear();
         auto attempt = [&]() -> int {
+            if (verb == "build") {
+                builddir = ProgramBuildDir(file);
+                CreateCacheDirectory(builddir);
+                // A previously built executable may still refer to the -g C and its
+                // adjacent map. Keep that path even when rebuilding without -g.
+                outfile = cat(builddir, debuginfo ? "/" : "/generated/", PathStem(file), ".c");
+            }
             // The compile has a thread of its own. The program a JIT run
             // starts runs back on this one, the main thread, which a window
             // on macOS has to be made on, and whose stack the link reserves

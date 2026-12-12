@@ -1,6 +1,6 @@
 # Sunbit 0.1 依赖缓存、磁盘选择与版本验证
 
-2026-12-12。源码基线 `0275ef39d204d49d7a09d2667176a7166b47862f`。普通检出优化和 Windows 中文路径修复已集成到本地编译器，独立缓存盘、无 Git 快照和升级预览仍是提案。开发顺序和状态见 [Sunbit 开发路线图](https://multica.ai/sunbit/projects/7634060e-9eb7-403a-939a-b561f0a35fe2?tab=issues)。现行命令见[包指南](../packages.md)。
+2026-12-12。源码基线 `0275ef39d204d49d7a09d2667176a7166b47862f`。普通检出优化、Windows 中文路径修复和独立缓存目录已集成到本地编译器，无 Git 快照和升级预览仍是提案。开发顺序和状态见 [Sunbit 开发路线图](https://multica.ai/sunbit/projects/7634060e-9eb7-403a-939a-b561f0a35fe2?tab=issues)。现行命令见[包指南](../packages.md)。
 
 建议先减少已有 Git 检出的验证开销，同时允许用户把缓存放到容量充足的磁盘。缓存命中只回答能否取得已锁定的源码。选版由清单和锁决定，替换版本后还要验证应用依赖的行为。
 
@@ -82,19 +82,25 @@ WSL 和 Windows 原生 MSVC 均已验证中文与空格路径。当前 `$SUNBIT_
 
 在 Windows 上运行 `python test/sunbit_cli.py --bin-dir build/Debug`，按实际构建配置调整目录。[用例](../../test/windows_toolchain_home.py) 覆盖双驱动、最小工程与带 C 源码的路径包、缓存命中、原锁字节、子进程、旧缓存、目录冲突和只读文件。另用 [LSP 回归](../../test/project_lsp.py) 核对编辑器和 CLI 定位到同一份 Git 依赖。实机另测了 C 盘 4 个工程并发冷构建，共用 E 盘含中文和空格的目录，运行时只编译一次，4 个程序均输出 `42`。CMake 包在中文目录的原生构建和 JIT 均输出 `12`、`-15`。
 
-### 独立缓存目录提案
+### 独立缓存目录与跨盘验收
 
-**拟议接口。** 保留 `SUNBIT_HOME` 和默认的用户主目录 `.sunbit`。统一计算缓存根，按下列顺序取第一项有效配置。
+[SUNB-44](https://multica.ai/sunbit/issues/01a26963-015e-7ba0-b062-c5b2a0a53a26) 以 `4dacc37d` 为升级对照。当前源码版用 `bit cache dir` 查看生效目录和来源。按下表从上到下选取，选定后发生错误就报告实际路径和原因。[用户操作和离线搬迁](../packages.md#5-the-cache)
 
-1. 当前进程显式设置的 `SUNBIT_CACHE_DIR`。
-2. 由 `bit cache dir --set PATH` 持久保存的用户选择，存入当前 Sunbit 主目录下单独的设置文件，避免旧工具链拒绝未知配置键。
-3. 当前 Sunbit 主目录。未配置时沿用原来的磁盘布局。
+| 优先级 | 来源 | 生效范围 |
+| --- | --- | --- |
+| 1 | 非空的 `SUNBIT_CACHE_DIR` | 当前环境，绝对路径，允许在已有父目录下按需创建最后一级 |
+| 2 | `bit cache dir --set PATH` | 当前 Sunbit 主目录，绝对路径，保存前验证写入 |
+| 3 | `SUNBIT_HOME` 或默认的 `~/.sunbit` | 保持原目录结构 |
 
-`bit cache dir` 显示实际目录、设置来源与环境变量覆盖情况。`--reset` 只清除持久选择。显式设置的盘不可用、目录不可写或容量不足时报告实际路径和原因，禁止静默写回系统盘。设置使用绝对路径，写入前先检查目标，原子更新用户设置。
+**调研与取舍。** [Go 1.25.0](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modfetch/cache.go#L740-L775) 要求模块缓存使用绝对路径，[go env](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/envcmd/env.go#L378-L396) 在进程环境覆盖持久配置时提示用户。[Cargo 0.91.0](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/util/context/mod.rs#L630-L675) 单独解析构建目录。[uv 0.9.5](https://github.com/astral-sh/uv/blob/0.9.5/crates/uv-cache/src/lib.rs#L355) 使用缓存目录标记，[uv 缓存文档](https://docs.astral.sh/uv/concepts/cache/) 也说明硬链接跨文件系统时的限制。Sunbit 把依赖、构建和探测数据放在一个可移动根目录下，临时文件和目标放在同一目录，沿用现有文件锁和原子改名逻辑。无需跨盘硬链接或新增依赖。
 
-`pkg/`、`build/`、`toolchain/` 缓存跟随选定根目录，用户配置仍由 `SUNBIT_HOME` 定位。CLI、LSP、测试子进程、索引、运行时对象和原生依赖使用同一个路径解析入口。工程清单和锁不保存机器缓存路径。`bit toolchain --json` 保留 `home`，另报实际缓存路径及其来源。检查现有 JSON 消费端能读取新增字段。[测试子进程](../../src/project_test.h) · [原生包](../../src/native.h) · [构建目录](../../src/build.h) · [Go 的 GOMODCACHE](https://go.dev/ref/mod#module-cache) · [Cargo 环境变量](https://doc.rust-lang.org/cargo/reference/environment-variables.html)
+**目录规则。** [统一入口](../../src/cache.h) 决定 `pkg/`（含索引）、`build/`（含原生依赖、测试程序和运行时对象）和 `toolchain/` 的位置。`bit toolchain --json` 保留 `home`，新增 `cache_dir` 与 `cache_source`。编译器选项仍取自主目录下的 `config`，旧驱动能继续读取。兼容驱动 `goose` 继续使用 `GOOSE_HOME`。路径仅保存在用户设置中，清单和锁没有新字段。每次编译或 LSP 分析使用一次选择，保存新设置后下一次分析重新解析。测试进程在切换工作目录前固定主目录，检查每个子进程前后的解析结果。
 
-**换盘与回退。** 第一版切换设置时保留旧目录。可联网时按锁重新获取。离线搬迁时，在没有写入者的情况下复制完整的 `pkg/` 到空目标，保留符号链接和子模块结构，切换后用原锁离线验证。构建缓存及编译器探测缓存由目标盘重新生成。验证失败时切回原根且保留原数据。跨盘复制和空间不足要单独演练，临时文件与最终发布目录放在同一文件系统。验收包括盘符、挂载点、中文、空格、只读、磁盘移除、空间不足与两工程共享，覆盖 Windows 原生、Linux 和 macOS。
+**换盘与回退。** 保存时先验证目标和已有缓存子目录是否可写，再把目标的 `.sunbit-cache-id` 标识和绝对路径原子写入主目录的 `cache-dir`。盘脱离后即使同名挂载点仍在，标识缺失或不符也会停止访问。环境变量直接指定路径，适合临时覆盖。使用可拔出磁盘时建议保存选择，并在切换磁盘前结束写入。`--reset` 只删除持久选择，两边的缓存都保留。没有自动复制、清理或后台下载。
+
+**复验记录。** [跨盘用例](../../test/cache_dir.py) 支持 `--previous` 和 `--disk`。在 macOS arm64 的系统盘和外接卷、Windows x64 的 C 盘和 E 盘、Ubuntu 22 WSL 的 Linux 文件系统和 `/mnt/e` 之间，用旧编译器生成原锁和缓存，断开源仓库后只复制 `pkg/`。两工程复用一份已锁源码，新旧编译器离线重建均输出 `42`，原锁和原 `config` 逐字节不变。WSL 复制到当前 NTFS 挂载点时，Git 检测到文件权限从 `100644` 变为 `100755`。确认只有模式差异后在普通检出副本内运行 `git init -q` 让 Git 重新检测目标文件系统，随后离线重建成功。篡改源码仍会被拒绝。此步骤不适用于丢失符号链接或子模块的副本。
+
+macOS 另用独立 20 MiB 测试卷验证卸载、只读挂载和剩余 0 字节。设置与构建失败均显示路径及原因，旧设置仍可用，恢复空间后重建成功。自动回归还覆盖并发切换、同名空目录、其他盘标识、Windows 只读设置、POSIX 文件大小限制、损坏配置、[编辑器切换](../../test/project_lsp.py) 和[注册表依赖](../../test/project_registry.py)。这些结果针对源码构建，未更新已有下载件。
 
 ## 再评估无 Git 的热检查
 

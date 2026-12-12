@@ -361,6 +361,7 @@ struct Workspace {
     // replaces the analysis queries read. A cancelled one leaves the root
     // dirty for the next; one not cancellable runs to its end.
     void Analyze(Root &r, bool cancellable = true) {
+        selected_cache.reset();  // A saved directory can change while the server is open.
         auto an = make_unique<Analysis>();
         an->ast = make_unique<Ast>();
         auto &ast = *an->ast;

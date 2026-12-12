@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 def check(bit, work):
     env = {**os.environ, "SUNBIT_HOME": str(work / "cache"), "GIT_ALLOW_PROTOCOL": "file"}
+    env.pop("SUNBIT_CACHE_DIR", None)
 
     def run(command, cwd, ok=True):
         proc = subprocess.run(command, cwd=cwd, env=env, capture_output=True, timeout=90)

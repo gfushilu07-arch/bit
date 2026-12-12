@@ -16,6 +16,7 @@ def exercise(root, bit, index_format, scripts, check):
     served = root / "public.git"
     repo.mkdir()
     env = os.environ.copy()
+    env.pop("SUNBIT_CACHE_DIR", None)
     def git(*args):
         return subprocess.check_output(["git", "-C", repo, *args], env=env, text=True).strip()
 
@@ -193,6 +194,7 @@ if __name__ == "__main__":
     # The verifier, fixture commits and receive hooks must all start from the
     # same private Git configuration, including when invoked from a Git hook.
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.pop("SUNBIT_CACHE_DIR", None)
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
                GIT_ALLOW_PROTOCOL="file", GIT_TERMINAL_PROMPT="0")
     with patch.dict(os.environ, env, clear=True):

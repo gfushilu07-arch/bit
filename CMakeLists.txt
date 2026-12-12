@@ -25,6 +25,7 @@ add_executable(goose
     src/project_test.h
     src/project_lock.h
     src/toolchain.h
+    src/cache.h
     src/build.h
     src/packages.h
     src/json.h

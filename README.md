@@ -24,8 +24,12 @@ It creates the manifest, entry point and lock for an offline build. Add an entry
 
 With a multi-configuration generator, use the executable in `build/Release/`.
 An unpacked toolchain has `bit` and the standard library in the same directory.
-Native builds use a system C compiler. Set `SUNBIT_HOME` to override the default
-cache in `~/.sunbit`. The `goose` compatibility command uses `GOOSE_HOME`.
+Native builds use a system C compiler. `SUNBIT_HOME` selects the user directory
+(default `~/.sunbit`). In the current source build, run `bit cache dir` to
+inspect the active cache. Use `bit cache dir --set PATH` to keep packages and
+build files on another drive, or set `SUNBIT_CACHE_DIR` for one environment.
+The `goose` compatibility command uses `GOOSE_HOME`.
+[Moving a cache and reverting offline](docs/packages.md#5-the-cache)
 The [logq guide](examples/logq/README.md) includes file and pipeline examples.
 [packidx](examples/packidx/README.md) uses a Sunbit source package to look up
 object offsets in Git pack indexes. The [sumcheck project](examples/sumcheck/README.md)

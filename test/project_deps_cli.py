@@ -20,6 +20,7 @@ def check(bit, work):
     commit = setup(bit, team, registry=True)
     library, index = team / "packindex", team / "index"
     git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    git_env.pop("SUNBIT_CACHE_DIR", None)
     git_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="file",
                    SUNBIT_HOME=str(work / "writer cache"))
 

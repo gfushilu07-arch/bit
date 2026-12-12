@@ -119,6 +119,7 @@ def check_init(bit, work, env):
 
 def check(bit, work):
     env = {**os.environ, "SUNBIT_HOME": str(work / "cache")}
+    env.pop("SUNBIT_CACHE_DIR", None)
 
     def run(*args, status=0):
         proc = subprocess.run([bit, *args], cwd=work, capture_output=True, text=True,

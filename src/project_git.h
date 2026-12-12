@@ -49,24 +49,24 @@ inline string ResolveGitCommit(const PackageSource &s) {
 // repositories whose hashes collide have independent source and build dirs.
 inline string ProjectRepoKey(const string &url, bool create) {
     auto prefix = cat("locked/", Hex8(url));
-    auto base = cat(GooseHome(), "/pkg/", prefix);
+    auto base = cat(CacheDir(), "/pkg/", prefix);
     std::error_code ec;
     optional<FileLock> lock;
     if (create) {
         filesystem::create_directories(base, ec);
-        if (ec) throw CompileError { cat("cannot create Git package cache: ", ec.message()) };
+        if (ec) throw CompileError { cat("cannot create Git package cache ", base, ": ", ec.message()) };
         lock.emplace(base + "/repos.lock", "waiting for the Git package cache");
     }
     for (size_t slot = 0;; slot++) {
         auto key = cat(prefix, "/", slot);
-        auto marker = cat(GooseHome(), "/pkg/", key, "/url");
+        auto marker = cat(CacheDir(), "/pkg/", key, "/url");
         string value;
         if (LoadFile(marker, value)) {
             if (value == url) return key;
         } else {
             if (PathExists(marker)) throw CompileError { cat("cannot read Git URL marker ", marker) };
             if (!create) return "";
-            if (!WriteFileIfChanged(marker, url)) throw CompileError { cat("cannot record Git URL at ", marker) };
+            if (!WriteFileIfChanged(marker, url)) throw CompileError { cat("cannot record Git URL at ", marker, ": ", strerror(errno)) };
             return key;
         }
     }
@@ -136,18 +136,18 @@ inline bool CleanGitCheckout(const string &git, const string &dir, const Package
 inline string LockedGitRoot(const PackageSource &s, const string &name, const string &oid, string &cachekey) {
     auto format = GitObjectFormat(oid);
     if (format.empty()) throw CompileError { cat("invalid locked commit for ", name) };
-    auto missing = cat("missing ", name, " from ", s.url, " at ", oid, ": run bit fetch");
+    auto missing = cat("missing ", name, " from ", s.url, " at ", oid, " in ", CacheDir(), ": run bit fetch");
     auto repo = ProjectRepoKey(s.url, !package_nofetch);
     if (repo.empty()) throw CompileError { missing };
     auto key = cat(repo, "/", format, "/", oid);
-    auto base = cat(GooseHome(), "/pkg/", key);
+    auto base = cat(CacheDir(), "/pkg/", key);
     if (package_nofetch && !PathExists(base) && !PathExists(base + ".repair1")) throw CompileError { missing };
     auto git = ProjectGit();
     std::error_code ec;
     optional<FileLock> lock;
     if (!package_nofetch) {
         filesystem::create_directories(filesystem::path(base).parent_path(), ec);
-        if (ec) throw CompileError { cat("cannot create cache for ", name, ": ", ec.message()) };
+        if (ec) throw CompileError { cat("cannot create cache for ", name, " at ", base, ": ", ec.message()) };
         lock.emplace(base + ".lock", cat("waiting for ", name, " at ", oid));
     }
     // Keep old directories in place: a compile that already selected one
@@ -162,7 +162,7 @@ inline string LockedGitRoot(const PackageSource &s, const string &name, const st
         catch (CompileError &) { /* Refetch a damaged checkout or report it offline. */ }
         if (!clean) {
             if (package_nofetch)
-                throw CompileError { cat("modified checkout for ", name, " from ", s.url, " at ", oid, ": run bit fetch") };
+                throw CompileError { cat("modified checkout for ", name, " from ", s.url, " at ", oid, " in ", CacheDir(), ": run bit fetch") };
             suffix = cat(".repair", generation + 1);
             dest = base + suffix;
         }
@@ -183,7 +183,7 @@ inline string LockedGitRoot(const PackageSource &s, const string &name, const st
             if (auto err = RenamePath(tmp, dest)) throw CompileError { err.message() };
         } catch (CompileError &e) {
             RemoveTree(tmp);
-            throw CompileError { cat("cannot fetch ", name, " from ", s.url, " at ", oid, ": ", e.msg) };
+            throw CompileError { cat("cannot fetch ", name, " from ", s.url, " at ", oid, " into ", dest, ": ", e.msg) };
         }
     }
     cachekey = key + suffix;

@@ -19,6 +19,7 @@ def setup(bit, out, *, registry=False):
         raise ValueError("packindex source differs from release 1.0.0")
     # No global Git hooks, identity, signing settings or URL rewrites participate.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.pop("SUNBIT_CACHE_DIR", None)
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="file",
                GIT_AUTHOR_NAME="Sunbit Examples", GIT_COMMITTER_NAME="Sunbit Examples",
                GIT_AUTHOR_EMAIL="examples@sunbit.invalid", GIT_COMMITTER_EMAIL="examples@sunbit.invalid")

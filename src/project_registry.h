@@ -9,10 +9,10 @@ struct RegistrySnapshot {
     static RegistrySnapshot Fetch(const string &url) {
         auto source = GitPackageSource(url, "HEAD");
         auto oid = ResolveGitCommit(source);
-        auto base = cat(GooseHome(), "/pkg/", ProjectRepoKey(url, true), "/index");
+        auto base = cat(CacheDir(), "/pkg/", ProjectRepoKey(url, true), "/index");
         std::error_code ec;
         filesystem::create_directories(base, ec);
-        if (ec) throw CompileError { cat("cannot create registry cache: ", ec.message()) };
+        if (ec) throw CompileError { cat("cannot create registry cache ", base, ": ", ec.message()) };
         auto dest = cat(base, "/", oid);
         FileLock lock(dest + ".lock", "waiting for the registry index");
         if (!PathExists(dest)) {

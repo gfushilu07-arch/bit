@@ -125,14 +125,18 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         const auto lockfile = cat(root, "bit.lock");
         const auto manifest_before = ReadFileSnapshot(manifest);
         const auto lock_before = ReadFileSnapshot(lockfile);
+        // Resolve a relative SUNBIT_HOME before workers change directory.
+        const auto home = AbsolutePath(GooseHome());
+        SetEnvVar(HomeVariable(), home);
+        const auto cache = SelectedCache();
         auto check_snapshot = [&] {
+            if (ResolveCache().dir != cache.dir)
+                throw CompileError { "cache directory changed during bit test: rerun the suite" };
             if (ReadFileSnapshot(manifest) != manifest_before || ReadFileSnapshot(lockfile) != lock_before)
                 throw CompileError { "manifest or lock changed during bit test: rerun the suite" };
         };
-        // Child processes start in the project even when invoked from elsewhere.
-        const auto home = AbsolutePath(GooseHome());
-        SetEnvVar(HomeVariable(), home);
         auto invoke = [&](const vector<string> &command) {
+            check_snapshot();
             auto result = RunProcess(command, root, false, stderr);
             if (!result.started) fprintf(stderr, "%s\n", result.output.c_str());
             // RunProcess has drained the child and flushed its forwarded output.

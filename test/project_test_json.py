@@ -12,6 +12,7 @@ from release_project import run
 
 def check(bit, work):
     env = {**os.environ, "SUNBIT_HOME": str(work / "cache"), "GIT_ALLOW_PROTOCOL": ""}
+    env.pop("SUNBIT_CACHE_DIR", None)
     root = work / "json app"
     run([bit, "init", root], work, env)
     manifest = root / "bit.project"

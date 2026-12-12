@@ -78,6 +78,7 @@ caches. Both runs should print `1`, and both lock comparisons should succeed.
   cp -R "$old/examples/logq" "$work/project"
   cd "$work/project"
   cp bit.lock "$work/original.lock"
+  unset SUNBIT_CACHE_DIR
   for toolchain in "$old" "$new"; do
     export SUNBIT_HOME="$work/cache-$(basename "$toolchain")"
     "$toolchain/bit" version
@@ -665,14 +666,85 @@ any build script; pinning a version expresses trust in that code.
 
 ## 5. The cache
 
-```
-~/.goose/
-  config                          cc = "clang";
-  pkg/<host>/<owner>/<repo>/<ref>/   fetched packages, submodules included
-  build/pkg/.../<toolchain>/      their native parts, per C compiler
-  build/runtime/<hash>/...        the runtime object, per C compiler and configuration
-  build/prog/<name>-<hash>/       each program's C, objects and logs
-  toolchain/                      what finding the C compiler took (vcvars on Windows)
+In current source builds, `bit cache dir` prints the effective path and its
+source. Check `bit help cache` for availability in an unpacked preview.
+`SUNBIT_HOME` still selects the user directory (default `~/.sunbit`).
+The compiler setting `cc` stays in its `config` file. The compatibility
+driver `goose` continues to use `GOOSE_HOME` (default `~/.goose`).
+
+| Priority | Cache location | `cache_source` |
+| --- | --- | --- |
+| 1 | Nonempty `SUNBIT_CACHE_DIR` in the current environment | `SUNBIT_CACHE_DIR` |
+| 2 | Directory saved by `bit cache dir --set PATH` in this user directory | `setting` |
+| 3 | Explicit `SUNBIT_HOME`, otherwise `~/.sunbit` | `SUNBIT_HOME` or `default` |
+
+`bit toolchain --json` reports `home`, `cache_dir` and `cache_source`.
+The selected root holds `pkg/` for source checkouts and registry indexes,
+`build/` for generated C, native packages, tests, runtime objects and logs,
+and `toolchain/` for compiler detection. Projects on the same machine
+can reuse this root. The manifest and lock stay with the project.
+
+### Choose a drive
+
+Use an absolute path. For a removable disk, mount it first and check the
+drive letter or mount point. With the environment override unset, run
+these commands from a project that already has a lock.
+
+```powershell
+bit cache dir --set 'E:\Sunbit 缓存'
+bit cache dir
+bit fetch --locked
+bit build --locked --offline
 ```
 
-Deleting it loses nothing that a build cannot recreate.
+```sh
+bit cache dir --set "/Volumes/DevDisk/Sunbit cache"
+bit cache dir
+bit fetch --locked
+bit build --locked --offline
+```
+
+For a temporary override, point `SUNBIT_CACHE_DIR` at an absolute directory
+or a new directory with an existing parent. For example, on Linux run
+`SUNBIT_CACHE_DIR=/mnt/data/sunbit bit fetch --locked` after mounting
+`/mnt/data`. The override takes precedence even while saving or resetting
+a choice. Clear it in your shell to use the saved choice.
+
+A saved selection pairs the user's `cache-dir` file with a
+`.sunbit-cache-id` marker in the selected directory. If that directory
+disappears or the marker changes, cache access fails with the path.
+Reconnect the drive or run `bit cache dir --reset`. Direct environment
+overrides name a path and do not verify a saved disk marker.
+The language server reads a changed selection on the next analysis.
+Restart it to pick up changes to its environment.
+
+### Move offline or switch back
+
+Changing the setting leaves the old directory intact. For an offline move,
+stop writers, note the previous path, select an empty target, then copy the
+whole `pkg/` directory with hidden files, submodules, permissions and
+symlinks preserved. Leave the destination marker in place. Build files and
+toolchain probes are regenerated locally. For example, with both drives
+mounted and no environment override, starting from the default cache:
+
+```sh
+old="${SUNBIT_HOME:-$HOME/.sunbit}"
+new="/Volumes/DevDisk/Sunbit cache"
+bit cache dir --set "$new" &&
+  cp -a "$old/pkg" "$new/" &&
+  bit check --locked --offline &&
+  bit build --locked --offline
+```
+
+If the destination filesystem changes executable bits, Git may report
+a modified checkout. Verify the file contents and inspect `git diff --summary`
+in the copied checkout. For a plain checkout with only mode changes, running
+`git init -q` in that copy lets Git detect the destination's capabilities.
+Recheck with the original lock. If the filesystem cannot preserve required
+links or checkout metadata, use a compatible volume or fetch from the locked
+source when connected.
+
+`bit cache dir --reset` removes only the saved selection. To restore a
+previously selected custom path, specify it again with `--set`. Keep the
+original cache until the offline check and build succeed. Older drivers
+ignore the separate setting and still use the original home.

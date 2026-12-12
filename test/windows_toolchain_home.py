@@ -9,6 +9,7 @@ import subprocess
 def check_msvc_home(bit, goose, root):
     # Force discovery even in a developer prompt, where cl is already on PATH.
     env = dict(os.environ, GOOSE_CC="msvc", SUNBIT_TEST_MARKER="not-a-tool-setting")
+    env.pop("SUNBIT_CACHE_DIR", None)
     env.pop("GOOSE_STDLIB", None)
     env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
                                   if p and not (Path(p.strip('"')) / "cl.exe").is_file())

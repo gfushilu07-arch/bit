@@ -2,7 +2,7 @@
 // C compiler with its C++ driver, cmake and git, found on this machine. A
 // toolchain has a style, msvc or cc, which decides how flags and response
 // files are spelled, and an id, which names what is built with it in the
-// cache. GOOSE_HOME is where that cache and the compiler's settings live.
+// cache. User settings stay in the driver home independently of the cache.
 #pragma once
 
 #include <filesystem>
@@ -35,6 +35,13 @@ inline string GooseHome() {
     return home;
 }
 
+struct CacheLocation {
+    string dir, source;
+};
+
+inline const CacheLocation &SelectedCache();  // cache.h
+inline const string &CacheDir() { return SelectedCache().dir; }
+
 struct Toolchain {
     string name;      // msvc, clang-cl, clang, gcc or cc.
     string style;     // msvc or cc: how flags and response files are spelled.
@@ -64,6 +71,7 @@ struct Tools {
     string ccwhy;     // Without a C compiler: what was looked for and what to do.
     ToolInfo cmake, git;
     string home;
+    CacheLocation cache;
 };
 
 // --- helpers -----------------------------------------------------------------
@@ -149,8 +157,10 @@ inline bool WriteFileMakingDirs(const string &path, const string &text) {
     auto f = fopen(path.c_str(), "wb");
     if (!f) return false;
     auto written = fwrite(text.data(), 1, text.size(), f);
-    auto closed = fclose(f);
-    return written == text.size() && closed == 0;
+    auto failure = written == text.size() ? 0 : (errno ? errno : EIO);
+    if (fclose(f) && !failure) failure = errno ? errno : EIO;
+    if (failure) errno = failure;
+    return !failure;
 }
 
 // Writes `text` to `path` unless the file holds it already, so that its
@@ -322,7 +332,7 @@ inline bool ImportVcvars(bool refresh) {
         if (auto value = getenv(key)) paths += value;
     }
     auto header = cat("# vcvars-v2 ", vcvars, " ", (long long)mtime, " ", Hex8(paths), "\n");
-    auto cachedir = cat(GooseHome(), "/toolchain");
+    auto cachedir = cat(CacheDir(), "/toolchain");
     auto cachefile = cat(cachedir, "/vcvars64-", Hex8(vcvars), ".env");
     map<string, string> vars;
     if (!refresh) vars = CachedVcvars(cachefile, header);
@@ -614,6 +624,7 @@ inline bool FindToolchain(string request, Toolchain &out, string &why,
 inline Tools FindTools(const string &ccrequest, bool refresh = false) {
     Tools t;
     t.home = GooseHome();
+    t.cache = SelectedCache();
     t.havecc = FindToolchain(ccrequest, t.cc, t.ccwhy, refresh);
     #ifdef _WIN32
         t.cmake = FindTool("cmake", VsCmakeDirs());
@@ -652,7 +663,10 @@ inline string ToolsReport(const Tools &t, bool json, const vector<string> &built
         Append(s, "  \"cmake\": ", tool(t.cmake), ",\n  \"git\": ", tool(t.git), ",\n");
         s += "  \"builtin\": [";
         for (size_t i = 0; i < builtin.size(); i++) Append(s, i ? ", " : "", q(builtin[i]));
-        Append(s, "],\n  \"home\": ", q(t.home), "\n}\n");
+        Append(s, "],\n  \"home\": ", q(t.home));
+        if (sunbit_driver)
+            Append(s, ",\n  \"cache_dir\": ", q(t.cache.dir), ",\n  \"cache_source\": ", q(t.cache.source));
+        s += "\n}\n";
         return s;
     }
     if (t.havecc) {
@@ -672,6 +686,7 @@ inline string ToolsReport(const Tools &t, bool json, const vector<string> &built
     for (auto &m : builtin) Append(mods, mods.empty() ? "" : ", ", m);
     Append(s, "built in:     ", mods.empty() ? "no packages" : mods, "\n");
     Append(s, HomeVariable(), ":   ", t.home, "\n");
+    if (sunbit_driver) Append(s, "cache_dir:    ", t.cache.dir, " (", t.cache.source, ")\n");
     return s;
 }
 

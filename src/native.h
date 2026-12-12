@@ -52,8 +52,8 @@ inline string NativeBuildDir(const Ast &ast, int pkg, const string &rootfile, co
     auto &p = ast.packages[pkg];
     if (pkg == 0)
         return cat(ProgramBuildDir(rootfile), "/native/", b.tc.id, b.opts.debug ? "-debug" : "");
-    if (!p.cachekey.empty()) return cat(GooseHome(), "/build/pkg/", p.cachekey, "/", b.tc.id);
-    return cat(GooseHome(), "/build/pkg/local/", Hex8(p.root), "/", b.tc.id);
+    if (!p.cachekey.empty()) return cat(CacheDir(), "/build/pkg/", p.cachekey, "/", b.tc.id);
+    return cat(CacheDir(), "/build/pkg/local/", Hex8(p.root), "/", b.tc.id);
 }
 
 // The C symbols a file's extern fns name: `extern fn f(...) = "sym"` (or the
@@ -500,6 +500,7 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
     if (!b.opts.dryrun && serves(ReadStamp(stampfile))) return true;
     std::error_code ec;
     filesystem::create_directories(filesystem::path(dir), ec);
+    if (ec) throw CompileError { cat("cannot create ", dir, ": ", ec.message()) };
     // One build at a time, and one that waited finds what the one before it
     // built. A dry run builds nothing, and needs no lock.
     optional<FileLock> lock;

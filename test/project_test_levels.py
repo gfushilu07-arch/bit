@@ -15,6 +15,7 @@ def expect_report(result, lines, diagnostic=b""):
 def optimization_levels(bit, work):
     project = work / "levels"
     env = {**os.environ, "SUNBIT_HOME": str(work / "cache"), "GIT_ALLOW_PROTOCOL": ""}
+    env.pop("SUNBIT_CACHE_DIR", None)
     run([bit, "init", project], cwd=work, env=env)
     lock = project / "bit.lock"
     original = lock.read_bytes()

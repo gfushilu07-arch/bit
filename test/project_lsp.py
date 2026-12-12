@@ -40,20 +40,21 @@ def check(bit, work):
 
     lockfile = folder / "bit.lock"
     cache = work / "批次 cli cache"
+    home = work / "cli home"
 
     def lock():
         subprocess.run([bit, "lock"], cwd=folder, check=True, capture_output=True,
-                       env={**os.environ, "SUNBIT_HOME": str(cache)})
+                       env={**os.environ, "SUNBIT_HOME": str(home), "SUNBIT_CACHE_DIR": ""})
     lock()
 
     def run_test():
         return subprocess.run([bit, "test", "--locked", "--offline", "tests/answer_test.goose"],
                               cwd=folder, capture_output=True,
-                              env={**os.environ, "SUNBIT_HOME": str(cache)})
+                              env={**os.environ, "SUNBIT_HOME": str(home), "SUNBIT_CACHE_DIR": ""})
 
     passed = run_test()
     assert passed.returncode == 0 and b"1 passed, 0 failed" in passed.stdout, passed
-    with patch.dict(os.environ, SUNBIT_HOME=str(work / "empty cache"), PATH=""):
+    with patch.dict(os.environ, SUNBIT_HOME=str(work / "empty cache"), SUNBIT_CACHE_DIR="", PATH=""):
         client = Client(bit, work)
     folder_uri, uri, manifest_uri = map(uri_of, (folder, entry, manifest))
 
@@ -200,7 +201,10 @@ def check(bit, work):
 
     # Both the application and its test must use the validated Git checkout.
     repo = work / "first"
-    with patch.dict(os.environ, SUNBIT_HOME=str(cache), GIT_ALLOW_PROTOCOL="file"):
+    with patch.dict(os.environ, SUNBIT_HOME=str(home), SUNBIT_CACHE_DIR="", GIT_ALLOW_PROTOCOL="file"):
+        def select(directory):
+            subprocess.run([bit, "cache", "dir", "--set", directory], cwd=folder, check=True, capture_output=True)
+        select(cache)
         for args in (["init", "-q"], ["add", "dep.goose"],
                      ["-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "dep"]):
             subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
@@ -213,6 +217,16 @@ def check(bit, work):
         client = Client(bit, work)
         try:
             open_sources()
+            points_to(checkout)
+            # The next analysis must read the current setting without
+            # restarting the server or fetching a missing package.
+            empty = work / "switched"
+            select(empty)
+            changed(lockfile)
+            assert not definition() and not definition(test_uri)
+            assert not (empty / "pkg").exists() and not (home / "pkg").exists()
+            select(cache)
+            changed(lockfile)
             points_to(checkout)
             (checkout / "extra").write_bytes(b"untracked")
             changed(lockfile)

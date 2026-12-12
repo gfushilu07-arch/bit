@@ -34,7 +34,7 @@ inline string ProgramBuildDir(const string &rootfile) {
     #ifdef _WIN32
         for (auto &c : abs) c = (char)tolower((unsigned char)c);   // One directory per file, however spelled.
     #endif
-    return cat(GooseHome(), "/build/prog/", PathStem(rootfile), "-", Hex8(abs));
+    return cat(CacheDir(), "/build/prog/", PathStem(rootfile), "-", Hex8(abs));
 }
 
 // Runs the toolchain's commands, printing them as -v and --dry-run ask, and
@@ -211,7 +211,7 @@ struct Builder {
 // hash>/<toolchain id>-<config>/goose_runtime.o. "" when it could not be
 // built, after the builder said why.
 inline string RuntimeObject(const Builder &b) {
-    auto dir = cat(GooseHome(), "/build/runtime/", RuntimeVersion(), "/", b.tc.id, "-",
+    auto dir = cat(CacheDir(), "/build/runtime/", RuntimeVersion(), "/", b.tc.id, "-",
                    b.opts.debug ? "debug" : "release");
     auto obj = cat(dir, "/goose_runtime.", b.tc.style == "msvc" ? "obj" : "o");
     if (PathExists(obj) && !b.opts.dryrun) return obj;
@@ -230,7 +230,7 @@ inline string RuntimeObject(const Builder &b) {
     if (PathExists(obj)) return obj;
     ProgressStep step(cat("compiling the runtime for ", b.tc.desc), true);
     if (!WriteFileMakingDirs(src, RuntimeObjectSource()))
-        throw CompileError { cat("cannot write ", src) };
+        throw CompileError { cat("cannot write ", src, ": ", strerror(errno)) };
     // A failed or interrupted compiler may leave a partial object. Only a
     // successful compile publishes the name readers use, by atomic rename.
     auto tmp = cat(dir, "/goose_runtime.tmp.", b.tc.style == "msvc" ? "obj" : "o");

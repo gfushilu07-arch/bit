@@ -111,11 +111,12 @@ inline string AbsoluteLinkFile(const string &rsp, const string &pkgname, const s
         Append(out, item.find(' ') != string::npos ? cat("\"", item, "\"") : item, "\n");
     }
     MarkResponseEncoding(out, style);
-    auto dest = cat(GooseHome(), "/build/builtin/", pkgname, "-", Hex8(dir.generic_string()),
+    auto dest = cat(CacheDir(), "/build/builtin/", pkgname, "-", Hex8(dir.generic_string()),
                     "/link-", style, ".rsp");
     string old;
     if (LoadFile(dest, old) && old == out) return dest;
     filesystem::create_directories(filesystem::path(dest).parent_path(), ec);
+    if (ec) throw CompileError { cat("cannot create directory for ", dest, ": ", ec.message()) };
     // Another goose may be linking with this file: it is replaced whole.
     FileLock lock(cat(dest, ".lock"),
                   cat("waiting for another goose writing the link file of ", pkgname));

@@ -135,7 +135,7 @@ inline string GitCacheKey(const PackageSource &s) {
 }
 
 inline string GitCacheDir(const PackageSource &s) {
-    return cat(GooseHome(), "/pkg/", GitCacheKey(s));
+    return cat(CacheDir(), "/pkg/", GitCacheKey(s));
 }
 
 // Reads the package's sidecar, `<name>.build` beside its entry, if there is
