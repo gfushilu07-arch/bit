@@ -233,6 +233,36 @@ def check(bit, previous, work, disk):
     assert repaired.read_bytes() == data and not (store / (slot.name + ".repair2")).exists()
     run(offline, snap, bit, "check", *flags)
     editor(bit, offline, snap, repaired)
+    # Another bucket may contain a copied URL marker. Search only the
+    # compiler's bucket and stop at its first matching URL. Simulate a
+    # collision by moving the checkout to the next slot before export.
+    marker, = [p for p in old_cache.glob("*/*/url") if p.read_bytes() == extra[1].encode()]
+    other = old_cache / "unrelated" / "0" / "url"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(marker.read_bytes())
+    marker.parent.rename(marker.parent.with_name("1"))
+    marker.parent.mkdir()
+    marker.write_bytes(b"different repository")
+
+    # Readers select repair1 even without the original. A successful
+    # re-export must therefore repair that selection, not recreate the base.
+    slot.rename(store / "old snapshot")
+    repaired.chmod(0o644)
+    repaired.write_bytes(b"broken")
+    reject()
+    assert publish() == hashes and not slot.exists()
+    second = store / (slot.name + ".repair2") / "src/dep.goose"
+    assert second.read_bytes() == data and repaired.read_bytes() == b"broken"
+    run(offline, snap, bit, "check", *flags)
+
+    # Filling a gap can expose an even later damaged generation.
+    second.chmod(0o644)
+    second.write_bytes(b"broken")
+    (store / (slot.name + ".repair4")).mkdir()
+    reject()
+    assert publish() == hashes and not list(store.glob(".stage-*"))
+    run(offline, snap, bit, "check", *flags)
+    assert (store / (slot.name + ".repair5") / "src/dep.goose").read_bytes() == data
     assert output.read_bytes() == saved and (app / "bit.lock").read_bytes() == original
     assert not (work / "trace").exists()
 

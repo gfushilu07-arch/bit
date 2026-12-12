@@ -35,6 +35,31 @@ def file_record(mode, data):
     return b"f%d:" % (mode & 0o111) + sha(data)
 
 
+def checkout(cache, node):
+    # Match Hex8 and ProjectRepoKey. The bucket only narrows the search,
+    # and the first matching full URL determines the checkout.
+    url = node["url"].encode()
+    h = 14695981039346656037
+    for byte in url:
+        h = ((h ^ byte) * 1099511628211) & 0xffffffffffffffff
+    bucket = cache / "pkg/locked" / f"{h >> 32:08x}"
+    slot = 0
+    while (bucket / str(slot) / "url").read_bytes() != url:
+        slot += 1
+    base = bucket / str(slot) / node["objectFormat"] / node["commit"]
+    generation = 0
+    while Path(f"{base}.repair{generation + 1}").exists():
+        generation += 1
+    return Path(f"{base}.repair{generation}") if generation else base
+
+
+def portable_text(raw):
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise Unsupported("non-UTF-8 path or link target") from e
+
+
 def materialize(repo, commit, dest, env, records, links, native, prefix=b""):
     """Walk the actual object graph, even if a working tree or index lies."""
     algorithm = {40: "sha1", 64: "sha256"}[len(commit)]
@@ -66,7 +91,7 @@ def materialize(repo, commit, dest, env, records, links, native, prefix=b""):
                         or any(c in leaf for c in (b"/", b"\\", b":")) or leaf.endswith((b" ", b"."))):
                     raise Unsupported("nonportable name or checkout attributes")
                 key = directory + leaf
-                path = parent / leaf.decode("utf-8")
+                path = parent / portable_text(leaf)
                 if mode in (b"40000", b"160000"):
                     path.mkdir()
                     records[key] = b"d"
@@ -77,13 +102,13 @@ def materialize(repo, commit, dest, env, records, links, native, prefix=b""):
                     else:
                         tree(child, path, key + b"/")
                     continue
-                data = read(child, b"blob")
-                if leaf.endswith(b".build") and not native:
+                if leaf.lower().endswith(b".build") and not native:
                     raise Unsupported("native builds require an explicitly reviewed fixture")
+                data = read(child, b"blob")
                 if mode == b"120000":
                     if os.name == "nt" or b"/" in data or b"\\" in data or data in (b"", b".", b".."):
                         raise Unsupported("only sibling links on POSIX")
-                    path.symlink_to(data.decode())
+                    path.symlink_to(portable_text(data))
                     records[key] = b"l" + sha(data)
                 elif mode in (b"100644", b"100755"):
                     if os.name == "nt" and mode == b"100755":
@@ -105,17 +130,23 @@ def materialize(repo, commit, dest, env, records, links, native, prefix=b""):
 
 
 def on_disk(node, slot):
-    if slot.is_symlink() or {p.name for p in slot.iterdir()} != {"src", "gitlinks"}:
+    def mode_of(path):
+        info = path.lstat()
+        if os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("unsupported Windows reparse point")
+        return info.st_mode
+
+    if not stat.S_ISDIR(mode_of(slot)) or {p.name for p in slot.iterdir()} != {"src", "gitlinks"}:
         raise ValueError("unexpected snapshot entry")
     root, links = slot / "src", slot / "gitlinks"
-    if not stat.S_ISDIR(root.lstat().st_mode) or not stat.S_ISREG(links.lstat().st_mode):
+    if not stat.S_ISDIR(mode_of(root)) or not stat.S_ISREG(mode_of(links)):
         raise ValueError("unexpected snapshot type")
     records = {}
 
     def visit(directory):
         for path in directory.iterdir():
             name = path.relative_to(root).as_posix().encode()
-            mode = path.lstat().st_mode
+            mode = mode_of(path)
             if stat.S_ISDIR(mode):
                 records[name] = b"d"
                 visit(path)
@@ -139,8 +170,7 @@ def discard(stage):
     shutil.rmtree(stage)
 
 
-def export(node, repo, store, env, native=False):
-    store.mkdir(parents=True, exist_ok=True)
+def publish(node, repo, store, env, native):
     stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=store))
     try:
         records, modules = {}, {}
@@ -156,29 +186,45 @@ def export(node, repo, store, env, native=False):
             for path, _, _ in os.walk(stage, topdown=False):
                 Path(path).chmod(0o555)
 
-        # Rename a complete sibling only. Concurrent writers retry on the
-        # winning generation. A repair never changes an existing reader's tree.
+        # Match VerifiedSnapshot even if the original slot disappeared.
+        # Do not repair an older directory while a later one is selected.
         generation = 0
         while True:
             slot = store / (expected + (f".repair{generation}" if generation else ""))
             following = store / f"{expected}.repair{generation + 1}"
-            if not os.path.lexists(slot):
-                try:
-                    stage.rename(slot)
-                    return expected
-                except OSError:
-                    if not os.path.lexists(slot):
-                        raise
-            if not os.path.lexists(following):
+            if os.path.lexists(following):
+                generation += 1
+                continue
+            if os.path.lexists(slot):
                 try:
                     if on_disk(node, slot) == expected:
                         return expected
                 except (ValueError, OSError):
                     pass
-            generation += 1
+                generation += 1
+                slot = following
+            try:
+                stage.rename(slot)
+            except OSError:
+                if not os.path.lexists(slot):
+                    raise
+                continue  # Another writer won. Check its generation.
+            # Filling a hole can make an orphaned newer generation visible.
+            # Start again with fresh staging if readers will select that one.
+            if os.path.lexists(store / f"{expected}.repair{generation + 1}"):
+                return None
+            return expected
     finally:
         if stage.exists():
             discard(stage)
+
+
+def export(node, repo, store, env, native=False):
+    store.mkdir(parents=True, exist_ok=True)
+    while True:
+        result = publish(node, repo, store, env, native)
+        if result is not None:
+            return result
 
 
 def prepare(bit, project, cache, output, env, native=()):
@@ -195,14 +241,7 @@ def prepare(bit, project, cache, output, env, native=()):
             name = node["name"]
             if node["kind"] == "path" or name in digests:
                 continue
-            choices = cache.joinpath("pkg/locked").glob("*/*/url")
-            marker, = [p for p in choices if p.read_bytes() == node["url"].encode()]
-            repo = marker.parent / node["objectFormat"] / node["commit"]
-            generation = 0
-            while Path(f"{repo}.repair{generation + 1}").exists():
-                generation += 1
-            if generation:
-                repo = Path(f"{repo}.repair{generation}")
+            repo = checkout(cache, node)
             try:
                 digests[name] = export(node, repo, cache / "pkg/snap-v1", settings, name in native)
             except Unsupported:
