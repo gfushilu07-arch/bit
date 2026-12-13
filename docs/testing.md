@@ -68,6 +68,34 @@ a snapshot, record its verified run ID and inner archive digests together and
 move `CURRENT_ROLLBACK` to that version. Older entries remain available to
 `release_project.py --previous-archive` for historical comparisons.
 
+[SUNB-50](https://multica.ai/sunbit/issues/01a26976-6517-77f5-b43b-1c800cc41c96)
+also transfers two projects from the unpacked Linux toolchain to each
+candidate runner. The separate `vendor-handoff` artifact contains test inputs
+and a transfer checksum. Only the four archives and four standalone programs
+belong in `SHA256SUMS`. Use Python 3.12 or newer with assertions enabled for this replay.
+The projects and their local Git repositories are disposable.
+
+To replay a new run, download its artifacts into `dist/` with the directories
+merged. Set `VERSION` to the candidate name, `TARGET` to the matching host
+platform and `PREVIOUS` to the pinned older toolchain archive outside `dist/`.
+Run from the candidate checkout. Put the three original projects from
+`8bf32123043402adbf19bc42dc657ce60c1d0a7e` under `previous/examples/`.
+
+```sh
+set -e
+(cd dist && shasum -a 256 -c vendor-handoff.sha256)
+python3 test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
+  --vendor-sha256 "$(cut -d' ' -f1 dist/vendor-handoff.sha256)" \
+  --previous-archive "$PREVIOUS" --upgrade-from previous/examples \
+  --countd-baseline previous/examples/countd --require-threaded-jit \
+  --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency
+```
+
+For an older run without the transfer fixture, omit the checksum command and
+`--vendor-sha256`. An explicitly empty digest is an error. Run
+`python3 test/release_rollback.py` to check rejection before extraction.
+See the [coverage and host dependencies](design/sunbit-vendor.md#sunb-50-候选验收).
+
 When staging from a Git hook, the packager lists tracked files in the Sunbit
 checkout using Git's repository-local variable list. The pack-index tests
 also isolate their temporary Git repositories and the compiler's fetch

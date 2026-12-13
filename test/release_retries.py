@@ -56,7 +56,8 @@ def main():
         vsix = Path("vscode", "sunbit-language.vsix")
         assert (staged / vsix).read_bytes() == (ROOT / vsix).read_bytes()
         assert list((staged / "vscode").glob("*.vsix")) == [staged / vsix]
-        for rel in ("docs/design/sunbit-host-bundles-and-package-scopes.md", "stdlib/os.goose", "examples/logq/query.goose", "examples/logq/input.goose",
+        for rel in ("docs/design/sunbit-vendor.md", "bench/vendor_delivery_results.json",
+                    "docs/design/sunbit-host-bundles-and-package-scopes.md", "stdlib/os.goose", "examples/logq/query.goose", "examples/logq/input.goose",
                     "examples/logq/bit.project", "examples/logq/bit.lock",
                     "examples/packidx/bit.project", "examples/packidx/bit.lock",
                     "examples/packidx/packindex/packindex.goose", "examples/filescan/main.goose",

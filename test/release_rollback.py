@@ -1,16 +1,87 @@
-"""Check rollback selection, pinned archive digests and the identity of the finite service."""
+"""Check rollback identities and cross-runner fixtures before extraction."""
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 from release_preview import ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package, rollback_asset
+from release_project import archive_name, check_assets
 from release_target import RELEASE_TARGETS
+from release_vendor import HANDOFF, unpack
+
+
+def check_manifest(root):
+    # Downloading the fixture beside the archives must neither expand the
+    # release inventory nor allow a missing executable to go unnoticed.
+    names = [archive_name("test", target) for target in RELEASE_TARGETS]
+    names += ["logq-test-" + target + (".exe" if target == "windows-x64" else "")
+              for target in RELEASE_TARGETS]
+    records = []
+    for name in names:
+        data = name.encode()
+        (root / name).write_bytes(data)
+        records.append(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
+    manifest = root / "SHA256SUMS"
+    manifest.write_bytes("".join(records).encode())
+    if list(check_assets(root, "test")) != names:
+        raise AssertionError("changed release inventory")
+    (root / HANDOFF).write_bytes(b"test fixture")
+    extra = f"{hashlib.sha256(b'test fixture').hexdigest()}  {HANDOFF}\n"
+    for rows, reason in ((records[:-1], "assets missing"), (records + [extra], "unexpected or duplicate")):
+        manifest.write_bytes("".join(rows).encode())
+        try:
+            check_assets(root, "test")
+        except ValueError as error:
+            if reason not in str(error):
+                raise
+        else:
+            raise AssertionError("invalid release inventory accepted")
+
+
+def check_handoff(root):
+    optimized = subprocess.run([sys.executable, "-O", Path(__file__).with_name("release_vendor.py"),
+                                "--help"], capture_output=True)
+    if not optimized.returncode or b"requires Python assertions" not in optimized.stderr:
+        raise AssertionError("vendor tests must reject disabled assertions")
+    # A missing job output must not silently disable the cross-runner tests.
+    cli = subprocess.run([sys.executable, Path(__file__).with_name("release_project.py"),
+                          "--platform", "linux-x64", "--assets", root, "--version", "test",
+                          "--vendor-sha256", ""], capture_output=True)
+    if cli.returncode != 2 or b"--vendor-sha256 requires" not in cli.stderr:
+        raise AssertionError(f"expected an invalid handoff digest diagnostic: {cli}")
+    archive = root / HANDOFF
+    destination = root / "received"
+    first, second = "format1/bit.lock", "format3/bit.lock"
+    for names, reason in (
+        ([first, second], "differs from the producing job"),
+        ([first], "missing handoff lock"),
+        ([first, second, first], "unexpected handoff member"),
+        ([first, second, "format1/vendor/../extra"], "unexpected handoff member"),
+    ):
+        with tarfile.open(archive, "w") as tar:
+            for name in names:
+                tar.addfile(tarfile.TarInfo(name))
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if names == [first, second]:
+            archive.write_bytes(b"changed after upload")
+        try:
+            unpack(archive, digest, destination)
+        except ValueError as error:
+            if reason not in str(error):
+                raise
+        else:
+            raise AssertionError(f"invalid transfer accepted: {names}")
+        if destination.exists():
+            raise AssertionError("failed handoff verification extracted files")
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        check_handoff(root)
+        check_manifest(root)
         # The original manifest and lock also describe other, valid implementations.
         # A successful build of one of those is not an upgrade of the finite service.
         (root / "bit.project").write_bytes(b'format = 1;\nname = "countd";\nentry = "main.goose";\n')
@@ -53,7 +124,7 @@ def main():
                 raise AssertionError("unrecognized archive accepted")
         if (root / "unpacked").exists():
             raise AssertionError("failed verification created an extraction directory")
-    print("Rollback selection, archive digests and finite countd source verified")
+    print("Rollback selection, archive digests, vendor handoff and finite countd source verified")
 
 
 if __name__ == "__main__":

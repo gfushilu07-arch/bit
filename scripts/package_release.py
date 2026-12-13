@@ -28,6 +28,7 @@ directory:
   examples/sumcheck/   source and lock for the release checksum verifier
   scripts/             local project generator, private registry checker and workflow template
   docs/, samples/      as in this tree (less the samples' test harness)
+  bench/               offline measurements for sumcheck and vendor delivery
   vscode/              the prebuilt VS Code extension
   man/bit.1, man/goose.1  the help for each entry point
   licenses/            the licenses of what the compiler and the packages'
@@ -246,8 +247,9 @@ def stage_release(build, config, exe, suffix, out):
 
     copy_tracked("stdlib", out)
     copy_tracked("docs", out)
-    # Offline evidence linked from the packaged sumcheck and v1 review guides.
+    # Offline evidence linked from the packaged guides.
     copy_tracked("bench/sumcheck", out, skip=("compare.py",))
+    copy_file(REPO_ROOT / "bench/vendor_delivery_results.json", out / "bench/vendor_delivery_results.json")
     copy_tracked("samples", out, skip=SAMPLES_HARNESS)
     for rel in ("README.md", "LICENSE", "docs/sunbit-spec.md", "docs/design/sunbit-direction.md",
                 "vscode/sunbit-language.vsix", "vscode/README.md", "vscode/LICENSE",

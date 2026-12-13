@@ -22,11 +22,13 @@ def run(cmd, cwd, env, code=0):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--exe", type=Path, required=True)
-    bit = ap.parse_args().exe.resolve()
+    ap.add_argument("--project", type=Path, default=PROJECT)
+    args = ap.parse_args()
+    bit = args.exe.resolve()
     with TemporaryDirectory(prefix="sunbit projtest ") as tmp:
         work = Path(tmp)
         tool = work / "runner source"
-        shutil.copytree(PROJECT, tool)
+        shutil.copytree(args.project, tool)
         lock_before = (tool / "bit.lock").read_bytes()
         env = dict(os.environ, SUNBIT_HOME=str(work / "empty-cache"), GIT_ALLOW_PROTOCOL="")
         native = work / ("projtest.exe" if os.name == "nt" else "projtest")

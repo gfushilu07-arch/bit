@@ -173,6 +173,22 @@ jobs:
           fi
           package="$unpacked/$RELEASE_NAME"
           unset GOOSE_STDLIB GOOSE_TCCLIB
+          python test/dir_entries.py --exe "$package/bit$suffix"
+          python test/process_capture.py --exe "$package/bit$suffix"
+          python test/safety_boundaries.py --exe "$package/bit$suffix"
+          python test/projtest_cli.py --exe "$package/bit$suffix" --project "$package/examples/projtest"
+          python test/sqlite_batch_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
+          cmake -S "$package/examples/tlsecho/backend" -B tls-pilot -DCMAKE_BUILD_TYPE=Release
+          cmake --build tls-pilot --target sunbit_tls --config Release --parallel 4
+          cmake --install tls-pilot --config Release --component client --prefix "$PWD/tls-stage"
+          python -m pip install 'cryptography>=42'
+          backend=(tls-stage/lib/*)
+          python test/tlsecho_cli.py --exe "$package/bit$suffix" --project "$package/examples/tlsecho" \
+            --backend "${backend[0]}"
+          if [ "$RUNNER_OS" = Linux ]; then
+            python test/release_vendor.py --exe "$package/bit" --out dist
+            (cd dist && sha256sum vendor-handoff.tar > vendor-handoff.sha256)
+          fi
           python test/countctl_cli.py --exe "$package/bit$suffix" --examples "$package/examples" \
             --target "${{ matrix.platform }}"
           python -O test/project_test_levels.py --exe "$package/bit$suffix"
@@ -200,6 +216,16 @@ jobs:
             echo "the release fetched packages it has compiled in:"; ls -R build/goose-home/pkg | head -20; exit 1
           fi
 
+      # Transfer test input only. It is excluded from SHA256SUMS and publish.
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: vendor-handoff
+          path: |
+            dist/vendor-handoff.tar
+            dist/vendor-handoff.sha256
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.RELEASE_NAME }}
@@ -212,6 +238,8 @@ jobs:
     name: Candidate checksums
     needs: build
     runs-on: ubuntu-latest
+    outputs:
+      vendor_sha256: ${{ steps.handoff.outputs.sha256 }}
     permissions:
       contents: read
     steps:
@@ -219,6 +247,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      - name: Identify the shared test fixture separately from the release files
+        id: handoff
+        working-directory: dist
+        run: |
+          sha256sum -c vendor-handoff.sha256
+          echo "sha256=$(cut -d' ' -f1 vendor-handoff.sha256)" >> "$GITHUB_OUTPUT"
 
       - name: Checksums
         working-directory: dist
@@ -234,7 +269,7 @@ jobs:
     name: Project acceptance / ${{ matrix.platform }}
     needs: [build, checksums]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 35
     permissions:
       contents: read
       actions: read
@@ -248,6 +283,17 @@ jobs:
           sparse-checkout: |
             /docs/trials/bytecount/
             /test/project_lsp.py
+            /test/cache_dir.py
+            /test/project_edit.py
+            /test/project_transactions.py
+            /test/project_upgrade.py
+            /test/project_vendor_delivery.py
+            /test/project_vendor_format.py
+            /test/project_vendored.py
+            /test/release_vendor.py
+            /bench/project_snapshot.py
+            /bench/snapshot.py
+            /bench/vendor_format.py
             /test/lsp_protocol.py
             /test/countd_stop.py
             /test/countd_concurrency.py
@@ -304,12 +350,14 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
           TARGET: ${{ matrix.platform }}
           ROLLBACK_ARCHIVE: ${{ steps.rollback.outputs.archive }}
+          VENDOR_SHA256: ${{ needs.checksums.outputs.vendor_sha256 }}
         run: |
           extra=()
           if [[ -n "$ROLLBACK_ARCHIVE" ]]; then
             extra+=(--previous-archive "rollback/$ROLLBACK_ARCHIVE" --countd-baseline previous/examples/countd)
           fi
           python test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
+            --vendor-sha256 "$VENDOR_SHA256" \
             --require-threaded-jit --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
             --upgrade-from previous/examples "${extra[@]}"
         shell: bash

@@ -71,11 +71,13 @@ def exercise(put, get, env, root):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--exe", type=Path, required=True)
-    bit = ap.parse_args().exe.resolve()
+    ap.add_argument("--examples", type=Path, default=ROOT / "examples")
+    args = ap.parse_args()
+    bit = args.exe.resolve()
     with tempfile.TemporaryDirectory(prefix="sunbit SQLite batch ") as tmp:
         w = Path(tmp)
         for name in ("blobput", "blobget"):
-            shutil.copytree(ROOT / "examples" / name, w / name, ignore=shutil.ignore_patterns(".bit.lock.guard"))
+            shutil.copytree(args.examples / name, w / name, ignore=shutil.ignore_patterns(".bit.lock.guard"))
         shutil.copytree(w / "blobget", w / "probe")
         shutil.copy2(ROOT / "test/runtime/fixtures/sqlite_bind_lifetime.goose", w / "probe/main.goose")
         # The probe also declares two SQLite ABI functions in its own module.

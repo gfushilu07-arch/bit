@@ -226,7 +226,8 @@ def check_upgrade(bit, work, examples, target, env, *, previous_bit=None, source
 
 
 def exercise(package, work, assets, target, version, digests, require_threaded_jit, require_package_scopes,
-             upgrade_from, require_preview=False, previous_archive=None, require_countd=False, require_stop=False, require_concurrency=False, countd_baseline=None):
+             upgrade_from, require_preview=False, previous_archive=None, require_countd=False, require_stop=False,
+             require_concurrency=False, countd_baseline=None, vendor_sha256=None):
     suffix = ".exe" if target == "windows-x64" else ""
     bit = package / ("bit" + suffix)
     check_release_target(bit, target)
@@ -243,6 +244,7 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     if not identity.startswith(f"Sunbit {version} ("):
         raise ValueError(f"expected Sunbit {version}, got {identity}")
     print(identity, flush=True)
+    previous_bit = None
     if previous_archive:
         from release_preview import previous_package
         previous_version, old = previous_package(previous_archive, work / "rollback-toolchain", target)
@@ -257,6 +259,12 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
             from release_preview import check_countd_rollback
             check_countd_rollback(previous_bit, bit, countd_baseline, package / "examples/countd",
                                  work / "countd rollback", env, target, previous_version, run)
+    if vendor_sha256 is not None:
+        from release_vendor import check_dependencies
+        for member in ("docs/design/sunbit-vendor.md", "bench/vendor_delivery_results.json"):
+            if not (package / member).is_file():
+                raise ValueError(f"missing offline vendor documentation: {member}")
+        check_dependencies(bit, previous_bit, assets, vendor_sha256, work / "dependencies", target, env, run)
     if require_countd or require_stop or require_concurrency:
         here = Path(__file__).resolve().parent
         result = run([sys.executable, here / "countd_service.py", *(["--check-stop"] if require_stop else []),
@@ -382,8 +390,11 @@ def main():
     parser.add_argument("--require-stop", action="store_true", help="verify OS stop handling in the packaged countd")
     parser.add_argument("--require-countd", action="store_true", help="exercise the packaged TCP service project")
     parser.add_argument("--previous-archive", type=Path, help="pinned accepted toolchain archive for upgrade and rollback")
+    parser.add_argument("--vendor-sha256", help="require a verified vendor handoff and packaged dependency checks")
     parser.add_argument("--countd-baseline", type=Path, help="original finite countd project for a three-stage rollback check")
     args = parser.parse_args()
+    if args.vendor_sha256 is not None and not re.fullmatch("[a-f0-9]{64}", args.vendor_sha256):
+        parser.error("--vendor-sha256 requires the SHA-256 of the cross-runner test archive")
     if args.countd_baseline and not args.previous_archive:
         parser.error("--countd-baseline requires --previous-archive")
     assets = args.assets.resolve()
@@ -399,7 +410,9 @@ def main():
                 src.extractall(work, filter="data")
         package = work / f"sunbit-{args.version}-{args.platform}"
         exercise(package, work, assets, args.platform, args.version, digests,
-                 args.require_threaded_jit, args.require_package_scopes, args.upgrade_from, args.require_preview, args.previous_archive, args.require_countd, args.require_stop, args.require_concurrency, args.countd_baseline)
+                 args.require_threaded_jit, args.require_package_scopes, args.upgrade_from, args.require_preview,
+                 args.previous_archive, args.require_countd, args.require_stop, args.require_concurrency,
+                 args.countd_baseline, args.vendor_sha256)
 
 
 if __name__ == "__main__":

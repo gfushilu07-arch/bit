@@ -150,7 +150,8 @@ def check_parallel_sumcheck(app, assets, work, env, expected, run):
     result = run([app, "--jobs", "4", manifest], work, env, expected_code=1)
     if result.stdout.splitlines() != [b"first: FAILED", b"second: OK"] or result.stderr:
         raise ValueError(f"parallel mismatch handling differs: {result}")
-    print("sumcheck --jobs 4: all eight downloads verified in order; corrupt then intact returned exit 1", flush=True)
+    print(f"sumcheck --jobs 4: {len(expected)} downloads verified in order; corrupt then intact returned exit 1",
+          flush=True)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Locate the accepted archive for a new candidate comparison.")

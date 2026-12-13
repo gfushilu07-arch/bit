@@ -152,6 +152,25 @@ python3 test/project_vendored.py --exe build/bit --other-volume /path/to/other/v
 
 [CI](../../.github/workflows/ci.yml) 运行前两条，使用独立临时目录。第三条要求接收目录与系统临时目录位于不同文件系统。Windows 指定两个工具链的 `bit.exe` 路径。仅当目标盘会丢失执行位时，附加 `--restore-to` 指定另一个保留模式的 POSIX 文件系统。脚本先要求直接副本报错，再核对归档恢复结果。跨盘、旧版本和下载件验收分别记录，源码 CI 通过不代表候选包已经验收。
 
+## SUNB-50 候选验收
+
+2026-12-13 · [SUNB-50](https://multica.ai/sunbit/issues/01a26976-6517-77f5-b43b-1c800cc41c96) · [工作流](../../.github/workflows/release.yml) · [重放命令](../testing.md#running-the-suite)
+
+Linux 用解包后的 `bit` 导出两份工程。格式 1 包含嵌套的 Git 子模块，格式 3 同时使用精确版本 `1.4.0` 和仅供测试导入的 `helper`。把清单、原锁、程序、测试和 `vendor/` 存入一个 tar，保留执行位。生产端计算 SHA-256，汇总任务复核，各接收端对打开的同一文件先核对摘要和成员再解压。摘要用于检测传输差异，信任起点是同一次工作流的生产任务。
+
+四个接收任务只检出验收脚本、测试输入和固定版本的旧工程。[接收脚本](../../test/release_vendor.py)在独立空缓存、PATH 无 Git、禁用 Git 传输的环境里读取同一份导出件。核对依赖版本和测试作用域，执行检查、JIT 和原生构建与测试，检查可执行文件架构，破坏副本后恢复并比较原件。各平台还要分别导出本机工程，验证缓存换目录、依赖增删和升级。精确版本保持 `1.4.0`。放宽范围后，行为不兼容的 `1.6.0` 须在两种测试后端失败，原锁字节、时间戳和清单均保持不变。
+
+启用 `compare_previous` 后，按已验收的工具链摘要选择旧包。用普通缓存对三种原锁运行旧版、新版、旧版，旧版不需要理解 `--vendored`。这份交付格式没有增加锁版本。仅持有导出目录而没有普通缓存时，旧版无法据此离线重建。
+
+| 前序任务 | 解包后验证 | 额外条件 |
+| --- | --- | --- |
+| SUNB-34、35 | 目录名称与类型、进程参数、二进制输出、超时与清理 | 本机文件系统和进程 |
+| SUNB-36、37 | 归档内的 `projtest`、资源移动、线程和 C 借用的正反例 | 原生构建需要系统工具链 |
+| SUNB-38、39 | TCP 回环，`tlsecho` 按 `localhost` 连接、验签、截断及超时 | 按包内 CMake 项目另建 Mbed TLS 4.1.2 后端，Python `cryptography` 生成测试证书。解析回调晚到的模拟只在源码 CI 的 `check-host-connect` 中运行 |
+| SUNB-40 | 包内 `blobput`、`blobget` 的事务、绑定、回滚和重试 | Linux 使用 `libsqlite3.so.0`，macOS 使用 `libsqlite3.dylib`，Windows 使用 `winsqlite3.dll` |
+
+参考 [Actions download-artifact v4](https://github.com/actions/download-artifact/blob/v4/README.md) 的合并下载规则与 [GoReleaser 2.12.0](https://github.com/goreleaser/goreleaser/blob/v2.12.0/internal/pipe/checksums/checksums.go) 的清单生成方式。单列测试归档和摘要，发行清单仍严格要求四份工具链和四份 `logq`。[Git 2.52.0 Trace2](https://github.com/git/git/blob/v2.52.0/Documentation/technical/api-trace2.adoc) 用于统计进程启动，本机以普通缓存检查作为正对照。
+
 ## 设计对照
 
 - [Git 2.52.0 对象实现](https://github.com/git/git/blob/v2.52.0/object-file.c)与[树读取逻辑](https://github.com/git/git/blob/v2.52.0/tree-walk.c#L14-L54)提供对象编码依据。生成样例时复用 [SUNB-45 对象读取](../../bench/snapshot.py)，由 Git 提供实际对象。接收端只需解析受限的对象类型。

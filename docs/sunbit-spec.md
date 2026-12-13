@@ -8,7 +8,7 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 0.1 中，移动后访问、跨暂停点清理、线程消息与 C 借用分别由类型检查、执行器和外部 API 契约约束。[检查阶段与可运行的正反例](design/sunbit-safety-boundaries.md)
 
-源码构建的 `bit` 支持 [`bit vendor --locked` 与 `--vendored`](packages.md#using-exported-sources)，可以凭原锁离线编译、测试和跳转到定义。该功能尚未在四平台下载件中验收。
+源码构建的 `bit` 支持 [`bit vendor --locked` 与 `--vendored`](packages.md#using-exported-sources)，可以凭原锁离线编译、测试和跳转到定义。导出目录使用 `sunbit-vendor-v1`，工程锁仍沿用格式 1、2、3。回退到 `snapshot-10d9ee0` 时须保留普通依赖缓存，移除 `--vendored` 并使用 `--locked --offline`。导出功能的最低四平台候选仍待 [SUNB-50 验收](design/sunbit-vendor.md#sunb-50-候选验收)。
 
 ## 宿主句柄、包格式 3 与多线程 JIT 的最低候选
 
