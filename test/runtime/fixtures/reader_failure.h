@@ -38,6 +38,7 @@ static size_t reader_real_failure(void *buf, size_t size, size_t count, FILE *f)
 #include "../../../bench/logq_reader/trace.h"
 
 static FILE *reader_failed;
+static FILE *reader_fail_close;
 static int reader_step;
 
 static size_t reader_fread(void *buf, size_t size, size_t count, FILE *f) {
@@ -45,6 +46,12 @@ static size_t reader_fread(void *buf, size_t size, size_t count, FILE *f) {
     if (!mode || tracked[0].file != f) return fread(buf, size, count, f);
     if (reader_failed) abort();  /* no more reads until the error is acknowledged */
     if (!strcmp(mode, "real")) return reader_real_failure(buf, size, count, f);
+    if (!strcmp(mode, "archive-both")) {
+        /* --only finishes and closes the manifest before opening its archive. */
+        if (tracked[0].sequence != 2) return fread(buf, size, count, f);
+        reader_fail_close = f;
+        return reader_real_failure(buf, size, count, f);
+    }
     if (++reader_step == 2) {
         /* The first 64 KiB have already been appended. This call returns
            another byte and sets the error flag at the same time. */
@@ -67,9 +74,19 @@ static void reader_clearerr(FILE *f) {
     clearerr(f);
 }
 
+static int reader_fclose(FILE *f) {
+    if (f != reader_fail_close) return trace_close(f);
+    reader_fail_close = NULL;
+    if (trace_close(f)) abort();
+    errno = EIO;
+    return EOF;
+}
+
 #undef fread
 #undef ferror
 #undef clearerr
+#undef fclose
 #define fread reader_fread
 #define ferror reader_ferror
 #define clearerr reader_clearerr
+#define fclose reader_fclose

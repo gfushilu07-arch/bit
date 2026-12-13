@@ -78,12 +78,15 @@ def check_reader_failures(exe, base, cc, extra=(), *, traced_jit=False):
         events, observed = root / "events", root / "observed.errno"
         for level in (0, 2):
             opt = f"-O{level}"
-            code, out, err = tc.run_capture([exe, opt, "--standalone", "-o", cfile, source])
-            if code:
-                raise RuntimeError(out + err)
-            ok, log = cc.compile(wrapper, app, opt=1 if extra else level, extra=extra)
-            if not ok:
-                raise RuntimeError(log)
+            def build(entry):
+                code, out, err = tc.run_capture([exe, opt, "--standalone", "-o", cfile, entry])
+                if code:
+                    raise RuntimeError(out + err)
+                ok, log = cc.compile(wrapper, app, opt=1 if extra else level, extra=extra)
+                if not ok:
+                    raise RuntimeError(log)
+
+            build(source)
             commands = [[app]]
             if traced_jit:
                 commands.append([exe, "run", opt, source, "--"])
@@ -120,6 +123,26 @@ def check_reader_failures(exe, base, cc, extra=(), *, traced_jit=False):
                 raw = int(observed.read_text()) if observed.exists() else 0
                 if (rc != 2 or out or not raw or trace != ["+1", "-1"] or
                         err != f"sumcheck: SHA256SUMS: read failed ({raw})\n"):
+                    raise RuntimeError(f"sumcheck {opt}: exit {rc}, errno {raw}, events {trace}\n{out}{err}")
+
+            # --only runs the archive reader after closing the manifest.
+            project = tc.REPO_ROOT / "examples/sumcheck"
+            build(project / "main.goose")
+            (root / "SHA256SUMS").write_bytes(b"0" * 64 + b"  input.bin\n")
+            commands = [[app]]
+            if traced_jit:
+                commands.append([exe, "run", opt, "--locked", "--offline", "--project", project / "bit.project", "--"])
+            for cmd in commands:
+                events.unlink(missing_ok=True)
+                observed.unlink(missing_ok=True)
+                env = dict(os.environ, BIT_READER_EVENTS=str(events), BIT_READER_FAULT="archive-both")
+                rc, out, err = tc.run_capture([*cmd, "--only", "input.bin"], cwd=root, env=env, timeout=60)
+                trace = events.read_text().splitlines() if events.exists() else []
+                raw = int(observed.read_text()) if observed.exists() else 0
+                expected = (f"sumcheck: input.bin: read failed ({raw})\n"
+                            f"sumcheck: input.bin: close failed ({errno.EIO})\n")
+                if (rc != 1 or out != "input.bin: FAILED\n" or not raw or err != expected or
+                        trace != ["+1", "-1", "+2", "-2"]):
                     raise RuntimeError(f"sumcheck {opt}: exit {rc}, errno {raw}, events {trace}\n{out}{err}")
 
 

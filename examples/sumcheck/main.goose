@@ -56,7 +56,10 @@ fn decode_record(line: const u8[:], expected: u8[32]&) -> bool {
     return true;
 }
 
-enum Verdict { Verified, Mismatch, OpenError { code: i64 }, ReadError { code: i64 }, CloseError { code: i64 } }
+enum Verdict {
+    Verified, Mismatch, OpenError { code: i64 },
+    ReadError { code: i64, close_code: i64 }, CloseError { code: i64 },
+}
 struct Work { slot: i64, expected: u8[32], path: u8[] }
 struct Finished { slot: i64, verdict: Verdict }
 
@@ -87,7 +90,7 @@ fn hash_file(path: const u8[:], expected: u8[32]) -> Verdict {
                 sha256::update(state, bytes);
             }
             let closed = file::close(take reader);
-            if n < 0 { return Verdict.ReadError { code: code }; }
+            if n < 0 { return Verdict.ReadError { code: code, close_code: closed }; }
             if closed != 0 { return Verdict.CloseError { code: closed }; }
             if sha256::digest(state) == expected { return Verdict.Verified; }
             return Verdict.Mismatch;
@@ -100,7 +103,10 @@ fn report(name: const u8[:], verdict: Verdict) -> i64 {
         Verified => { write_stdout(str(name, ": OK\n")); return 0; },
         Mismatch => {},
         OpenError error => { write_stderr(str("sumcheck: ", name, ": cannot open (", error.code, ")\n")); },
-        ReadError error => { write_stderr(str("sumcheck: ", name, ": read failed (", error.code, ")\n")); },
+        ReadError error => {
+            write_stderr(str("sumcheck: ", name, ": read failed (", error.code, ")\n"));
+            if error.close_code != 0 { write_stderr(str("sumcheck: ", name, ": close failed (", error.close_code, ")\n")); }
+        },
         CloseError error => { write_stderr(str("sumcheck: ", name, ": close failed (", error.code, ")\n")); },
     }
     write_stdout(str(name, ": FAILED\n"));
