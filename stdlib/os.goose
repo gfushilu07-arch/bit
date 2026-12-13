@@ -49,7 +49,7 @@ fn each_dir_entry<F>(path: const u8[:]) -> bool {
             if tag == 'f' { kind = DirEntryKind.File; }
             else if tag == 'd' { kind = DirEntryKind.Directory; }
             else if tag == 'l' { kind = DirEntryKind.Link; }
-            F(DirEntry {name: records[start + 1..i], kind: kind});
+            F(DirEntry { name: records[start + 1..i], kind: kind });
             start = i + 1;
         }
     }

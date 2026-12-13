@@ -53,18 +53,30 @@ def check_handoff(root):
         raise AssertionError(f"expected an invalid handoff digest diagnostic: {cli}")
     archive = root / HANDOFF
     destination = root / "received"
-    first, second = "format1/bit.lock", "format3/bit.lock"
+    inputs = [f"{project}/{name}" for project in ("format1", "format3")
+              for name in ("bit.lock", "bit.project", "main.goose", "tests/", "tests/value_test.goose",
+                           "vendor/", "vendor/FORMAT", "vendor/objects/", "vendor/src/")]
+    src = "format3/vendor/src/"
     for names, reason in (
-        ([first, second], "differs from the producing job"),
-        ([first], "missing handoff lock"),
-        ([first, second, first], "unexpected handoff member"),
-        ([first, second, "format1/vendor/../extra"], "unexpected handoff member"),
+        (inputs, "differs from the producing job"),
+        (inputs[1:], "missing handoff member: format1/bit.lock"),
+        (["format1/bit.lock", "format3/bit.lock"], "missing handoff member"),
+        (inputs + [inputs[0]], "unexpected handoff member"),
+        (inputs + [src + "../extra"], "nonportable name"),
+        (inputs + [src + "aux.txt"], "nonportable name"),
+        (inputs + [src + "é", src + "e\u0301"], "unexpected handoff member"),
+        (inputs[:-1] + [src.rstrip("/")], "wrong handoff member type"),
+        (inputs + [src + "file", src + "file/child"], "missing or invalid handoff directory"),
     ):
         with tarfile.open(archive, "w") as tar:
             for name in names:
-                tar.addfile(tarfile.TarInfo(name))
+                member = tarfile.TarInfo(name.rstrip("/"))
+                if name.endswith("/"):
+                    member.type = tarfile.DIRTYPE
+                tar.addfile(member)
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        if names == [first, second]:
+        if names == inputs:
+            unpack(archive, digest, root / "valid")
             archive.write_bytes(b"changed after upload")
         try:
             unpack(archive, digest, destination)

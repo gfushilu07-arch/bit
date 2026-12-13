@@ -74,6 +74,16 @@ def exact_children(path, expected):
         raise ValueError(f"wrong entries under {path}: missing {sorted(expected - names)}, extra {sorted(names - expected)}")
 
 
+def portable_key(name):
+    """Compare one portable Git or transfer path component before writing it."""
+    key = unicodedata.normalize("NFC", name.casefold())
+    if (not name or name.endswith((" ", ".")) or key in (".git", ".gitattributes")
+            or re.search(r'[\x00-\x1f<>:"/\\|?*]', name)
+            or re.fullmatch(r"con|prn|aux|nul|(?:com|lpt)[1-9¹²³]", key.split(".")[0].rstrip(" "))):
+        raise ValueError(f"nonportable name: {name!r}")
+    return key
+
+
 def tree_entries(raw, width):
     """Decode one verified Git tree before using any of its names on disk."""
     entries, seen = {}, set()
@@ -85,11 +95,7 @@ def tree_entries(raw, width):
         if pos > len(raw):
             raise ValueError("truncated tree entry")
         name = leaf.decode("utf-8")
-        key = unicodedata.normalize("NFC", name.casefold())
-        if (not name or name.endswith((" ", ".")) or key in (".git", ".gitattributes")
-                or re.search(r'[\x00-\x1f<>:"/\\|?*]', name)
-                or re.fullmatch(r"con|prn|aux|nul|(?:com|lpt)[1-9¹²³]", key.split(".")[0].rstrip(" "))):
-            raise ValueError(f"nonportable name: {name!r}")
+        key = portable_key(name)
         if key in seen:
             raise ValueError(f"duplicate or case-colliding name: {name!r}")
         seen.add(key)

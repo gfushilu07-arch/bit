@@ -2,8 +2,8 @@
 shared library sends the sleeping thread SIGUSR1 every 2 ms, with a handler
 installed, which ends a nanosleep early (EINTR) whatever SA_RESTART says, as
 a profiler's SIGPROF or a SIGCHLD handler does. The sleep must last the
-300 ms asked for, built and under the JIT, while the handler runs many times
-on the sleeping thread."""
+300 ms asked for on every call, built and under the JIT. A slow ticker may
+need multiple observation windows to deliver enough signals."""
 import os
 import subprocess
 import tempfile
@@ -16,12 +16,14 @@ LIB_SUFFIX = ".dylib" if tc.IS_MACOS else ".so"
 LIBRARY_C = r'''
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 static pthread_t target, ticker;
-static volatile int running;
+static atomic_int running;
 static volatile sig_atomic_t handled;
 static long period_ns;
 
@@ -44,18 +46,19 @@ void sigt_start(int64_t us) {
     sa.sa_handler = on_signal;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_RESTART;
-    sigaction(SIGUSR1, &sa, NULL);
+    if (sigaction(SIGUSR1, &sa, NULL) != 0) abort();
     target = pthread_self();
     period_ns = (long)us * 1000;
     running = 1;
-    pthread_create(&ticker, NULL, tick, NULL);
+    if (pthread_create(&ticker, NULL, tick, NULL) != 0) abort();
 }
 
-/* No more signals; how many the handler took. */
+/* Don't count a signal that arrives while joining the ticker. */
 int64_t sigt_stop(void) {
+    sig_atomic_t count = handled;
     running = 0;
     pthread_join(ticker, NULL);
-    return handled;
+    return count;
 }
 '''
 
@@ -76,6 +79,25 @@ fn main() {
     print(slept, " ", stop());
 }
 """
+
+
+def check_signal_samples(run, how, argv):
+    # The ticker can run much less often than every 2 ms on a loaded host.
+    # Extend only the sampling period. Never retry a short sleep.
+    total = 0
+    for _ in range(4):
+        code, out, err = run(argv)
+        words = out.split()
+        if code != 0 or len(words) != 2:
+            raise RuntimeError(f"sleep signals: the {how} program exit {code}:\n{out}{err}")
+        slept, handled = map(int, words)
+        if slept < 300:
+            raise RuntimeError(f"sleep signals: the {how} program's sleep_ms(300) lasted "
+                               f"{slept} ms, through {handled} signals")
+        total += handled
+        if total >= 20:
+            return
+    raise RuntimeError(f"sleep signals: the {how} program received only {total} signals in four sleeps")
 
 
 def check_sleep_signals(exe, cc, base, *, jit):
@@ -107,12 +129,4 @@ def check_sleep_signals(exe, cc, base, *, jit):
             raise RuntimeError(f"sleep signals: goose build:\n{out}{err}")
         runners = [("built", [app])] + ([("JIT", [exe, "run", source])] if jit else [])
         for how, argv in runners:
-            code, out, err = run(argv)
-            words = out.split()
-            if code != 0 or len(words) != 2:
-                raise RuntimeError(f"sleep signals: the {how} program exit {code}:\n{out}{err}")
-            slept, handled = int(words[0]), int(words[1])
-            # Over 300 ms the ticker sends about 150; a loaded machine fewer.
-            if slept < 300 or handled < 20:
-                raise RuntimeError(f"sleep signals: the {how} program's sleep_ms(300) lasted "
-                                   f"{slept} ms, through {handled} signals")
+            check_signal_samples(run, how, argv)

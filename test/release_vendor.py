@@ -11,12 +11,14 @@ from project_vendor_format import discard, exercise, inventory, locked_sources, 
 from project_vendor_delivery import damage_checks, git_starts
 from project_snapshot import hide_git, isolated, run
 from release_target import check_release_target
+from vendor_format import portable_key
 
 
 HERE = Path(__file__).resolve().parent
 HANDOFF = "vendor-handoff.tar"
 PROJECTS = ("format1", "format3")
-INPUTS = ("bit.project", "bit.lock", "main.goose", "tests", "vendor")
+FILES = ("bit.project", "bit.lock", "main.goose")
+TREES = ("tests", "vendor")
 
 
 def produce(bit, archive):
@@ -27,10 +29,39 @@ def produce(bit, archive):
         exercise(bit, work)
         with tarfile.open(archive, "x") as tar:
             for project in PROJECTS:
-                for name in INPUTS:
+                for name in FILES + TREES:
                     tar.add(work / project / name, arcname=f"{project}/{name}")
     finally:
         discard(work)
+
+
+def check_members(tar):
+    # Check the entire inventory before creating even the first directory.
+    # Each project root is implicit. All lower directories are explicit.
+    required_files = {*FILES, "tests/value_test.goose", "vendor/FORMAT"}
+    required_dirs = {*TREES, "vendor/objects", "vendor/src"}
+    required = {f"{project}/{path}": path in required_dirs
+                for project in PROJECTS for path in required_files | required_dirs}
+    members = {}
+    seen = set()
+    for member in tar:
+        parts = member.name.split("/")
+        key = tuple(map(portable_key, parts))
+        if (len(parts) < 2 or parts[0] not in PROJECTS or key in seen
+                or not (member.isdir() or member.isfile())
+                or (member.name not in required and parts[1:3] not in (["vendor", "objects"], ["vendor", "src"]))):
+            raise ValueError(f"unexpected handoff member: {member.name}")
+        seen.add(key)
+        members[member.name] = member.isdir()
+    for name, is_dir in required.items():
+        if name not in members:
+            raise ValueError(f"missing handoff member: {name}")
+        if members[name] != is_dir:
+            raise ValueError(f"wrong handoff member type: {name}")
+    for name in members:
+        parent = name.rpartition("/")[0]
+        if parent not in PROJECTS and not members.get(parent):
+            raise ValueError(f"missing or invalid handoff directory: {parent}")
 
 
 def unpack(archive, digest, destination):
@@ -43,22 +74,7 @@ def unpack(archive, digest, destination):
             raise ValueError("vendor handoff differs from the producing job")
         src.seek(0)
         with tarfile.open(fileobj=src, mode="r:") as tar:
-            seen = set()
-            locks = {f"{project}/bit.lock" for project in PROJECTS}
-            for member in tar:
-                parts = member.name.split("/")
-                key = member.name.casefold()
-                if (len(parts) < 2 or parts[0] not in PROJECTS or parts[1] not in INPUTS
-                        or any(p in ("", ".", "..") for p in parts)
-                        or "\\" in member.name or ":" in member.name or key in seen
-                        or not (member.isdir() or member.isfile())):
-                    raise ValueError(f"unexpected handoff member: {member.name}")
-                if parts[1] not in ("tests", "vendor") and (len(parts) != 2 or not member.isfile()):
-                    raise ValueError(f"unexpected handoff member: {member.name}")
-                seen.add(key)
-                locks.discard(member.name)
-            if locks:
-                raise ValueError("missing handoff lock")
+            check_members(tar)
             tar.extractall(destination, filter="data")
 
 

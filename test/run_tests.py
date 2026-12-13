@@ -2624,12 +2624,14 @@ def main():
                            all(flag in out for flag in project_options), out + err))
         code, out, err = tc.run_capture([bit, "lock", "--help"])
         checks.append(("bit lock help", code == 0 and out.startswith("usage: bit lock") and
-                       "--update PACKAGE" in out and "--project FILE" in out, out + err))
-        checks.append(("goose file-mode help", all(flag not in pages for flag in project_options), ""))
+                       "--update PACKAGE" in out and "--project FILE" in out and
+                       "bit lock --recover" in out, out + err))
+        bit_only = project_options | {"--recover"}
+        checks.append(("goose file-mode help", all(flag not in pages for flag in bit_only), ""))
         hidden = {"--compile-shader", "--shader-source"}
         options = set(re.findall(r'arg == "(-[^"]+)"',
                                  (HERE.parent / "src" / "main.cpp").read_text(encoding="utf-8")))
-        missing = sorted(o for o in options - hidden - project_options if not re.search(re.escape(o) + r"\b", pages))
+        missing = sorted(o for o in options - hidden - bit_only if not re.search(re.escape(o) + r"\b", pages))
         checks.append(("help on every option", len(options) > 20 and not missing,
                        f"in no help: {missing}"))
         code, out, err = tc.run_capture([exe, "help", "build"])
