@@ -137,8 +137,14 @@ static FILE *gs_os_open_read(sl_u8 path) {
     return gs_os_fopen(p, "rb");
 }
 
-/* Appends up to max bytes. On a read error, roll back the builder. */
-static int64_t gs_os_read_stream(FILE *f, int64_t max, gs_rref out) {
+/* Commit the builder only on success. The stream's position, unlike the
+   builder, cannot in general be restored after a read error. */
+static int64_t gs_os_read_stream_checked(FILE *f, int64_t max, gs_rref out, gs_i64 *error) {
+    if (error) *error = 0;
+    if (max < 0) {
+        if (error) *error = EINVAL;
+        return -1;
+    }
     int64_t len = out.hdr->len;
     uint8_t *top = out.stk->top;
     uint8_t buf[65536];
@@ -146,17 +152,28 @@ static int64_t gs_os_read_stream(FILE *f, int64_t max, gs_rref out) {
     while (got < max) {
         int64_t left = max - got;
         size_t want = left < (int64_t)sizeof buf ? (size_t)left : sizeof buf;
+        errno = 0;
         size_t n = fread(buf, 1, want, f);
+        /* A short transfer can set the error indicator even with n > 0.
+           Save errno before querying the stream or doing another read. */
+        int code = errno;
+        if (ferror(f) || (!n && !feof(f))) {
+            out.hdr->len = len;
+            out.stk->top = top;
+            if (error) *error = code;
+            clearerr(f);
+            return -1;
+        }
         if (n == 0) break;
         gs_bld_append(out, buf, (int64_t)n);
         got += (int64_t)n;
-    }
-    if (ferror(f)) {
-        out.hdr->len = len;
-        out.stk->top = top;
-        return -1;
+        if (n < want && feof(f)) break;
     }
     return got;
+}
+
+static int64_t gs_os_read_stream(FILE *f, int64_t max, gs_rref out) {
+    return gs_os_read_stream_checked(f, max, out, NULL);
 }
 
 /* Tags consumed by file::error_kind. Only a positive CRT errno is meaningful. */
@@ -177,8 +194,10 @@ GS_API uint64_t gs_file_reader_open(sl_u8 path, gs_i64 *error) {
     return (uint64_t)(uintptr_t)f;
 }
 GS_API int64_t gs_file_reader_read(uint64_t token, int64_t max, gs_rref out) {
-    if (max < 0) return -1;
     return gs_os_read_stream((FILE *)(uintptr_t)token, max, out);
+}
+GS_API int64_t gs_file_reader_read_checked(uint64_t token, int64_t max, gs_rref out, gs_i64 *error) {
+    return gs_os_read_stream_checked((FILE *)(uintptr_t)token, max, out, error);
 }
 GS_API int64_t gs_file_reader_close(uint64_t token) {
     return fclose((FILE *)(uintptr_t)token) == 0 ? 0 : errno;

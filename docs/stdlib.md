@@ -12,6 +12,7 @@
 - [mat](#mat)
 - [quat](#quat)
 - [math](#math)
+- [file](#file)
 - [os](#os)
 - [ffi](#ffi)
 - [net — numeric IP addresses](#numeric-ip-addresses)
@@ -29,7 +30,7 @@
 </details>
 
 This reference covers `std`,
-`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `os`, `ffi`, `binary`,
+`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `file`, `os`, `ffi`, `binary`,
 `sha256`, `base64`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
@@ -37,7 +38,7 @@ tree; use `--stdlib <dir>` or `GOOSE_STDLIB` to select another location.
 Everything is written in Goose except the following parts, all reached
 through `extern fn` (spec §7.10):
 
-* the C behind `os` (`src/runtime/runtime_os.h`);
+* the C behind `file` and `os` (`src/runtime/runtime_os.h`);
 * the byte search behind `std`'s `find_any` and `find_pair`
   (`src/runtime/runtime_impl.h`);
 * `std`'s `popcount`, `clz` and `ctz`, and `ffi`'s two copies
@@ -1191,6 +1192,51 @@ for an infinity. `NAN`'s sign is unspecified.
 
 The libm functions are `extern fn`s and the ones above keep no bounds
 check, so a `checkfree` function (spec §7.14) can call any of math.
+
+## file
+
+In Sunbit, `file::open_reader` opens a binary stream. The success arm owns
+one Reader. Each read borrows it for the duration of the call. Close it
+exactly once, including on early return.
+
+```goose
+import file;
+
+fn inspect(path: const u8[:]) {
+    match file::open_reader(path) {
+        OpenError code => { print("open failed ", code); },
+        Opened reader => {
+            defer file::close(take reader);
+            var bytes: u8[>..] = [];
+            match file::read_into_checked(reader, bytes, 4096) {
+                Data part => { print("read ", part.len); },
+                Eof => { print("empty file"); },
+                ZeroLimit => { print("read skipped"); },
+                InvalidLimit => { print("negative limit"); },
+                ReadError error => { print(file::error_kind(error.code), " ", error.code); },
+            }
+        },
+    }
+}
+```
+
+Both read functions append at most `max` bytes to a resizable byte array.
+The default is 65536. Only a successful, positive count changes the array.
+
+| Outcome | `file::read_into_checked` returns `file::ReadResult` | `file::read_into` returns `i64` |
+| --- | --- | --- |
+| Bytes available, including a short final read | `Data` with the number appended in `len` | Number appended |
+| Positive limit, EOF before any data | `Eof` | 0 |
+| Zero limit, no stream access | `ZeroLimit` | 0 |
+| Negative limit, no stream access | `InvalidLimit` | -1 |
+| Read failed, even after some bytes arrived | `ReadError` with the host's CRT `errno` in `code`, or 0 if unavailable | -1 |
+
+On a read error, the runtime restores the array's original bytes and length
+and clears the stream's error indicator. It cannot restore the stream position.
+To verify an entire file after an error, reopen it and restart the digest.
+Use `file::error_kind(error.code)` for synchronous errors. Unknown codes
+and 0 map to `ErrorKind.Other`. See the [reader tests](../test/stdlib/file_read_checked.goose)
+and [sumcheck](../examples/sumcheck/main.goose).
 
 ## os
 

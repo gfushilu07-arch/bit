@@ -6,12 +6,13 @@ struct Reader { token: u64 }
 struct Writer { token: u64 }
 enum CreateResult { Created { value: linear Writer }, CreateError { code: i64 } }
 enum OpenResult { Opened { value: linear Reader }, OpenError { code: i64 } }
+enum ReadResult { Data { len: i64 }, Eof, ZeroLimit, InvalidLimit, ReadError { code: i64 } }
 
 enum ErrorKind { Other, NotFound, AlreadyExists, PermissionDenied }
 
 extern fn errno_kind(code: i64) -> i64 = "gs_file_errno_kind";
 
-// Classify a synchronous open or close error. read_into's -1 carries no errno.
+// Classify a synchronous open, checked read or close error. read_into's -1 carries no errno.
 fn error_kind(code: i64) -> ErrorKind {
     let kind = errno_kind(code);
     if kind == 1 { return ErrorKind.NotFound; }
@@ -22,6 +23,7 @@ fn error_kind(code: i64) -> ErrorKind {
 
 extern fn native_open(path: const u8[:], error: i64&) -> u64 = "gs_file_reader_open";
 extern fn native_read(token: u64, max: i64, out: u8[>..]&) -> i64 = "gs_file_reader_read";
+extern fn native_read_checked(token: u64, max: i64, out: u8[>..]&, error: i64&) -> i64 = "gs_file_reader_read_checked";
 extern fn native_close(token: u64) -> i64 = "gs_file_reader_close";
 
 // Opens a binary file for reading. Match the result to receive the reader or the host error code.
@@ -40,9 +42,21 @@ fn finish_open(error: i64) -> OpenResult {
     return OpenResult.Opened { value: Reader { token: token } };
 }
 
-// Appends at most max bytes. Returns the count, zero at EOF, or -1 on failure.
+// Returns the appended count, zero at EOF or for max == 0, or -1 on failure.
 fn read_into(reader: const Reader&, out: u8[>..]&, max: i64 = 65536) -> i64 {
     return native_read(reader.token, max, out);
+}
+
+// Only Data changes out. ReadError carries the host errno (zero if unavailable).
+// A later read starts at the stream's current position, which may have advanced.
+fn read_into_checked(reader: const Reader&, out: u8[>..]&, max: i64 = 65536) -> ReadResult {
+    if max < 0 { return ReadResult.InvalidLimit; }
+    if max == 0 { return ReadResult.ZeroLimit; }
+    var error: i64 = 0;
+    let n = native_read_checked(reader.token, max, out, error);
+    if n < 0 { return ReadResult.ReadError { code: error }; }
+    if n == 0 { return ReadResult.Eof; }
+    return ReadResult.Data { len: n };
 }
 
 // Consumes the reader even if closing fails. Returns zero on success or a host error code.

@@ -56,9 +56,21 @@ fn decode_record(line: const u8[:], expected: u8[32]&) -> bool {
     return true;
 }
 
-enum Verdict { Verified, Mismatch, OpenError { code: i64 }, ReadError, CloseError { code: i64 } }
+enum Verdict { Verified, Mismatch, OpenError { code: i64 }, ReadError { code: i64 }, CloseError { code: i64 } }
 struct Work { slot: i64, expected: u8[32], path: u8[] }
 struct Finished { slot: i64, verdict: Verdict }
+
+// Both loops use fixed positive limits. Keep the failure separate from its
+// code, since a host can report a read error without supplying errno.
+fn read_count(result: file::ReadResult) -> i64, i64 {
+    match result {
+        Data part => { return part.len, 0; },
+        Eof => { return 0, 0; },
+        ReadError error => { return -1, error.code; },
+        ZeroLimit => { return -1, 0; },
+        InvalidLimit => { return -1, 0; },
+    }
+}
 
 fn hash_file(path: const u8[:], expected: u8[32]) -> Verdict {
     match file::open_reader(path) {
@@ -67,14 +79,15 @@ fn hash_file(path: const u8[:], expected: u8[32]) -> Verdict {
             var state = sha256::init();
             var bytes: u8[>..] = [];
             var n = 0;
+            var code = 0;
             loop {
                 bytes.resize(0, 0);
-                n = file::read_into(reader, bytes, 65536);
+                n, code = read_count(file::read_into_checked(reader, bytes, 65536));
                 if n <= 0 { break; }
                 sha256::update(state, bytes);
             }
             let closed = file::close(take reader);
-            if n < 0 { return Verdict.ReadError; }
+            if n < 0 { return Verdict.ReadError { code: code }; }
             if closed != 0 { return Verdict.CloseError { code: closed }; }
             if sha256::digest(state) == expected { return Verdict.Verified; }
             return Verdict.Mismatch;
@@ -87,7 +100,7 @@ fn report(name: const u8[:], verdict: Verdict) -> i64 {
         Verified => { write_stdout(str(name, ": OK\n")); return 0; },
         Mismatch => {},
         OpenError error => { write_stderr(str("sumcheck: ", name, ": cannot open (", error.code, ")\n")); },
-        ReadError => { write_stderr(str("sumcheck: ", name, ": read failed\n")); },
+        ReadError error => { write_stderr(str("sumcheck: ", name, ": read failed (", error.code, ")\n")); },
         CloseError error => { write_stderr(str("sumcheck: ", name, ": close failed (", error.code, ")\n")); },
     }
     write_stdout(str(name, ": FAILED\n"));
@@ -171,8 +184,13 @@ fn check_manifest(reader: linear file::Reader, manifest: const u8[:], directory:
 
     loop {
         bytes.resize(0, 0);
-        let n = file::read_into(reader, bytes, 8192);
-        if n < 0 { drain(); write_stderr(str("sumcheck: ", manifest, ": read failed\n")); status = 2; break; }
+        let n, code = read_count(file::read_into_checked(reader, bytes, 8192));
+        if n < 0 {
+            drain();
+            write_stderr(str("sumcheck: ", manifest, ": read failed (", code, ")\n"));
+            status = 2;
+            break;
+        }
         if n == 0 {
             if line.len != 0 { check_line(line); }
             else if number == 1 { write_stderr(str("sumcheck: ", manifest, ": empty manifest\n")); status = 2; }

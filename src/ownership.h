@@ -93,7 +93,7 @@ inline void TypeCheck::CheckResourceUses() {
             const bool write_at = IOFunction(sf, "write_at");
             if (application && write_at && use != AwaitOperand)
                 Error(n, "io::write_at must be awaited by the writer owner");
-            const bool read = read_at || FileFunction(sf, "read_into");
+            const bool read = read_at || FileFunction(sf, "read_into") || FileFunction(sf, "read_into_checked");
             const bool observe = taskapi && (sf->name == "request_cancel" || sf->name == "finished");
             const bool channelio = ChannelFunction(sf, "send") || ChannelFunction(sf, "recv");
             if (application && channelio && use != AwaitOperand)

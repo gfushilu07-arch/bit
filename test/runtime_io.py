@@ -8,6 +8,7 @@ line, longer than stdio's buffer; read_stdin(out, max) appending at most max
 bytes a call, past its 64 KB buffer too, and reading nothing for a max of 0;
 and on POSIX write_file_atomic keeping the permissions of the file it
 replaces."""
+import errno
 import os
 from pathlib import Path
 import stat
@@ -62,8 +63,69 @@ def reader_close_cases():
     ]
 
 
+def check_reader_failures(exe, base, cc, extra=(), *, traced_jit=False):
+    """Exercise the same FILE shim in standalone generated C and a traced JIT."""
+    fixtures = tc.REPO_ROOT / "test/runtime/fixtures"
+    source = fixtures / "file_read_failure.goose"
+    with tempfile.TemporaryDirectory(prefix="reader-fault-", dir=base) as tmp:
+        root = Path(tmp).resolve()
+        (root / "input.bin").write_bytes(b"a" * 65536 + b"Btail")
+        cfile = root / "program.c"
+        wrapper = root / "wrapped.c"
+        header = (fixtures / "reader_failure.h").as_posix()
+        tc.write_text(wrapper, f'#include "{header}"\n#include "program.c"\n')
+        app = root / ("reader" + tc.EXE_SUFFIX)
+        events, observed = root / "events", root / "observed.errno"
+        for level in (0, 2):
+            opt = f"-O{level}"
+            code, out, err = tc.run_capture([exe, opt, "--standalone", "-o", cfile, source])
+            if code:
+                raise RuntimeError(out + err)
+            ok, log = cc.compile(wrapper, app, opt=1 if extra else level, extra=extra)
+            if not ok:
+                raise RuntimeError(log)
+            commands = [[app]]
+            if traced_jit:
+                commands.append([exe, "run", opt, source, "--"])
+            for cmd in commands:
+                for mode in ("partial", "unknown", "legacy", "real"):
+                    events.unlink(missing_ok=True)
+                    observed.unlink(missing_ok=True)
+                    env = dict(os.environ, BIT_READER_EVENTS=str(events), BIT_READER_FAULT=mode)
+                    rc, out, err = tc.run_capture([*cmd, mode], cwd=root, env=env, timeout=30)
+                    trace = events.read_text().splitlines() if events.exists() else []
+                    if rc or err or trace != ["+1", "-1"]:
+                        raise RuntimeError(f"{cmd} {opt} {mode}: exit {rc}, events {trace}\n{out}{err}")
+                    if mode == "legacy":
+                        expected = "legacy\n"
+                    else:
+                        raw = int(observed.read_text()) if mode == "real" else (errno.EACCES if mode == "partial" else 0)
+                        kind = "PermissionDenied" if raw in (errno.EACCES, errno.EPERM) else "Other"
+                        expected = f"{raw} ErrorKind.{kind}\n"
+                    if out != expected:
+                        raise RuntimeError(f"{cmd} {opt} {mode}: expected {expected!r}, got {out!r}")
+
+            if traced_jit:
+                # The CLI must forward the actual CRT failure, even on hosts
+                # where opening a directory fails before a read can be tested.
+                manifest = tc.REPO_ROOT / "examples/sumcheck/bit.project"
+                (root / "SHA256SUMS").write_bytes(b"")
+                events.unlink(missing_ok=True)
+                observed.unlink(missing_ok=True)
+                env = dict(os.environ, BIT_READER_EVENTS=str(events), BIT_READER_FAULT="real")
+                rc, out, err = tc.run_capture(
+                    [exe, "run", opt, "--locked", "--offline", "--project", manifest, "--"],
+                    cwd=root, env=env, timeout=60)
+                trace = events.read_text().splitlines() if events.exists() else []
+                raw = int(observed.read_text()) if observed.exists() else 0
+                if (rc != 2 or out or not raw or trace != ["+1", "-1"] or
+                        err != f"sumcheck: SHA256SUMS: read failed ({raw})\n"):
+                    raise RuntimeError(f"sumcheck {opt}: exit {rc}, errno {raw}, events {trace}\n{out}{err}")
+
+
 def check_reader_closes(exe, base, cc, extra=(), *, traced_jit=False):
     """Observe the C library calls independently of the language's ownership checks."""
+    check_reader_failures(exe, base, cc, extra, traced_jit=traced_jit)
     with tempfile.TemporaryDirectory(prefix="reader-closes-", dir=base) as tmp:
         root = Path(tmp).resolve()
         generated = root / "program.c"
@@ -253,4 +315,4 @@ if __name__ == "__main__":
     parser.add_argument("--traced-jit", type=Path, required=True, help="bit built with test/reader_trace.cmake")
     args = parser.parse_args()
     check_reader_closes(args.traced_jit.resolve(), None, tc.test_cc("native"), traced_jit=True)
-    print(f"{len(reader_close_cases())} Reader traces matched on JIT and native at -O0/-O2")
+    print(f"Reader error cases and {len(reader_close_cases())} close traces matched on JIT and native at -O0/-O2")

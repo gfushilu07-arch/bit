@@ -4632,6 +4632,7 @@ R"GSRT(GS_API uint8_t gs_os_read_file(sl_u8 path, gs_rref out);
 GS_API uint64_t gs_file_reader_open(sl_u8 path, gs_i64 *error);
 GS_API int64_t gs_file_errno_kind(int64_t code);
 GS_API int64_t gs_file_reader_read(uint64_t token, int64_t max, gs_rref out);
+GS_API int64_t gs_file_reader_read_checked(uint64_t token, int64_t max, gs_rref out, gs_i64 *error);
 GS_API int64_t gs_file_reader_close(uint64_t token);
 extern uint64_t gs_uv_backend_token(void);
 extern uint64_t gs_uv_stop_token(void);
@@ -4763,10 +4764,10 @@ GS_API uint8_t gs_os_random_bytes(sl_u8 out);
    but declared here like the other os primitives, so that no prototype is
    emitted for it. For generated code only, whose callers write back their
    cached tops first; C called from Goose must not call it. 0 means an OS
-   request failed; a top outside its region panics. */
-GS_API uint8_t gs_trim_memory(void);
 )GSRT"
-R"GSRT(/* The shortest digits of a finite double, by magnitude: the ones print
+R"GSRT(   request failed; a top outside its region panics. */
+GS_API uint8_t gs_trim_memory(void);
+/* The shortest digits of a finite double, by magnitude: the ones print
    writes (runtime_impl.h's gs_float_digits), into dig, which holds at least
    17. Their count, and in *point the power of ten they are a fraction of:
    they spell 0.d1 d2 ... * 10^*point. 0 for zero, NaN and the infinities.
@@ -4939,8 +4940,14 @@ R"GSRT(static FILE *gs_os_open_read(sl_u8 path) {
 }
 
 )GSRT"
-R"GSRT(/* Appends up to max bytes. On a read error, roll back the builder. */
-static int64_t gs_os_read_stream(FILE *f, int64_t max, gs_rref out) {
+R"GSRT(/* Commit the builder only on success. The stream's position, unlike the
+   builder, cannot in general be restored after a read error. */
+static int64_t gs_os_read_stream_checked(FILE *f, int64_t max, gs_rref out, gs_i64 *error) {
+    if (error) *error = 0;
+    if (max < 0) {
+        if (error) *error = EINVAL;
+        return -1;
+    }
     int64_t len = out.hdr->len;
     uint8_t *top = out.stk->top;
     uint8_t buf[65536];
@@ -4948,17 +4955,29 @@ static int64_t gs_os_read_stream(FILE *f, int64_t max, gs_rref out) {
     while (got < max) {
         int64_t left = max - got;
         size_t want = left < (int64_t)sizeof buf ? (size_t)left : sizeof buf;
+        errno = 0;
         size_t n = fread(buf, 1, want, f);
+        /* A short transfer can set the error indicator even with n > 0.
+           Save errno before querying the stream or doing another read. */
+        int code = errno;
+        if (ferror(f) || (!n && !feof(f))) {
+            out.hdr->len = len;
+            out.stk->top = top;
+            if (error) *error = code;
+            clearerr(f);
+            return -1;
+        }
         if (n == 0) break;
         gs_bld_append(out, buf, (int64_t)n);
         got += (int64_t)n;
-    }
-    if (ferror(f)) {
-        out.hdr->len = len;
-        out.stk->top = top;
-        return -1;
+        if (n < want && feof(f)) break;
     }
     return got;
+}
+
+)GSRT"
+R"GSRT(static int64_t gs_os_read_stream(FILE *f, int64_t max, gs_rref out) {
+    return gs_os_read_stream_checked(f, max, out, NULL);
 }
 
 )GSRT"
@@ -4981,8 +5000,10 @@ GS_API uint64_t gs_file_reader_open(sl_u8 path, gs_i64 *error) {
     return (uint64_t)(uintptr_t)f;
 }
 GS_API int64_t gs_file_reader_read(uint64_t token, int64_t max, gs_rref out) {
-    if (max < 0) return -1;
     return gs_os_read_stream((FILE *)(uintptr_t)token, max, out);
+}
+GS_API int64_t gs_file_reader_read_checked(uint64_t token, int64_t max, gs_rref out, gs_i64 *error) {
+    return gs_os_read_stream_checked((FILE *)(uintptr_t)token, max, out, error);
 }
 GS_API int64_t gs_file_reader_close(uint64_t token) {
     return fclose((FILE *)(uintptr_t)token) == 0 ? 0 : errno;

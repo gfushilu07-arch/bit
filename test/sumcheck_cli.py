@@ -148,6 +148,18 @@ def check_sumcheck(exe, project=PROJECT, *, jit=True):
             sums.write_bytes(valid + b"\r\n" + empty)
             ok_output = filename + b": OK\nempty: OK\n"
             expect([manifest], 0, ok_output)
+            if os.name == "posix":
+                # Opening a directory for binary reads succeeds here, then
+                # fread fails. Both loops must report the original errno.
+                directory = assets / "directory"
+                directory.mkdir(exist_ok=True)
+                failure = f": read failed ({errno.EISDIR})\n".encode()
+                expect([manifest.replace("SHA256SUMS", "directory")], 2, b"",
+                       b"sumcheck: release files/directory" + failure)
+                sums.write_bytes(record(b"", b"directory") + b"\n" + empty)
+                expect(["--jobs", "2", manifest], 1, b"directory: FAILED\nempty: OK\n",
+                       b"sumcheck: directory" + failure)
+                sums.write_bytes(valid + b"\r\n" + empty)
             expect([manifest.replace("/", "\\")], 0, ok_output)
             expect([], 0, ok_output, cwd=assets)
             expect(["--jobs", "2"], 0, ok_output, cwd=assets)

@@ -192,6 +192,18 @@ Go 1.25 的系统调用错误可匹配通用权限、存在与缺失错误，同
 
 Windows 上从本次源码用 MSVC 19.44 构建编译器，权限用例在临时文件设置拒绝读取的 ACL，并以关闭备份特权的测试子进程执行。macOS 使用无读权限的临时文件。两端均运行 TinyCC JIT 和原生 `-O0/-O2`，以及注入短写、取消、关闭失败的驱动用例。[复验入口](../../test/filecopy_cli.py)
 
+### 同步读取错误与缓冲区回滚 · 2026-12-13
+
+[SUNB-60](https://multica.ai/sunbit/issues/01a26e9a-bef2-78bb-a302-c8ba65b914fb) 在 `0374eb2b` 的基础上增加 [`file::read_into_checked`](../stdlib.md#file)。它和 `read_into` 一样短借用具名 Reader。检查器按标准库声明身份识别借用，禁止调用方在求值后续实参时移走同一个 Reader。原整数接口、默认上限和旧 C 入口保留。新接口、编译器和运行时须一起更新，不改变工程锁。
+
+[Go 1.25 Reader](https://github.com/golang/go/blob/go1.25.0/src/io/io.go#L55-L77) 允许同时返回数据和错误，并明确零长度请求不能证明到达文件末尾。[Rust 1.90 Read](https://github.com/rust-lang/rust/blob/1.90.0/library/std/src/io/mod.rs#L735-L836) 区分单次读取和连续追加的错误约定。[Zig 0.15.2 Reader](https://github.com/ziglang/zig/blob/0.15.2/lib/std/Io/Reader.zig#L96-L123) 区分流结束与读取失败。Sunbit 保留现有按调用回滚的约定，用 `Data` 交付成功追加的长度，正上限下读完最后一小段也返回 `Data`。下一次正上限读取才返回 `Eof`。`ZeroLimit` 和 `InvalidLimit` 均不访问流。`ReadError.code` 直接携带错误码，调用方不必维护第二份状态。[Rob Pike 对错误值与迭代接口的讨论](https://go.dev/blog/errors-are-values)
+
+[POSIX fread](https://www.man7.org/linux/man-pages/man3/fread.3p.html) 和 [Microsoft CRT fread](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/fread?view=msvc-170) 都要求区分短读时的 EOF 和错误。每次调用前把 `errno` 置零，返回后立刻保存它，再检查流状态。即使本次返回了字节，也优先处理错误，恢复调用开始时的数组长度和数据栈顶，清除错误标志。若宿主没有提供错误码，保留 0 并归为 `Other`。错误发生后的文件位置可能不确定。重试允许继续使用句柄，校验完整文件需要重新打开。运行时仍使用原来的 64 KiB 临时缓冲区。
+
+参考[存储错误传播研究](https://www.usenix.org/legacy/event/fast08/tech/full_papers/gunawi/gunawi_html/)，回归从 C 运行库一直检查到命令输出。[夹具](../../test/runtime/fixtures/reader_failure.h) 在追加 65536 字节后模拟下一次读取同时返回 1 字节并报错，随后查询错误标志时故意改写 `errno`。预填的 7 字节含 NUL，回滚后验证原长度、逐字节内容、追加位置和再次读取。另用只写描述符触发真实读取错误，独立记录 CRT 原码，检查 [sumcheck](../../examples/sumcheck/main.goose) 的诊断、退出码和唯一一次关闭。故障模拟仅编入测试程序和[追踪版 JIT](../../test/reader_trace.cmake)。
+
+macOS arm64、Windows x64（MSVC 19.44）、Ubuntu 22.04 x64（WSL2）均用 JIT 和原生 `-O0/-O2` 运行[读取回归](../../test/runtime_io.py)。本轮三平台只写描述符返回的错误码均为 9，断言使用现场记录的值。中文和空格路径、空文件、跨块二进制数据和并行校验均通过。POSIX 另检查对目录读取时清单失败退出 2、归档失败退出 1 且继续下一项。追踪版复验命令见[宿主资源验收记录](sunbit-host-bundles-and-package-scopes.md)。
+
 ### 同步 Goose 时采用 linear · 2026-12-08
 
 维护者已确定 v1 前直接迁移到 `linear`，升级后的编译器拒绝类型限定符 `own`。下表列出本次采用的消费、借用和协程规则。分支、实施顺序、源码迁移和跨平台验收见[同步 Goose 052dc6ff 的实施方案](../superpowers/plans/2026-12-08-goose-upgrade.md)。

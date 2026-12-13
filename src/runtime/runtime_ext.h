@@ -427,6 +427,7 @@ GS_API uint8_t gs_os_read_file(sl_u8 path, gs_rref out);
 GS_API uint64_t gs_file_reader_open(sl_u8 path, gs_i64 *error);
 GS_API int64_t gs_file_errno_kind(int64_t code);
 GS_API int64_t gs_file_reader_read(uint64_t token, int64_t max, gs_rref out);
+GS_API int64_t gs_file_reader_read_checked(uint64_t token, int64_t max, gs_rref out, gs_i64 *error);
 GS_API int64_t gs_file_reader_close(uint64_t token);
 extern uint64_t gs_uv_backend_token(void);
 extern uint64_t gs_uv_stop_token(void);

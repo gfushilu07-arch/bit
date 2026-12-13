@@ -16,6 +16,12 @@ fn overlap(r: linear file::Reader) {
     file::read_into(r, bytes, { file::close(take r); 1 });
 }
 
+// error: cannot move a reader while the same call borrows it
+fn checked_overlap(r: linear file::Reader) {
+    var bytes: u8[>..] = [];
+    file::read_into_checked(r, bytes, { file::close(take r); 1 });
+}
+
 fn finish(r: linear file::Reader, n: i64) { file::close(take r); }
 fn escape() -> i64 { return 2 from parent; }
 // error: evaluate this possibly nonlocal call before transferring the resource

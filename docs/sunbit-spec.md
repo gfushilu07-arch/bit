@@ -98,11 +98,13 @@ Sunbit C1 支持顶层手动协程。声明 `coro fn f(...) yields Y -> R`，调
 
 工作区的同步文件接口可用 `import file;` 导入。`file::open_reader(path)` 返回 `file::OpenResult`，用 `match take result` 消费命名结果。成功分支绑定一个 `linear file::Reader`，失败分支绑定宿主错误码。把 Reader 传给消费形参或从函数返回时写 `take r`。调用 `file::read_into(r, bytes, max)` 可以短借用它。每条可达出口都须移交 Reader 或执行一次关闭，`defer file::close(take r);` 可以在当前作用域登记关闭。手动协程也可接收或取得 Reader。如果仍持有它，须在暂停前登记关闭。[文件接口](../stdlib/file.goose) · [带非局部返回和循环的可执行示例](../test/stdlib/file_reader.goose) · [资源检查与限制](design/sunbit-linear-resources-and-coroutines.md#r1-同步文件原型)
 
+源码版新增 `file::read_into_checked(r, bytes, max)`，默认上限为 65536 字节，沿用 `read_into` 的短借用规则。结果类型为 `file::ReadResult`。只要成功追加了字节，即使读到文件末尾也返回 `Data`，其中 `len` 是本次追加量。正上限下没有读到数据且已到末尾才返回 `Eof`。零上限返回 `ZeroLimit`，负上限返回 `InvalidLimit`，两者都不读取文件。读取失败返回 `ReadError`，其中 `code` 保存宿主 C 运行库的错误码，无法取得时为 0。只有 `Data` 改变缓冲区。错误发生前文件位置可能已改变，重新读取完整文件应从头打开。原有 `read_into` 签名保留，零上限和 EOF 都返回 0，非法上限和读取失败都返回 -1。[示例与结果对照](stdlib.md#file) · [故障回归](../test/runtime_io.py)
+
 在异步函数内，`await io::open_reader(path)` 返回与同步文件模块相同的拥有型打开结果，可直接匹配或绑定后用 `match take` 消费。调用方可直接 `await io::read_at(r, offset, max)`，按给定偏移读取已登记清理的 Reader。有效长度为 1 到 4096，默认 4096；返回 Data、Eof 或 ReadError。Data 中只有前 len 个字节是本次读取的内容。等待完成后，Reader 的顺序读取位置保持原值。取消须等宿主交还请求再执行资源清理。[定位读及其宿主契约](design/sunbit-coroutines.md#c4-已接通的文件定位读取)
 
 `await io::create_new(path)` 排他创建目标。成功时从 `Created writer` 领取 `linear file::Writer`，失败时从 `CreateError code` 取得宿主错误码。已存在的目标保留原内容。Writer 在暂停前须登记关闭。可写 `defer file::close(take writer);`，也可用 `defer status = file::close(take writer);` 将关闭结果存入可赋值的变量。退出登记所在的块后，外层可读取该值，0 表示成功。两种写法都只消费句柄一次。直接等待 `io::write_at(writer, offset, bytes)` 会借用 Writer 并保存调用时的字节。偏移非负，载荷为 1 至 4096 字节，尾偏移须能用 i64 表示。一次 `Written` 返回正数，调用方按实际字节数推进。`WriteError` 区分已知零进度和进度未知。取消若与已提交的写竞争，调用方先收到写结果，再在下一个检查点响应取消。升级时须一起更新编译器、标准库和原生 I/O 驱动。[可运行的复制工具](../examples/filecopy/README.md) · [进度与清理回归](../test/filecopy_cli.py)
 
-按产生错误的接口选择分类函数。同步打开和关闭用 `file::error_kind(code)`，异步打开、创建、定位读写用 `io::error_kind(code)`。两者都返回 `file::ErrorKind`，可以匹配 `NotFound`、`AlreadyExists`、`PermissionDenied`、`Other`。两个平台同类错误的原始数值可能不同，原始码仍可记录。零、无法识别的码和同步 `read_into` 的失败标记 -1 均可由对应接口归入 `Other`。写入失败时另行匹配 `error.progress` 以取得已知字节数或识别未知进度。[分类与平台映射](design/sunbit-linear-resources-and-coroutines.md#文件错误类别与写入进度--2026-12-04)
+按产生错误的接口选择分类函数。同步打开、`read_into_checked` 读取错误和关闭用 `file::error_kind(code)`，异步打开、创建、定位读写用 `io::error_kind(code)`。两者都返回 `file::ErrorKind`，可以匹配 `NotFound`、`AlreadyExists`、`PermissionDenied`、`Other`。两个平台同类错误的原始数值可能不同，原始码仍可记录。零、无法识别的码和同步 `read_into` 的失败标记 -1 均可由对应接口归入 `Other`。写入失败时另行匹配 `error.progress` 以取得已知字节数或识别未知进度。[分类与平台映射](design/sunbit-linear-resources-and-coroutines.md#文件错误类别与写入进度--2026-12-04)
 
 可用 `net::listen`、`accept` 和 `connect` 在所属执行器中领取 `linear net::Listener` 或 `linear net::Socket`。在等待前登记 `defer net::close(take peer);`，读、写与半关闭直接 await。写的成功结果带有实际字节数，已提交的写遇到取消时先交付进度，随后在下个检查点传播取消。[TCP 接口及验收](design/sunbit-coroutines.md#c4-的-tcp-接口)
 
