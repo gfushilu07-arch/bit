@@ -4,8 +4,9 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 from tempfile import TemporaryDirectory
+
+from release_project import run
 
 FIXTURES = Path(__file__).resolve().parent / "runtime" / "fixtures"
 MARK = b"sunbit-package: "
@@ -20,18 +21,18 @@ def program(case, entry):
     if case in ("joined", "joined-exit", "live"):
         wait = "    qget<i64>();\n" if case == "live" else ""
         worker = ("thread_fn worker() {\n    assert(qget<i64>() == 1);\n"
-                  "    life::life_event(3);\n    qput(true);\n" + wait + "}\n")
-        handshake = ("    let id = thread_spawn(worker);\n    qput(1);\n    assert(qget<bool>());\n")
+                  "    life::life_event(3);\n    assert(qput(true));\n" + wait + "}\n")
+        handshake = "    let id = thread_spawn(worker);\n    assert(qput(1));\n    assert(qget<bool>());\n"
         if case != "live":
-            handshake += "    thread_wait(id);\n"
+            handshake += "    assert(thread_wait(id));\n"
     end = "    life::life_event(2);\n    exit(7);" if case.endswith("exit") else "    life::life_event(1);"
     return ("import life;\n" + worker + f"fn main() {{\n    life::life_event({entry});\n" + handshake + end + "\n}\n")
 
 
 def invoke(root, env, command, code=0):
-    result = subprocess.run(command, cwd=root, env=env, capture_output=True, timeout=120)
-    if result.returncode != code:
-        raise RuntimeError(f"expected exit {code}: {result}")
+    # A stalled bit test can leave a worker blocked in qget. The release
+    # runner bounds the entire invocation, including the worker.
+    result = run(command, root, env, expected_code=code, timeout=120)
     events = [line[len(MARK):].decode("ascii") for line in result.stderr.splitlines() if line.startswith(MARK)]
     return result, events
 
@@ -100,6 +101,8 @@ def compare(bit, work):
             result, events = invoke(root, env, [bit, "build", *flags, "-o", binary])
             if events:
                 raise RuntimeError(f"building ran native code: {result}")
+            if lock.read_bytes() != original:
+                raise RuntimeError(f"{case} build changed bit.lock")
             for backend, command in (("native", [binary]), ("run", [bit, "run", *flags]),
                                      ("test", [bit, "test", "--jit", "--json", *flags])):
                 # Reuse the lock and native build cache, never a guest process.
@@ -109,8 +112,9 @@ def compare(bit, work):
                         report = json.loads(result.stdout)
                         row = dict(path="tests/hook_test.goose", status="failed" if status else "passed",
                                    exit_code=status)
-                        if (report.get("mode") != "run" or report.get("tests") != [row]
-                                or report.get("failed") != int(status != 0) or report.get("passed") != int(status == 0)):
+                        expected = dict(format=1, mode="run", tests=[row],
+                                        failed=int(status != 0), passed=int(status == 0))
+                        if report != expected:
                             raise RuntimeError(f"incorrect test status: {result}")
                     elif result.stdout:
                         raise RuntimeError(f"unexpected stdout: {result}")

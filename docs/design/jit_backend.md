@@ -277,6 +277,15 @@ host build passed the matrix and the [host sanitizer checks](../testing.md#check
 The [pure-thread regression](../../test/project_test_cli.py) still runs with an
 empty tool search path and a missing C compiler.
 
+The timeout covers the test worker as well as its parent. A delayed file
+write by a child reproduced the problem with a parent-only timeout. Compare
+[CPython 3.13.7](https://github.com/python/cpython/blob/v3.13.7/Lib/subprocess.py)
+with [LLVM lit 20.1.8](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/llvm/utils/lit/lit/util.py#L370-L379).
+The probe reuses the [release test runner](../../test/release_project.py#L44)
+to stop the process group on POSIX or the [process tree on Windows](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/taskkill).
+It checks the lock immediately after building, verifies the complete format 1
+test report, and checks the results of queue sends and worker joins.
+
 ## Follow-up work
 
 Remaining limitations and possible improvements, roughly ordered by their
