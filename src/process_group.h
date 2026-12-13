@@ -166,7 +166,8 @@ typedef struct { pid_t pid; } gs_group;
 
 static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
                           int out, int err) {
-#if !defined(POSIX_SPAWN_SETPGROUP) || !defined(WNOWAIT) || defined(SUNBIT_TEST_NO_PROCESS_GROUP)
+#if !defined(POSIX_SPAWN_SETPGROUP) || !defined(POSIX_SPAWN_SETSIGDEF) || \
+    !defined(POSIX_SPAWN_SETSIGMASK) || !defined(WNOWAIT) || defined(SUNBIT_TEST_NO_PROCESS_GROUP)
     return ENOTSUP;
 #else
     /* Group identity depends on retaining our waitable child. */
@@ -179,8 +180,16 @@ static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
     if (rc) return rc;
     rc = posix_spawn_file_actions_init(&io);
     if (!rc) {
+        /* Match the direct libuv runner. Neither ignored signals nor the
+           launching thread's signal mask should change a test's outcome. */
+        sigset_t defaults, blocked;
+        sigfillset(&defaults);
+        sigemptyset(&blocked);
         rc = posix_spawnattr_setpgroup(&attr, 0);
-        if (!rc) rc = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+        if (!rc) rc = posix_spawnattr_setsigdefault(&attr, &defaults);
+        if (!rc) rc = posix_spawnattr_setsigmask(&attr, &blocked);
+        if (!rc) rc = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP |
+                                               POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
         if (!rc && *cwd) {
 #if defined(__APPLE__) && MAC_OS_X_VERSION_MIN_REQUIRED >= 260000
             rc = posix_spawn_file_actions_addchdir(&io, cwd);

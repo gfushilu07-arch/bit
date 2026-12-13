@@ -200,6 +200,8 @@ POSIX 宿主若忽略 `SIGCHLD` 或设置 `SA_NOCLDWAIT`，组长可能被自动
 
 [`compiler_process`](../../test/compiler_process.cpp) 检查刚好到期、极大时限和禁用进程组支持的构建分支。[多工程回归](../../test/projtest_cli.py) 检查第一个工程确实已启动、超时后第二个工程仍通过。[升级回归](../../test/project_upgrade.py) 核对预览与采纳两次失败后清单和锁文件的字节及修改时间。
 
+复审时，父线程屏蔽或忽略 `SIGTERM` 会让受管程序发送给自身的终止信号失效，退出码变成 0。对照 [libuv 1.53 的启动属性](https://github.com/libuv/libuv/blob/v1.53.0/src/unix/process.c#L588-L598) 和 [CPython 3.14 的 POSIX 参数](https://github.com/python/cpython/blob/v3.14.0/Modules/posixmodule.c#L6728-L6755)，在创建子进程时设置默认信号处置和空信号掩码。调用线程保留原设置。`process_capture.py` 分别验证屏蔽和忽略两种情况，`compiler_process.cpp` 验证受管工作进程失败后父线程的设置保持不变。
+
 #### 供 CI 和 AI 工具读取的测试报告 · 2026-12-10
 
 [SUNB-31](https://multica.ai/sunbit/issues/01a25e49-d52b-72dd-a2a4-bb072b4edb62) 让调用方通过 `bit test --json` 和 `bit test --list --json` 取得可直接重跑的路径，无需解析人读的转义和报告文字。Go 1.25 的 test2json 为消费方区分测试动作和程序输出，CTest 3.31 为发现结果提供带版本的 JSON 对象。Sunbit 沿用已有的双流约定。在完成选择、执行和锁文件复核后，把带 `format` 版本的单个文档写入 stdout，程序日志仍实时发往 stderr。运行期间只额外保存各项的退出码，最终用驱动已有的 JSON 写入器序列化。文本模式保留原来的逐项报告。[Go test2json 实现](https://github.com/golang/go/blob/go1.25.0/src/cmd/internal/test2json/test2json.go) · [CTest 3.31 测试发现格式](https://cmake.org/cmake/help/v3.31/manual/ctest.1.html#show-as-json-object-model)

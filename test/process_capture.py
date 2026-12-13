@@ -117,6 +117,19 @@ def exercise(cmd, work, cwd, child, env, managed):
     capture(interpreter, [], timeout=0, expected="invalid")
     if os.name != "nt":
         capture(interpreter, [child, "signal"], expected="signaled", code=signal.SIGTERM)
+        # Give the native fixture a host's signal state. Only the launched
+        # child should get default dispositions and an empty mask.
+        if len(cmd) == 1:
+            old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
+            try:
+                capture(interpreter, [child, "signal"], expected="signaled", code=signal.SIGTERM)
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+            old_handler = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            try:
+                capture(interpreter, [child, "signal"], expected="signaled", code=signal.SIGTERM)
+            finally:
+                signal.signal(signal.SIGTERM, old_handler)
     # Hold the descendant until explicitly released *after* capture has
     # returned. No dependence on how much of a fixed sleep is left.
     marker = work / "marker"

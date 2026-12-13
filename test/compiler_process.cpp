@@ -20,6 +20,12 @@ using namespace goose;
 
 int main(int argc, char **argv) {
     if (argc == 2) {
+#ifndef _WIN32
+        if (!strcmp(argv[1], "--raise-term")) {
+            raise(SIGTERM);
+            return 23;  // Only reachable if the host mask or disposition leaked.
+        }
+#endif
         // End the child on a deadlock, so the parent can report a failure and
         // reap it. This is a test timeout, not a performance measurement.
         std::thread([] {
@@ -58,6 +64,17 @@ int main(int argc, char **argv) {
     assert(!expired.started && expired.timed_out);
     auto missing = RunProcessUntil({exe + ".missing"}, "", stderr, now() + std::chrono::seconds(5));
     assert(!missing.started && !missing.timed_out && !missing.output.empty());
+#ifndef _WIN32
+    sigset_t term, saved, observed;
+    sigemptyset(&term);
+    sigaddset(&term, SIGTERM);
+    auto previous = signal(SIGTERM, SIG_IGN);
+    assert(previous != SIG_ERR && !pthread_sigmask(SIG_BLOCK, &term, &saved));
+    auto raised = RunProcessUntil({exe, "--raise-term"}, "", stderr, now() + std::chrono::seconds(5));
+    assert(raised.started && !raised.timed_out && raised.code == EXIT_FAILURE);
+    assert(!pthread_sigmask(SIG_SETMASK, &saved, &observed) && sigismember(&observed, SIGTERM) == 1);
+    assert(signal(SIGTERM, previous) == SIG_IGN);
+#endif
     for (bool output_first : { false, true }) {
         auto result = RunProcess({ exe, output_first ? "--output-first" : "--stdin-first" },
                                  "", !output_first);
