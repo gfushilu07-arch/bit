@@ -193,6 +193,19 @@ that permits other byte sequences, such an entry has `"path":null` and a `path_b
 containing the unsigned bytes of the entire relative path. Either representation identifies
 the entry exactly for reruns.
 
+The [multi-project runner](../examples/projtest/README.md) preserves this representation
+inside each `report`. Only the outer manifest path uses `project_base64` when needed.
+On POSIX, a Python caller can rerun a single entry from the project directory by
+passing its original path as one argument, even if the name contains a newline.
+
+```python
+import subprocess
+
+def rerun(entry):
+    path = entry["path"] if entry["path"] is not None else bytes(entry["path_bytes"])
+    return subprocess.run(["bit", "test", "--locked", "--offline", "--json", path]).returncode
+```
+
 In run mode, each failed entry has `"status":"failed"` and the worker's nonzero exit code.
 The command exits 1 if any test fails and still emits the complete report.
 The runner compares the manifest and lock bytes after each worker, including the native build

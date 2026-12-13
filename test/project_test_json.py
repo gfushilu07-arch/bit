@@ -76,7 +76,9 @@ def check(bit, work):
             names = list(map(os.fsdecode, raw))
             report(suite("--list", *reversed(names)), [{"path": None, "path_bytes": list(p)} for p in raw],
                    listing=True)
-            report(suite(names[0]), [{"path": None, "path_bytes": list(raw[0]), "status": "passed", "exit_code": 0}])
+            for name in raw:
+                report(suite(os.fsdecode(name)), [
+                    {"path": None, "path_bytes": list(name), "status": "passed", "exit_code": 0}])
     if lock.read_bytes() != original:
         raise AssertionError("test reporting modified bit.lock")
     changer = "tests/change_test.goose"

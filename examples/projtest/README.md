@@ -11,6 +11,8 @@ Windows 使用 `-o projtest.exe`，在 PowerShell 中运行 `./projtest.exe .\pr
 
 工具先扫描整棵目录树，再启动第一个测试。广度优先枚举目录，同级条目按名称字节排序。目录符号链接和 Windows 目录联接会被跳过。每项的 `project` 是相对于 ROOT 的清单路径，`report.tests[].path` 则相对于该工程。POSIX 上无法表示成 UTF-8 的清单路径使用 `project: null` 和 `project_base64` 保存原始字节。
 
+测试文件名沿用 [`bit test --json` 格式 1](../../docs/packages.md#reading-a-json-test-report)。当文件名无法解码为 UTF-8 时，`path` 为 `null`，`path_bytes` 包含整个相对路径的字节，包括 `tests/`。重跑时直接用这些字节作参数，避免把两个不同名称都转换成替换字符。即使某项测试失败，`projtest` 也会保留完整报告中的路径、顺序、退出码和计数。
+
 ```json
 [{"project":"app/bit.project","status":"exited","code":0,"report":{"format":1,"mode":"run","tests":[{"path":"tests/ok_test.goose","status":"passed","exit_code":0}],"passed":1,"failed":0}}]
 ```

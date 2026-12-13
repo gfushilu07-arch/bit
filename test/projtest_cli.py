@@ -10,6 +10,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 PROJECT = Path(__file__).resolve().parents[1] / "examples/projtest"
+RAW_PATHS = (b"tests/\xfe_test.goose", b"tests/\xff_test.goose")
 
 
 def run(cmd, cwd, env, code=0):
@@ -17,6 +18,101 @@ def run(cmd, cwd, env, code=0):
     if r.returncode != code:
         raise AssertionError((cmd, r.returncode, r.stdout, r.stderr))
     return r
+
+
+def check_path_reports(bit, work, env, commands):
+    # Replay each fixture through a real child even where the filesystem
+    # cannot store these names. The fake bit reads its --project argument.
+    replay = work / ("replay.exe" if os.name == "nt" else "replay")
+    program = work / "replay.goose"
+    program.write_text("""import os;
+fn main() {
+    let argv = args();
+    var report: u8[>..] = [];
+    assert(read_file(argv[6], report));
+    write_stdout(report);
+}
+""")
+    run([bit, "build", program, "-o", replay], work, env)
+    root = work / "reports"
+
+    def fixture(name, data):
+        directory = root / name
+        directory.mkdir(parents=True)
+        (directory / "bit.project").write_text(data, encoding="utf-8")
+
+    def report(*paths):
+        tests = [dict(p, status="passed", exit_code=0) if isinstance(p, dict) else p for p in paths]
+        return dict(format=1, mode="run", tests=tests, passed=len(tests), failed=0)
+
+    good = report({"path": 'tests/空 格"\n_test.goose'},
+                  *({"path": None, "path_bytes": list(p)} for p in RAW_PATHS))
+    original = json.dumps(good, ensure_ascii=False)
+    fixture("valid", original)
+    valid = dict(project="bit.project", status="exited", code=0, report=good)
+    for cmd in commands:
+        result = run([*cmd, root / "valid", replay], work, env)
+        if json.loads(result.stdout) != [valid] or original.encode() not in result.stdout:
+            raise AssertionError(result)
+
+    raw = list(RAW_PATHS[0])
+    bad = [42, {}, {"path": ""}, {"path": None}, {"path_bytes": raw},
+           {"path": "tests/x_test.goose", "path_bytes": raw}, {"path": "tests/\\x_test.goose"},
+           {"path": "tests/x\0_test.goose"}, {"path": "tests/\ud800_test.goose"}]
+    # Keep the rest of the name valid, including an invalid UTF-8 byte.
+    for value in ([], None, "bytes", {"0": 255}, list(b"tests/x_test.goose"), [255],
+                  *[raw[:6] + [x] + raw[6:] for x in (-1, 256, 1.5, 1.0, "1", True, None, 0, 47, 92)]):
+        bad.append({"path": None, "path_bytes": value})
+    documents = [json.dumps(report(p)) for p in bad]
+    single = json.dumps(report({"path": None, "path_bytes": raw}))
+    for key in ("path", "path_bytes"):
+        documents.append(single.replace('"status":', f'"{key}": null, "status":'))
+    expected = []
+    for i, data in enumerate(documents):
+        name = f"bad-{i:02}"
+        fixture(name, data)
+        expected.append(dict(project=name + "/bit.project", status="exited", code=0, report=None))
+    expected.append(dict(valid, project="valid/bit.project"))
+    for cmd in commands:
+        result = run([*cmd, root, replay], work, env, 1)
+        if json.loads(result.stdout) != expected or result.stderr.count(b"no complete format-1") != len(documents):
+            raise AssertionError(result)
+
+
+def check_raw_paths(bit, work, env, commands, empty, locks):
+    root = work / "raw"
+    root.mkdir()
+    raw = b"project-\xff"
+    project = root / os.fsdecode(raw)
+    try:
+        project.mkdir()
+    except OSError as exc:
+        if exc.errno not in (errno.EINVAL, errno.EILSEQ):  # e.g. APFS requires UTF-8
+            raise
+        return
+    for name in ("bit.project", "bit.lock", "main.goose"):
+        shutil.copyfile(empty / name, project / name)
+    lock = project / "bit.lock"
+    locks[lock] = lock.read_bytes()
+    (project / "tests").mkdir()
+    for name in RAW_PATHS:
+        (project / os.fsdecode(name)).write_text("fn main() {}\n")
+    direct = [bit, "test", "--locked", "--offline", "--json", "--project", project / "bit.project"]
+    for code in (0, 1):
+        if code:
+            (project / os.fsdecode(RAW_PATHS[1])).write_text("fn main() { exit(7); }\n")
+        report = json.loads(run(direct, work, env, code).stdout)
+        tests = report["tests"]
+        if ([bytes(t["path_bytes"]) for t in tests] != list(RAW_PATHS)
+                or [t["exit_code"] for t in tests] != [0, 7 if code else 0]):
+            raise AssertionError(report)
+        expected = dict(project=None, project_base64=base64.b64encode(raw + b"/bit.project").decode(),
+                        status="exited", code=code, report=report)
+        for cmd in commands:
+            result = run([*cmd, root, bit], work, env, code)
+            if json.loads(result.stdout) != [expected]:
+                raise AssertionError((result, expected))
+    print("projtest: real non-UTF-8 project and test paths, passing and failing suites")
 
 
 def main():
@@ -31,9 +127,14 @@ def main():
         shutil.copytree(args.project, tool)
         lock_before = (tool / "bit.lock").read_bytes()
         env = dict(os.environ, SUNBIT_HOME=str(work / "empty-cache"), GIT_ALLOW_PROTOCOL="")
+        env.pop("SUNBIT_CACHE_DIR", None)
         native = work / ("projtest.exe" if os.name == "nt" else "projtest")
         flags = ["--project", tool / "bit.project", "--locked", "--offline"]
         run([bit, "build", *flags, "-O2", "-o", native], work, env)
+        debug = work / ("projtest0.exe" if os.name == "nt" else "projtest0")
+        run([bit, "build", *flags, "-O0", "-o", debug], work, env)
+        commands = [[native], [debug], [bit, "run", *flags, "-O0", "--"], [bit, "run", *flags, "-O2", "--"]]
+        check_path_reports(bit, work, env, commands)
         root = work / "projects"
         root.mkdir()
         first = 'A 空间 & name' if os.name == "nt" else 'A 空间 & "name"\n'
@@ -65,13 +166,8 @@ def main():
             subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", link, root], check=True, capture_output=True)
         else:
             link.symlink_to(root, target_is_directory=True)
-        bogus = work / ("bogus.exe" if os.name == "nt" else "bogus")
-        program = work / "bogus.goose"
-        malformed = json.dumps({"format": 1, "mode": "run", "tests": [42], "passed": 1, "failed": 0})
-        program.write_text("fn main() { print(" + json.dumps(malformed) + "); }\n")
-        run([bit, "build", program, "-o", bogus], work, env)
         try:
-            for cmd in ([native], [bit, "run", *flags, "-O0", "--"]):
+            for cmd in commands:
                 r = run([*cmd, root.name, bit], work, env, 1)
                 if json.loads(r.stdout) != direct or b"b-fail" not in r.stderr or b"nested/invalid" not in r.stderr:
                     raise AssertionError((r.stdout, r.stderr, direct))
@@ -82,9 +178,6 @@ def main():
                 item, = json.loads(absent.stdout)
                 if item["status"] != "start_error" or item["report"] is not None or item["code"] >= 0:
                     raise AssertionError(item)
-                malformed_run = run([*cmd, root / first, bogus], work, env, 1)
-                if json.loads(malformed_run.stdout) != [dict(project="bit.project", status="exited", code=0, report=None)]:
-                    raise AssertionError(malformed_run)
                 missing = run([*cmd, work / "missing", bit], work, env, 1)
                 if json.loads(missing.stdout) != [] or b"enumerate" not in missing.stderr:
                     raise AssertionError(missing)
@@ -94,25 +187,10 @@ def main():
             else:
                 link.unlink()
         if os.name != "nt":
-            raw_root = work / "raw"
-            raw_root.mkdir()
-            raw = b"project-\xff"
-            path = raw_root / os.fsdecode(raw)
-            try:
-                path.mkdir()
-            except OSError as exc:
-                if exc.errno not in (errno.EINVAL, errno.EILSEQ):  # e.g. APFS requires UTF-8
-                    raise
-            else:
-                for name in ("bit.project", "bit.lock", "main.goose"):
-                    shutil.copyfile(root / "nested/empty" / name, path / name)
-                result = run([native, raw_root, bit], work, env)
-                item, = json.loads(result.stdout)
-                if item["project"] is not None or base64.b64decode(item["project_base64"]) != raw + b"/bit.project":
-                    raise AssertionError(item)
+            check_raw_paths(bit, work, env, commands, root / "nested/empty", locks)
         if any(lock.read_bytes() != original for lock, original in locks.items()) or (tool/"bit.lock").read_bytes() != lock_before:
             raise AssertionError("a project lock changed")
-        print("projtest: native and JIT reports match four individual projects, failures, links and original locks")
+        print("projtest: native and JIT -O0/-O2 verified path reports, failures, links and original locks")
 
 
 if __name__ == "__main__":

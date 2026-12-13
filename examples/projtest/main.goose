@@ -55,6 +55,54 @@ fn utf8_text(s: const u8[:]) -> bool {
     return true;
 }
 
+// Match bit test's rerunnable tests/NAME_test.goose paths in either encoding.
+fn test_path(path: const u8[:]) -> bool {
+    let prefix = "tests/";
+    if !starts_with(path, prefix) || !ends_with(path, "_test.goose") { return false; }
+    for b in path[prefix.len..] {
+        if b == 0 || b == '/' || b == '\\' { return false; }
+    }
+    return true;
+}
+
+fn valid_test_path(item: json::Node&) -> bool {
+    // A missing member differs from an explicit JSON null. Reject duplicates
+    // so consumers cannot disagree about which path to rerun.
+    var path: json::Node? = null;
+    var raw: json::Node? = null;
+    var field = item.first;
+    while field {
+        if field.key == "path" {
+            if path { return false; }
+            path .= field;
+        } else if field.key == "path_bytes" {
+            if raw { return false; }
+            raw .= field;
+        }
+        field .= field.next;
+    }
+    guard path else { return false; }
+    match path.val {
+        Str text => { return !raw && test_path(text.s) && utf8_text(text.s); },
+        Null => {},
+        _ => { return false; },
+    }
+    guard raw else { return false; }
+    match raw.val {
+        Arr => {},
+        _ => { return false; },
+    }
+    var bytes: u8[>..] = [];
+    var entry = raw.first;
+    while entry {
+        let b, integer = json::as_i64(entry);
+        if !integer || b < 0 || b > 255 { return false; }
+        bytes.push(b as u8);
+        entry .= entry.next;
+    }
+    return test_path(bytes) && !utf8_text(bytes);
+}
+
 fn valid_report(bytes: u8[:], code: i64) -> bool {
     if !utf8_text(bytes) { return false; }
     var nodes: json::Node[>..] = [];
@@ -75,10 +123,9 @@ fn valid_report(bytes: u8[:], code: i64) -> bool {
     var successes = 0;
     var valid = true;
     json::each(tests) { item =>
-        let path, has_path = json::as_string(json::member(item, "path"));
         let status, has_status = json::as_string(json::member(item, "status"));
         let exit_code, has_code = json::as_i64(json::member(item, "exit_code"));
-        if !has_path || path.len == 0 || !has_status || !has_code { valid = false; }
+        if !has_status || !has_code || !valid_test_path(item) { valid = false; }
         if exit_code == 0 {
             successes += 1;
             if status != "passed" { valid = false; }
