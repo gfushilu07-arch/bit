@@ -114,7 +114,7 @@ with `bit test --project path/to/bit.project --offline`. The default backend
 is JIT. Use `--native` to compile and execute each test with the system C
 compiler, including tests that start threads.
 
-From a source build that lists optimization levels in `bit help test`, run
+If `bit help test` lists optimization levels, run
 `bit test --native -O0 --locked --offline` to test without automatic inlining.
 Choose `-O0`, `-O1` or `-O2` with either backend. The last level on the command
 line applies to the application check and every selected test. These flags
@@ -402,7 +402,8 @@ after its workers exit.
 
 ### Exporting locked sources
 
-Use a source build of Sunbit 0.1 with Git on the exporting machine.
+Use [`snapshot-039c79b`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464) or a later compatible toolchain.
+The exporting machine also needs Git.
 Start with a project that has a reviewed `bit.lock`.
 
 ```sh
@@ -441,7 +442,7 @@ C compiler and system libraries remain separate.
 
 ### Using exported sources
 
-On the receiving machine, use a source build of `bit` and keep the original
+On the receiving machine, use the matching `bit` and keep the original
 `bit.lock` byte for byte. From the project directory, run any of the following.
 
 ```sh
@@ -940,7 +941,7 @@ any build script; pinning a version expresses trust in that code.
 
 ## 5. The cache
 
-In current source builds, `bit cache dir` prints the effective path and its
+Starting with candidate `snapshot-039c79b`, `bit cache dir` prints the effective path and its
 source. Check `bit help cache` for availability in an unpacked preview.
 `SUNBIT_HOME` still selects the user directory (default `~/.sunbit`).
 The compiler setting `cc` stays in its `config` file. The compatibility

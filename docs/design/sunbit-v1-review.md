@@ -2,7 +2,7 @@
 
 2026-12-09，维护者在 [Multica SUNB-12](https://multica.ai/sunbit/issues/01a25588-dccb-7991-906a-d3d2be2ec6c7) 的四平台验收通过后决定进入 **0.1**，暂不进入 v1 稳定化。维护者希望等 Sunbit 足以承担完整的开发需求后再评议 v1。CLI、解析器和文件处理是 0.1 已有证据的起点，不作为缩小 v1 目标的决定。
 
-源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前已验收的四份二进制标识为 `snapshot-10d9ee0`。保留这一标识以便核对下载件。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
+源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前已验收的四份二进制标识为 `snapshot-039c79b`。保留这一标识以便核对下载件。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
 
 | 范围 | 本轮可复验的行为 | 需要维护者界定的边界 |
 | --- | --- | --- |
@@ -11,6 +11,29 @@
 | 工程和包 | 工程清单格式 1 与格式 3 有回归，旧应用的原锁离线可用。路径、Git 和注册表已有各自的规则 | 分别定义旧清单的读取范围、锁格式如何升级、依赖更新与撤回如何通知、能否回退。注册表服务的运营保障另行界定 |
 | CLI 和 LSP | `bit` 是产品命令。独立进程同时检查 CLI JSON 和 LSP 在 UTF-8、UTF-16 下对清单、旧锁、资源移动的诊断位置。并行 `sumcheck` 保留清单顺序和退出码 | 区分命令、退出码、结构化字段和可能改善的诊断文案。机器接口的兼容策略应独立于编辑器插件 |
 | 平台和交付 | 候选面向 Windows x64、Linux x64、macOS arm64/x64，各自从下载件用原生工具链离线重建 | 公布支持的 OS 和 C 工具链下限、测试频率、支持期及修复流程。跨架构编译、裸机、嵌入式、移动端和更低 OS 版本不从四个下载件推断 |
+
+## snapshot-039c79b 四平台验收
+
+2026-12-13 · [SUNB-50](https://multica.ai/sunbit/issues/01a26976-6517-77f5-b43b-1c800cc41c96) · [源码 039c79b5](https://github.com/gfushilu07-arch/sunbit/commit/039c79b5fb1067db6ed70251c8d4413f76f069ee) · [CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072604927) · [下载候选及 SHA256SUMS](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)
+
+本轮依赖管理的最低已验收组合为 `snapshot-039c79b` 与包内标准库。下载后分别校验四个工具链和四份独立 `logq` 的摘要。归档中的 `bit`、`goose`、`logq`、`packidx` 架构与目标一致，独立 `logq` 与归档内的副本逐字节一致。每个归档中抽查的标准库、示例及文档共 80 个文件，均与源码修订一致。
+
+| 目标 | 内层工具链归档 SHA-256 | SQLite 版本整数 | 平台日志 |
+| --- | --- | --- | --- |
+| windows-x64 | `760e70570ed8ea3bc0d2e838013b0760a2391e14c1fafd4805f97fd912cbd8b2` | 3053004 | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464/job/150949405856) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464/job/150953906994) |
+| linux-x64 | `29858734def63a94a8cc4e941a5975b386e11ae15169bfaac75fb3a707ff5cf4` | 3037002 | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464/job/150949405671) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464/job/150953906958) |
+| macos-arm64 | `33d5be6d20b9efa6f676bad23b78804a54cd4bde32c7d80c25b883e34782e82f` | 3043002 | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464/job/150949405839) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464/job/150953907003) |
+| macos-x64 | `16bbfa6e22ec5351b505504df413d0d26627a2af627e4997928ff028bc1a3a67` | 3043002 | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464/job/150949405875) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464/job/150953906996) |
+
+**依赖交付。** 四个目标都收到了 Linux 生成的同一份格式 1 子模块工程和格式 3 注册表工程。传递包 SHA-256 为 `2e012f03b5401ec453cf05c274de5ed81a8365aa349284bf34adfd2fe3bd127d`，单独核验。接收端无 Git、空包缓存，原生和 JIT 均输出 `1`，两种测试后端均为 `1 passed, 0 failed`，损坏副本被拒绝，恢复后通过。精确依赖 `1.4.0` 保持不变，改为范围后 `1.6.0` 的行为回归在两种测试后端均被发现，原锁未变。[复验步骤和系统库要求](sunbit-vendor.md#sunb-50-候选验收)
+
+**Git 调用。** 四个平台各自运行[交付用例](../../test/project_vendor_delivery.py)。使用普通缓存执行一次 `bit check --locked --offline` 时，格式 1 和格式 3 的示例分别启动 Git 7 次和 4 次。使用 `--vendored` 后，两份示例在接收端的检查、运行、构建、测试和损坏恢复过程中均未启动 Git。次数只对应这两份依赖图。
+
+**升级和回退。** 四个平台分别从 [`snapshot-10d9ee0`](https://github.com/gfushilu07-arch/sunbit/actions/runs/48509949267) 升级到本候选，再切回旧版。三个阶段都保留三种格式的原锁并用普通缓存离线运行。旧工程 `logq` 返回 1、0，`packidx` 返回 12、439，有限服务 `countd` 回复 0、16、257，停机输出 `STOP 3 0`。回退前保留旧工具链和普通缓存。[回退命令](../packages.md#using-exported-sources)
+
+**复验。** 在 macOS arm64 上另用下载件按[重放命令](../testing.md#running-the-suite)复验，原锁、跨机导出和回退结果一致。`sumcheck --jobs 4` 验证全部八份文件，`--only` 能拒绝损坏的本机归档。Windows 托管图形用例使用软件 Vulkan。TLS 样例另行构建 Mbed TLS 4.1.2 后端，SQLite 使用各平台系统库。
+
+首轮 [CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49068305151) 因格式、驱动帮助归属及信号采样失败。修复后在以上新修订重跑两条工作流。仅生成候选，无版本标签和正式发布。
 
 ## snapshot-10d9ee0 四平台验收
 

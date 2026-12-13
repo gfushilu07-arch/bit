@@ -21,12 +21,12 @@ For CI and other tools, add `--json` to `bit deps` to read the
 [locked dependency graph](docs/packages.md#inspecting-locked-dependencies)
 without Git or a populated cache. Add `--tests` to include test dependencies.
 With an existing lock, [`bit vendor --locked`](docs/packages.md#exporting-locked-sources)
-exports application and test dependency sources from a source build.
+exports the sources of application and test dependencies.
 Use [`--vendored`](docs/packages.md#using-exported-sources) with `bit check`,
 `run`, `build`, `test` or `lsp` to verify and use that export without Git.
 Omit the option to keep using the normal package cache.
 
-The source-built [`bit add` and `bit remove`](docs/packages.md#adding-and-removing-dependencies)
+The [`bit add` and `bit remove`](docs/packages.md#adding-and-removing-dependencies)
 commands edit the manifest and resolve its lock without changing source files.
 In a trusted project, [`bit upgrade NAME`](docs/packages.md#previewing-one-dependency-update)
 tries a new selection in a copy, builds the application and runs both test
@@ -40,7 +40,7 @@ It creates the manifest, entry point and lock for an offline build. Add an entry
 With a multi-configuration generator, use the executable in `build/Release/`.
 An unpacked toolchain has `bit` and the standard library in the same directory.
 Native builds use a system C compiler. `SUNBIT_HOME` selects the user directory
-(default `~/.sunbit`). In the current source build, run `bit cache dir` to
+(default `~/.sunbit`). Run `bit cache dir` to
 inspect the active cache. Use `bit cache dir --set PATH` to keep packages and
 build files on another drive, or set `SUNBIT_CACHE_DIR` for one environment.
 The `goose` compatibility command uses `GOOSE_HOME`.
@@ -62,15 +62,16 @@ The [dbtables client](examples/dbtables/README.md) counts tables in an existing 
 ### Try a Sunbit candidate
 
 Sunbit has entered the 0.1 series. Fresh source builds report `0.1.0`.
-The verified candidate is `snapshot-10d9ee0`. Its `examples/countctl` client
-accepts IPv4 and IPv6 addresses, `examples/dbtables` queries the host SQLite
-library, and `bit test --json` reports locked project tests. All four targets
-rebuilt the examples offline. Add the unpacked directory to your PATH and
-follow the [countctl guide](examples/countctl/README.md).
-Sign in to GitHub to [download the candidate](https://github.com/gfushilu07-arch/sunbit/actions/runs/48509949267).
-The [archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-10d9ee0-四平台验收)
-identify the exact downloads. The [previous candidate](https://github.com/gfushilu07-arch/sunbit/actions/runs/48299809995) can rebuild
-the original finite-request service with its original lock.
+Sign in to GitHub to download the verified candidate [`snapshot-039c79b`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464).
+It includes cache relocation, dependency editing and upgrade previews.
+Use [`bit vendor --locked`](docs/packages.md#exporting-locked-sources) to
+export the dependencies of a locked project. Copy the project, including
+`bit.lock` and `vendor/`, to the receiving machine. Run `bit check --vendored`
+and keep `--vendored` on subsequent build and test commands.
+[Archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-039c79b-四平台验收)
+cover all four targets. To roll back to [`snapshot-10d9ee0`](https://github.com/gfushilu07-arch/sunbit/actions/runs/48509949267),
+keep the original lock and ordinary package cache. The older toolchain
+needs that cache for `--locked --offline`.
 
 Projects pinned to source that still uses `own` can use `snapshot-da4dbf1`
 with its bundled standard library. Keep a copy of the original lock when migrating

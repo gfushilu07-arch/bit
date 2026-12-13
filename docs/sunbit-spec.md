@@ -4,11 +4,13 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 同时通过源码 CI 和四平台下载件验收的首个 `linear` 工具链为 `snapshot-80ce965`。[候选与逐平台摘要](design/sunbit-project-packages.md#snapshot-80ce965-四平台候选验收)
 
-当前为 **0.1 阶段**，源码默认版本为 `0.1.0`，当前通过四平台验收的工具链为 [`snapshot-10d9ee0`](design/sunbit-v1-review.md#snapshot-10d9ee0-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
+当前为 **0.1 阶段**，源码默认版本为 `0.1.0`，当前通过四平台验收的工具链为 [`snapshot-039c79b`](design/sunbit-v1-review.md#snapshot-039c79b-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
 
 0.1 中，移动后访问、跨暂停点清理、线程消息与 C 借用分别由类型检查、执行器和外部 API 契约约束。[检查阶段与可运行的正反例](design/sunbit-safety-boundaries.md)
 
-源码构建的 `bit` 支持 [`bit vendor --locked` 与 `--vendored`](packages.md#using-exported-sources)，可以凭原锁离线编译、测试和跳转到定义。导出目录使用 `sunbit-vendor-v1`，工程锁仍沿用格式 1、2、3。回退到 `snapshot-10d9ee0` 时须保留普通依赖缓存，移除 `--vendored` 并使用 `--locked --offline`。导出功能的最低四平台候选仍待 [SUNB-50 验收](design/sunbit-vendor.md#sunb-50-候选验收)。
+`snapshot-039c79b` 是首个在四个平台通过 [`bit vendor --locked` 与 `--vendored` 验收](packages.md#using-exported-sources)的候选。接收端可凭原锁和导出目录离线编译、测试和跳转到定义。同一候选也通过了 `bit cache dir`、`bit deps`、`bit add`、`bit remove` 和 `bit upgrade` 的工程回归。
+
+导出目录使用 `sunbit-vendor-v1`，工程锁仍沿用格式 1、2、3。回退到 `snapshot-10d9ee0` 时须保留普通依赖缓存，移除 `--vendored` 并使用 `--locked --offline`。[交付与回退验证](design/sunbit-vendor.md#sunb-50-候选验收)
 
 ## 宿主句柄、包格式 3 与多线程 JIT 的最低候选
 
