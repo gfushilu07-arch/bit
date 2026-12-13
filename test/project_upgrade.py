@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import time
@@ -11,7 +12,110 @@ import time
 from packidx_cli import run
 
 
-def check(bit, work):
+def check_constraints(bit, manifest, env, published):
+    """SUNB-15: compare synthetic edge requirements against real, single-version locks."""
+    app, work = manifest.parent, manifest.parent.parent
+    lock = app / "bit.lock"
+    original = manifest.read_bytes(), lock.read_bytes(), lock.stat().st_mtime_ns
+    offline = dict(env, GIT_ALLOW_PROTOCOL="")
+    why = ["--json", "--why", "demojson"]
+
+    def inspect(*flags):
+        result = run([bit, "deps", "--project", manifest, *why, *flags], cwd=work, env=offline)
+        report = json.loads(result.stdout)
+        assert report["why"] == "demojson" and report["include_tests"] == bool(flags)
+        return report
+
+    # Derive each path from its own scope. Combining scopes first can
+    # invent paths when a shared package imports different modules.
+    prod, both = inspect(), inspect("--tests")
+    paths = {}
+    for scope, parent, graph in (("application", "bridge", prod), ("tests", "helpers", both)):
+        edges = [(e["from"], e["to"]) for e in graph["edges"] if scope in e["scopes"]]
+        assert edges == [(None, parent), (parent, "demojson")], edges
+        paths[scope] = " -> ".join([scope, *(target for _, target in edges)])
+    assert all(e["scopes"] == ["application"] for e in prod["edges"])
+    assert [e for e in both["edges"] if "application" in e["scopes"]] == prod["edges"]
+    release, = [p for p in both["packages"] if p["name"] == "demojson"]
+    assert release["scopes"] == {"application": "transitive", "tests": "transitive"}
+    assert release["kind"] == "release" and release["version"] == "1.4.0"
+    assert release["commit"] == published["1.4.0"]
+
+    # These pairs are test inputs only. No package can introduce a second
+    # release requirement in the format-3 manifest or in an import today.
+    inputs = Path(__file__).with_name("project_constraints.tsv")
+    header, *lines = inputs.read_text(encoding="utf-8").splitlines()
+    assert header == "application\ttests\tcandidates" and lines
+    cases = [line.split("\t") for line in lines]
+    requirements = sorted({req for a, b, _ in cases for req in (a, b)})
+    accepted = {req: set() for req in requirements}
+    probe = work / "probe"
+    probe.mkdir()
+    shutil.copyfile(app / "main.goose", probe / "main.goose")
+    shutil.copytree(app / "helpers", probe / "helpers")
+    config, pinned = probe / "bit.project", probe / "bit.lock"
+    template = manifest.read_text()
+    assert template.count('"^1.4.0"') == 1
+
+    def declare(requirement):
+        config.write_text(template.replace('"^1.4.0"', f'"{requirement}"'))
+
+    # Ask bit itself to check each declaration against each exact candidate
+    # at the same index commit. Do not reimplement MatchesRelease in Python.
+    snapshots = set()
+    for version, commit in published.items():
+        declare(version)
+        run([bit, "lock"], cwd=probe, env=env)
+        selected = pinned.read_bytes()
+        doc = json.loads(selected)
+        for scope in paths:
+            node, = [p for p in doc[scope]["packages"] if p["name"] == "demojson"]
+            assert (node["version"], node["registry"], node["commit"]) == (version, release["registry"], commit)
+            snapshots.add(node["indexCommit"])
+        for req in requirements:
+            declare(req)
+            result = subprocess.run([bit, "check", "--locked", "--offline"], cwd=probe,
+                                    env=offline, capture_output=True, timeout=120)
+            if result.returncode == 0:
+                accepted[req].add(version)
+            else:
+                assert result.returncode == 1 and b"is stale (demojson)" in result.stderr, result
+            assert pinned.read_bytes() == selected
+    assert len(snapshots) == 1
+
+    print("Synthetic edge requirements (test only), locked", release["version"])
+    for line, (left, right, expected) in enumerate(cases, 2):
+        common = accepted[left] & accepted[right]
+        outcome = ",".join(v for v in published if v in common) or "none"
+        diagnostic = (f"{inputs.name}:{line}  {paths['application']} {left} | "
+                      f"{paths['tests']} {right} | candidates: {outcome}")
+        assert outcome == expected, (diagnostic, expected)
+        print(" ", diagnostic)
+
+    # A shared version number cannot reconcile different registry identities.
+    declare(release["version"])
+    mixed = json.loads(original[1])
+    test_release, = [p for p in mixed["tests"]["packages"] if p["name"] == "demojson"]
+    test_release["registry"] = (work / "other-index").as_uri()
+    pinned.write_text(json.dumps(mixed))
+    rejected = run([bit, "deps", *why, "--tests"], cwd=probe, env=offline, code=1)
+    assert b"conflicting application and test sources for demojson" in rejected.stderr, rejected
+
+    # Also exercise a real failure in the lock writer, independently of the
+    # intersection experiment. Leave a usable copy of the old project.
+    pinned.write_bytes(original[1])
+    declare("^2.0.0")
+    before = config.read_bytes(), pinned.stat().st_mtime_ns
+    failed = run([bit, "lock", "--update", "demojson"], cwd=probe, env=env, code=1)
+    assert b"no active release of demojson satisfies ^2.0.0" in failed.stderr, failed
+    assert (config.read_bytes(), pinned.stat().st_mtime_ns) == before and pinned.read_bytes() == original[1]
+    config.write_text(template)
+    run([bit, "check", "--locked", "--offline"], cwd=probe, env=offline)
+    assert (manifest.read_bytes(), lock.read_bytes(), lock.stat().st_mtime_ns) == original
+    print("Different registries and missing release rejected. Original lock unchanged.", flush=True)
+
+
+def check(bit, work, *, constraints_only=False):
     app, index, lib = work / "示例 app", work / "index", work / "library"
     bridge, tests = work / "bridge", app / "tests"
     for directory in (app, index, lib, bridge, tests, app / "helpers"):
@@ -101,6 +205,10 @@ def check(bit, work):
     assert broken.stderr.count(b"FAIL tests/depth_test.goose") == 2 and b"depth_test.goose:7" in broken.stderr, broken
     assert b"\r\r\n" not in broken.stderr, broken
     assert b"--apply" not in broken.stdout
+    check_constraints(bit, manifest, env, {"1.4.0": first, "1.6.0": bad})
+    if constraints_only:
+        print("1.6.0: check and build passed, JIT and native tests both rejected depth 32")
+        return
     assert b"offline" in preview("--offline", code=1, settings=dict(env, GIT_ALLOW_PROTOCOL="")).stderr
     assert b"path package" in command("upgrade", "bridge", code=1).stderr
     assert b"no package" in command("upgrade", "missing", code=1).stderr
@@ -282,9 +390,17 @@ def check(bit, work):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("upgrade verification requires Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--keep-constraints", type=Path, metavar="DIR",
+                        help="run only the synthetic constraint and upgrade cases, retaining a new fixture directory")
     args = parser.parse_args()
-    with TemporaryDirectory() as tmp:
-        check(args.exe.resolve(), Path(tmp).resolve())
-    print("Sunbit isolated upgrade previews passed")
+    if args.keep_constraints:
+        args.keep_constraints.mkdir()
+        check(args.exe.resolve(), args.keep_constraints.resolve(), constraints_only=True)
+    else:
+        with TemporaryDirectory() as tmp:
+            check(args.exe.resolve(), Path(tmp).resolve())
+        print("Sunbit isolated upgrade previews passed")

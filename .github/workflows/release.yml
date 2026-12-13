@@ -287,6 +287,7 @@ jobs:
             /test/project_edit.py
             /test/project_transactions.py
             /test/project_upgrade.py
+            /test/project_constraints.tsv
             /test/project_vendor_delivery.py
             /test/project_vendor_format.py
             /test/project_vendored.py

@@ -163,7 +163,7 @@ python3 bench/project_snapshot.py --exe build/snapshot/bit
 
 [SUNB-15](https://multica.ai/sunbit/issues/01a25588-ee18-770e-b631-f468aee58d6b) · 多约束解析仍以真实冲突工程为启动条件
 
-当前格式 3 由根清单声明版本需求，普通 `bit lock` 保留满足声明且来源一致的旧选择。首次选择或 `bit lock --update 包名` 会根据索引选版。工程模式的检查、构建、测试和缓存换盘只消费锁定结果。将来若加入快捷加包命令，建议用户输入 `1.4.0` 时保持精确版本，显式写出 `^`、`~` 才采用范围。[现行规则](sunbit-host-bundles-and-package-scopes.md#包版本如何选择) · [复用旧锁](../../src/project_lock.h)
+当前格式 3 由根清单声明版本需求，普通 `bit lock` 保留满足声明且来源一致的旧选择。首次选择或 `bit lock --update 包名` 会根据索引选版。工程模式的检查、构建、测试和缓存换盘只消费锁定结果。[`bit add`](../packages.md#adding-and-removing-dependencies) 收到 `--version 1.4.0` 时保持精确版本，显式写出 `^`、`~` 才采用范围。[现行规则](sunbit-host-bundles-and-package-scopes.md#包版本如何选择) · [复用旧锁](../../src/project_lock.h)
 
 | 两条将来可能出现的需求 | 声明允许的候选 | 拟议处理 |
 | --- | --- | --- |
@@ -181,6 +181,44 @@ python3 bench/project_snapshot.py --exe build/snapshot/bit
 | `^1.4.0`，显式更新原锁 | 1.6.0 | 通过 | 失败 | 失败 |
 
 现有显式更新成功解析后会写锁，应用行为要另跑测试。版本号和 API 检查只能回答部分兼容性问题。上例的函数签名相同，必须运行使用该函数的程序才能发现行为变化。[Go 兼容性指南](https://go.dev/blog/module-compatibility) · [Go 生态实证研究](https://arxiv.org/abs/2309.02894) · [cargo-semver-checks 作者的 2025 年回顾](https://predr.ag/blog/cargo-semver-checks-2025-year-in-review/) · [Package Calculus v5](https://arxiv.org/abs/2602.18602v5)
+
+### 两条依赖路径的复验
+
+2026-12-13 · [SUNB-15](https://multica.ai/sunbit/issues/01a25588-ee18-770e-b631-f468aee58d6b)。从 `a5f20bff` 跟踪的 14 个工程读取原锁，用 `bit deps --json --tests` 检查应用和测试依赖。13 份锁为格式 1，1 份为格式 3。所有外部依赖都是路径包。例如 `packidx`、`packwhere` 和 `packstat` 各自引用 `packindex`，没有在同一工程中独立要求两个版本。
+
+**保留根清单选版规则。** 下面是合成的双路径实验。应用经 `bridge`、测试经 `helpers` 导入同一个 `demojson`。两条路径取自真实的 `bit deps` 输出，分别按作用域还原。独立约束来自[测试输入](../../test/project_constraints.tsv)的两列，只有[回归脚本](../../test/project_upgrade.py)读取它们。现行清单和源码导入语法不支持各包分别声明版本范围。
+
+在同一个本地 Git 索引提交上，脚本为 `1.4.0` 和 `1.6.0` 分别生成精确锁。每项需求单独写入隔离工程的根清单，用 `bit check --locked --offline` 查询当前锁能否满足它。只有明确指向 `demojson` 的过期锁诊断才算不匹配。对两边都通过的版本求交集，不自动升级。不同注册表即使包名和版本相同，也会在合并应用与测试来源时被拒绝。
+
+从仓库根目录运行以下命令。保留目录必须是新路径，内含示例、两个本地 Git 仓库及缓存。若只想运行回归并自动清理临时文件，去掉 `--keep-constraints` 及路径即可。
+
+```sh
+bit="$PWD/build/bit"
+work="$(mktemp -d)/case"
+python3 test/project_upgrade.py --exe "$bit" --keep-constraints "$work"
+app="$work/示例 app"
+"$bit" deps --project "$app/custom.project" --json --why demojson
+"$bit" deps --project "$app/custom.project" --json --why demojson --tests
+(
+  export SUNBIT_HOME="$work/home" SUNBIT_CACHE_DIR="$app/local cache"
+  export GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  "$bit" check --project "$app/custom.project" --locked --offline
+  "$bit" upgrade demojson --project "$app/custom.project"
+)
+```
+
+脚本验证六组输入并返回 0。以下两行是脚本输出，行号指向测试数据。实验索引只有两个版本，因此共同候选 `1.6.0` 只说明它在这份索引上满足两项声明。
+
+```text
+project_constraints.tsv:3  application -> bridge -> demojson 1.4.0 | tests -> helpers -> demojson ^1.6.0 | candidates: none
+project_constraints.tsv:4  application -> bridge -> demojson ^1.4.0 | tests -> helpers -> demojson ^1.6.0 | candidates: 1.6.0
+```
+
+最后一条 `bit upgrade` **预期返回 1**。保留工程的根清单为 `^1.4.0`，原锁为 `1.4.0`。升级预览对 `1.6.0` 的检查和构建通过，JIT、原生都在 `tests/depth_test.goose` 中拒绝深度 32。没有采纳 ID，原清单和原锁不变。另一个隔离用例用 `^2.0.0` 触发真实的选版失败并核对旧锁字节与修改时间。
+
+**适用边界。** 单个包的两项固定需求可以比较候选集合。若今后不同版本本身引入不同的依赖，某个局部选择可能令下游无解。到时应保留实际依赖图，再评估跨包回溯和冲突推导。[Cargo 0.91.0 解析器](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/reference/resolver.md) 与 [PubGrub 0.3.0 推导树](https://docs.rs/pubgrub/0.3.0/pubgrub/) 提供了这两类参考。[Go 最小版本选择](https://research.swtch.com/vgo-mvs) 假设最低版本需求，无法直接表达这里的精确固定和范围上界。实验依照 [Package Managers à la Carte v5](https://arxiv.org/abs/2602.18602v5) 区分约束满足和选择策略，复用现有驱动，不增加求解器依赖。
+
+**验证范围。** 使用 [`snapshot-039c79b` 下载件](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464) 运行本次新增的测试脚本，macOS arm64、macOS x64（Rosetta）、Windows x64（MSVC）和 Linux x64（Ubuntu 22.04 WSL）六组结果一致。macOS arm64 另跑完整升级、注册表、依赖查询、离线导出和独立 LSP 回归，格式 1、2、3 的原锁均可离线重建。这里记录的是用已有二进制复验，未生成新候选。
 
 ## 隔离预览与显式采纳
 
