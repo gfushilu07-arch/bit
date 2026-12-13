@@ -161,7 +161,7 @@ python3 bench/project_snapshot.py --exe build/snapshot/bit
 
 ## 选版与兼容性分开验证
 
-[SUNB-15](https://multica.ai/sunbit/issues/01a25588-ee18-770e-b631-f468aee58d6b) · 多约束解析仍以真实冲突工程为启动条件
+[SUNB-15](https://multica.ai/sunbit/issues/01a25588-ee18-770e-b631-f468aee58d6b) · [六组双路径实验](#两条依赖路径的复验)已完成，保留根清单选版，暂未引入独立的传递版本约束
 
 当前格式 3 由根清单声明版本需求，普通 `bit lock` 保留满足声明且来源一致的旧选择。首次选择或 `bit lock --update 包名` 会根据索引选版。工程模式的检查、构建、测试和缓存换盘只消费锁定结果。[`bit add`](../packages.md#adding-and-removing-dependencies) 收到 `--version 1.4.0` 时保持精确版本，显式写出 `^`、`~` 才采用范围。[现行规则](sunbit-host-bundles-and-package-scopes.md#包版本如何选择) · [复用旧锁](../../src/project_lock.h)
 

@@ -96,7 +96,7 @@ def check_handles(bit, root, env, target, run):
           flush=True)
 
 
-def check_package_scopes(bit, root, env, target, run):
+def check_package_scopes(bit, root, env, target, run, *, recovery=False):
     root.mkdir()
     env = dict(env, SUNBIT_HOME=str(root / "cache"), GOOSE_HOME=str(root / "cache"))
     check_test_scope(bit, root, env, run)
@@ -104,5 +104,6 @@ def check_package_scopes(bit, root, env, target, run):
     with patch.dict(os.environ, env, clear=True):
         check_handles(bit, root, env, target, run)
     signed = run([sys.executable, "-I", TESTS / "public_registry.py", "--exe", bit,
-                  "--scripts-dir", bit.parent / "scripts"], root, env, timeout=300)
+                  "--scripts-dir", bit.parent / "scripts", *(["--recovery"] if recovery else [])],
+                 root, env, timeout=300)
     print(signed.stdout.decode().strip(), flush=True)

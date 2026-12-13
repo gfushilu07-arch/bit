@@ -88,9 +88,23 @@ python3 test/release_project.py --assets dist --platform "$TARGET" --version "$V
   --vendor-sha256 "$(cut -d' ' -f1 dist/vendor-handoff.sha256)" \
   --previous-archive "$PREVIOUS" --upgrade-from previous/examples \
   --countd-baseline previous/examples/countd --require-threaded-jit \
-  --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency
+  --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
+  --require-reliability
 ```
 
+For SUNB-63, use the accepted `snapshot-039c79b` archive as `PREVIOUS`.
+Set `compare_previous` on the manual workflow to include the actual rollback.
+The [reliability checks](../test/release_reliability.py) build each archive's
+own `projtest` and run both readers against both compilers. They check an
+ordinary failure with exit code 124, preservation of byte paths by the new
+reader, rejection by the old reader and rejection of format 2 by both.
+They also exercise timeouts, process cleanup, named returns, handle transfers,
+checked reads, filecopy, native package callbacks and the bundled SQLite examples.
+Use a host with SQLite and a Git installation that supports SSH signing for
+the offline registry recovery exercise. Without a previous archive this only
+checks the current package.
+
+Omit `--require-reliability` when replaying `snapshot-039c79b` or earlier.
 For an older run without the transfer fixture, omit the checksum command and
 `--vendor-sha256`. An explicitly empty digest is an error. Run
 `python3 test/release_rollback.py` to check rejection before extraction.

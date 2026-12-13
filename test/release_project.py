@@ -227,7 +227,7 @@ def check_upgrade(bit, work, examples, target, env, *, previous_bit=None, source
 
 def exercise(package, work, assets, target, version, digests, require_threaded_jit, require_package_scopes,
              upgrade_from, require_preview=False, previous_archive=None, require_countd=False, require_stop=False,
-             require_concurrency=False, countd_baseline=None, vendor_sha256=None):
+             require_concurrency=False, countd_baseline=None, vendor_sha256=None, require_reliability=False):
     suffix = ".exe" if target == "windows-x64" else ""
     bit = package / ("bit" + suffix)
     check_release_target(bit, target)
@@ -280,6 +280,7 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
         check_preview(bit, work, env, target, run)
     if upgrade_from:
         check_upgrade(bit, work / "upgrade", upgrade_from, target, env)
+    require_package_scopes = require_package_scopes or require_reliability
     if require_threaded_jit or require_package_scopes:
         modules = ["stdlib/std.goose", "stdlib/os.goose"]
         if require_package_scopes:
@@ -289,7 +290,11 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
         check_threaded_project(bit, work, env, target)
     if require_package_scopes:
         from release_package_scopes import check_package_scopes
-        check_package_scopes(bit, work / "format 3", env, target, run)
+        check_package_scopes(bit, work / "format 3", env, target, run, recovery=require_reliability)
+    if require_reliability:
+        from release_reliability import check_reliability
+        previous = (previous_version, previous_bit) if previous_bit else None
+        check_reliability(bit, previous, work / "reliability", env, target, run)
     project = work / "hello"
     run([bit, "init", project], work, env)
     lock = project / "bit.lock"
@@ -382,6 +387,8 @@ def main():
                         help="require the compiler-free threaded project contract in this candidate")
     parser.add_argument("--require-package-scopes", action="store_true",
                         help="require format 3 locks, signed registry selection and linear handle bundles")
+    parser.add_argument("--require-reliability", action="store_true",
+                        help="require package scopes, restore, lifecycle, report, Reader and SQLite checks")
     parser.add_argument("--upgrade-from", type=Path, metavar="EXAMPLES",
                         help="rebuild logq and packidx from the original snapshot-80ce965 examples directory")
     parser.add_argument("--require-preview", action="store_true",
@@ -412,7 +419,7 @@ def main():
         exercise(package, work, assets, args.platform, args.version, digests,
                  args.require_threaded_jit, args.require_package_scopes, args.upgrade_from, args.require_preview,
                  args.previous_archive, args.require_countd, args.require_stop, args.require_concurrency,
-                 args.countd_baseline, args.vendor_sha256)
+                 args.countd_baseline, args.vendor_sha256, require_reliability=args.require_reliability)
 
 
 if __name__ == "__main__":

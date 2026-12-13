@@ -27,7 +27,11 @@ elif mode == "limit":
     time.sleep(5)
 elif mode == "slow":
     marker = Path(sys.argv[2])
-    marker.write_text("started")
+    # The leader may trigger group cleanup the instant marker.exists()
+    # succeeds. Publish only after the startup record has been closed.
+    pending = marker.with_suffix(".pending")
+    pending.write_text("started")
+    pending.replace(marker)
     for _ in range(1500):
         if marker.with_suffix(".release").exists():
             marker.write_text("finished")

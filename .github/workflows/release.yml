@@ -304,6 +304,28 @@ jobs:
             /test/codegen/async_bundle_cleanup.goose
             /test/expected/async_bundle_cleanup.out
             /test/release_project.py
+            /test/release_reliability.py
+            /test/projtest_cli.py
+            /test/project_test_timeout.py
+            /test/process_capture.py
+            /test/runtime/fixtures/process_capture.goose
+            /test/package_lifecycle.py
+            /test/runtime/fixtures/package_lifecycle.c
+            /test/runtime/fixtures/package_lifecycle.h
+            /test/lifetimes/named_return_roots.goose
+            /test/expected/named_return_roots.out
+            /test/codegen/async_bundle_handoff.goose
+            /test/expected/async_bundle_handoff.out
+            /test/errors_tc/from_mutual_replaced.goose
+            /test/stdlib/file_read_checked.goose
+            /test/expected/file_read_checked.out
+            /test/filecopy_cli.py
+            /test/sqlite_batch_cli.py
+            /test/sqlite_scopes.py
+            /test/extern_dylib.py
+            /test/runtime/fixtures/sqlite_scopes.c
+            /test/runtime/fixtures/sqlite_scopes.goose
+            /test/runtime/fixtures/sqlite_bind_lifetime.goose
             /test/release_target.py
             /test/release_package_scopes.py
             /test/packidx_cli.py
@@ -351,14 +373,16 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
           TARGET: ${{ matrix.platform }}
           ROLLBACK_ARCHIVE: ${{ steps.rollback.outputs.archive }}
+          COMPARE_PREVIOUS: ${{ inputs.compare_previous }}
           VENDOR_SHA256: ${{ needs.checksums.outputs.vendor_sha256 }}
         run: |
           extra=()
-          if [[ -n "$ROLLBACK_ARCHIVE" ]]; then
+          if [[ "$COMPARE_PREVIOUS" == true ]]; then
+            : "${ROLLBACK_ARCHIVE:?missing accepted rollback archive}"
             extra+=(--previous-archive "rollback/$ROLLBACK_ARCHIVE" --countd-baseline previous/examples/countd)
           fi
           python test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
-            --vendor-sha256 "$VENDOR_SHA256" \
+            --vendor-sha256 "$VENDOR_SHA256" --require-reliability \
             --require-threaded-jit --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
             --upgrade-from previous/examples "${extra[@]}"
         shell: bash

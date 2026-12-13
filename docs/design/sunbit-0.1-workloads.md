@@ -2,13 +2,24 @@
 
 [Multica SUNB-21](https://multica.ai/sunbit/issues/01a25a5b-7a62-7061-957a-339982f03333) 用独立客户端与原锁工程检验 0.1 的开发范围。以下记录区分源码回归、下载工具链实测和仍需验证的生产需求。2026-12-09 维护者决定继续 0.1，暂不进入 v1 稳定化。
 
-| 场景 | 现有证据、运行环境 | 已验证的结果和仍需验证的部分 |
+## 源码与下载件的能力对照
+
+2026-12-13 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6) · 已验收的下载件为 [`snapshot-039c79b`](sunbit-v1-review.md#snapshot-039c79b-四平台验收)。右栏列出此后至 `c1595519` 的源码变化和复验边界。新候选尚待四个平台分别下载验收。
+
+| 场景 | 已验收的下载件 | 当前源码和适用范围 |
 | --- | --- | --- |
-| CLI、解析和文件处理 | [四平台候选与回退](sunbit-v1-review.md#snapshot-97d00b2-四平台验收)，[filecopy 回归](../../test/filecopy_cli.py) | 原锁的 logq 和 packidx 升级、回退结果一致。文件独占创建、提前返回和关闭失败有专门回归。不能从这些路径推断所有第三方格式及设备均已覆盖。 |
-| 常驻 TCP 服务 | [countd](../../examples/countd/README.md)，[独立客户端](../../test/countd_service.py)，目标与结果见下节 | 可以反复接受连接、限制单次请求时长、拒绝超限输入并继续服务。按请求数正常退出已验证。[四平台候选](sunbit-v1-review.md#snapshot-cad2e06-四平台验收)已验证运维信号触发的有序退出。[三种系统的连续连接测量](../../bench/countd/README.md)未见句柄随批次累积。[并发回归](countd-bounded-concurrency.md)已覆盖四个在途连接、补位和满载停机。[四客户端实测](../../bench/countd/README.md#多客户端吞吐与延迟)给出了纯快速与混合负载的吞吐和快速请求 P95。TLS 及数天运行仍待验。 |
-| C 库互操作 | [动态库调用回归](../../test/extern_dylib.py)，[宿主 TCP 驱动测试](../../test/tcp_cli.py) | [Windows、Linux 和 macOS 的源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/48282303705) 包含动态库加载、缺失符号和显式释放测试。countd 通过标准库间接使用 libuv。[dbtables 的 SQLite 实测](../../examples/dbtables/README.md)覆盖四种目标的只读查询，以及 macOS arm64 的动态库升级与回退。跨线程回调和进程内卸载顺序仍待下游工程验证。 |
-| 工程测试与自动化 | [工程测试命令](../packages.md) · [JSON 报告回归](../../test/project_test_json.py) | 源码工具链可按文件选择测试、指定优化和调试模式，并输出格式版本 1 的 JSON。若测试子进程退出时清单或锁与初始快照不同，驱动终止并提示重跑。已有报告可供 CI 和 AI 工具读取。 |
-| 依赖交付 | [包作用域验收](../../test/release_package_scopes.py)，[原锁应用重建](../../test/release_project.py) | 四平台候选覆盖应用与测试依赖、签名索引和离线重建。跨组织运行注册表、密钥轮换与恢复仍由 [SUNB-14](https://multica.ai/sunbit/issues/01a25588-e910-7871-ab01-940c11909ecf) 跟踪，多约束选版由 [SUNB-15](https://multica.ai/sunbit/issues/01a25588-ee18-770e-b631-f468aee58d6b) 跟踪。 |
+| CLI 和文件处理 | 原锁 `logq`、`packidx` 可离线升级和回退。`filecopy` 排他创建目标 | [同步 Reader](../sunbit-spec.md) 区分 EOF、零上限和读取失败，失败时保留原缓冲区。[filecopy](sunbit-error-propagation.md) 在短写、失败和取消后报告已确认的进度 |
+| 测试与自动化 | `bit test --json` 输出格式 1，旧版 `projtest` 要求测试路径为字符串 | [新版 projtest](../../examples/projtest/README.md) 支持格式 1 的原始路径字节。[逐文件超时](../packages.md#testing-an-application) 配合 `--json=2` 可区分超时与程序主动退出 124。两版 `projtest` 均只读取格式 1 |
+| 借用与清理 | 已覆盖组合句柄解包、等待和取消 | [具名函数返回](../../test/lifetimes/named_return_roots.goose) 可借用调用方持有的切片，递归中改用局部存储仍会报错。[两个 Reader 的移交](sunbit-host-bundles-and-package-scopes.md#双-reader-的冷态移交与隐式等待) 保留先解包、逐项移交的规则 |
+| C 库与 SQLite | [dbtables](../../examples/dbtables/README.md) 覆盖只读查询，`blobput` 和 `blobget` 共享路径包 | [SQLite 回调](sunbit-sqlite-scopes.md) 限制连接和语句的借用范围，分别保留操作和清理错误。[C 包生命周期](jit_backend.md#native-package-lifetime) 的验证支持显式初始化和释放，依赖头文件构造器的程序应使用原生构建 |
+| 依赖交付 | 支持格式 3 的测试依赖、签名索引、显式升级和 [vendor 离线交接](sunbit-vendor.md#sunb-50-候选验收) | [六组双路径约束实验](sunbit-dependency-cache.md#两条依赖路径的复验) 完成，继续由根清单选版。精确版本 `1.4.0` 不会因另一条路径要求 `^1.6.0` 被替换。[注册表离线恢复](sunbit-registry-recovery.md) 已验证密钥交接、撤回历史、缺失源码和原锁重建，公共服务尚未部署 |
+| 常驻 TCP 服务 | [countd](../../examples/countd/README.md) 覆盖有界并发、请求超时、超限输入和在途停机。TLS 另有 [tlsecho](../../examples/tlsecho/README.md) 示例 | [SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) 单独跟踪固定构建的 48 小时实机长测。短时回归和加速负载均不计作连续 48 小时，示例 TLS 客户端也不代表 countd 提供 TLS 服务 |
+
+## 候选如何复验
+
+[Go 1.25 的 distpack](https://github.com/golang/go/blob/go1.25.0/src/cmd/distpack/test.go) 在写出归档前检查必要成员和意外文件。[Go 工具链复现说明](https://go.dev/blog/rebuild) 还区分了功能验证与重新构建出逐字节相同的工具链。Sunbit 当前核对下载摘要、架构、原锁及程序输出，未承诺编译器可逐字节复现。
+
+[候选工作流](../../.github/workflows/release.yml) 用 [download-artifact v4](https://github.com/actions/download-artifact/blob/v4/README.md) 按运行编号取回旧包，再按平台核对仓库中固定的 SHA-256。启用 `compare_previous` 后缺少旧归档即失败。[重放命令](../testing.md#running-the-suite) 中的 `--require-reliability` 会从解包目录构建工具，并用两版 `bit` 和各自随包的 `projtest` 交叉验证同一工程。原锁、回退、报告、超时、进程清理、句柄、SQLite 和离线恢复均有独立断言。省略旧包只验证当前工具链，不能据此确认升级和回退。
 
 ## countd 的设计取舍
 

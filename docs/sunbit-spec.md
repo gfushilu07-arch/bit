@@ -6,6 +6,8 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 当前为 **0.1 阶段**，源码默认版本为 `0.1.0`，当前通过四平台验收的工具链为 [`snapshot-039c79b`](design/sunbit-v1-review.md#snapshot-039c79b-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
 
+[源码与下载件的能力对照](design/sunbit-0.1-workloads.md#源码与下载件的能力对照)列出本轮源码新增的具名返回借用检查、受管子进程、同步读取结果和 SQLite 作用域规则。工程测试默认仍可使用 `--json` 生成格式 1 报告。逐文件超时的机器可读结果要求显式选择 [`--json=2`](packages.md#reading-a-json-test-report)。[升级与回退边界](design/sunbit-v1-review.md#源码升级与回退边界)
+
 0.1 中，移动后访问、跨暂停点清理、线程消息与 C 借用分别由类型检查、执行器和外部 API 契约约束。[检查阶段与可运行的正反例](design/sunbit-safety-boundaries.md)
 
 `snapshot-039c79b` 是首个在四个平台通过 [`bit vendor --locked` 与 `--vendored` 验收](packages.md#using-exported-sources)的候选。接收端可凭原锁和导出目录离线编译、测试和跳转到定义。同一候选也通过了 `bit cache dir`、`bit deps`、`bit add`、`bit remove` 和 `bit upgrade` 的工程回归。

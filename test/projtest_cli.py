@@ -20,7 +20,7 @@ def run(cmd, cwd, env, code=0):
     return r
 
 
-def check_path_reports(bit, work, env, commands):
+def build_replay(bit, work, env, runner=run):
     # Replay each fixture through a real child even where the filesystem
     # cannot store these names. The fake bit reads its --project argument.
     replay = work / ("replay.exe" if os.name == "nt" else "replay")
@@ -33,7 +33,12 @@ fn main() {
     write_stdout(report);
 }
 """)
-    run([bit, "build", program, "-o", replay], work, env)
+    runner([bit, "build", program, "-o", replay], work, env)
+    return replay
+
+
+def check_path_reports(bit, work, env, commands):
+    replay = build_replay(bit, work, env)
     root = work / "reports"
 
     def fixture(name, data):

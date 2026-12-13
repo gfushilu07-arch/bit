@@ -12,6 +12,16 @@
 | CLI 和 LSP | `bit` 是产品命令。独立进程同时检查 CLI JSON 和 LSP 在 UTF-8、UTF-16 下对清单、旧锁、资源移动的诊断位置。并行 `sumcheck` 保留清单顺序和退出码 | 区分命令、退出码、结构化字段和可能改善的诊断文案。机器接口的兼容策略应独立于编辑器插件 |
 | 平台和交付 | 候选面向 Windows x64、Linux x64、macOS arm64/x64，各自从下载件用原生工具链离线重建 | 公布支持的 OS 和 C 工具链下限、测试频率、支持期及修复流程。跨架构编译、裸机、嵌入式、移动端和更低 OS 版本不从四个下载件推断 |
 
+## 源码升级与回退边界
+
+[0.1 能力对照](sunbit-0.1-workloads.md#源码与下载件的能力对照)区分已验收的下载件、本轮源码和独立长测。升级时将 `bit` 与同包标准库一起切换，保留上一套工具链、应用源码及原锁。采用新接口的工程回退时应恢复相应的源码版本。
+
+- 通用自动化可继续使用 `bit test --json`。无法解码为 UTF-8 的路径需要能读取 `path_bytes` 的消费者。要区分超时与普通失败，直接使用 `bit test --timeout-ms 5000 --json=2`，并让接收方显式识别格式 2。[报告契约](../packages.md#reading-a-json-test-report)
+- 依赖 `file::read_into_checked` 或 `process::run_managed` 的程序使用新版标准库。迁移 SQLite 示例时一起更新 [blobput、blobget 和共享路径包](sunbit-sqlite-scopes.md)，连接和语句只在各自回调内使用。
+- 用 [候选重放命令](../testing.md#running-the-suite) 核对已锁工程。保留旧版编译器和同一份锁，依次运行旧版、升级版和旧版，分别比对 `logq`、`packidx` 和有限请求版 `countd`。
+
+**本地验证范围。** 2026-12-13 在 macOS arm64 解包 `c1595519` 的本地构建，与已验收的 `snapshot-039c79b` 交叉运行。三个阶段的 `logq` 输出 1、0，`packidx` 输出 12、439，有限版 `countd` 回复 0、16、257 并打印 `STOP 3 0`，原锁均未变。两版消费者均能保留普通失败的退出码 124，均拒绝格式 2。格式 1 的字节路径由新消费者保留，旧消费者拒绝。本地构建未启用音频、图形、物理和 UI 模块。四平台候选验收仍待完成。
+
 ## snapshot-039c79b 四平台验收
 
 2026-12-13 · [SUNB-50](https://multica.ai/sunbit/issues/01a26976-6517-77f5-b43b-1c800cc41c96) · [源码 039c79b5](https://github.com/gfushilu07-arch/sunbit/commit/039c79b5fb1067db6ed70251c8d4413f76f069ee) · [CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072604927) · [下载候选及 SHA256SUMS](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)
@@ -82,7 +92,7 @@
 
 ## 从上一个候选升级和回退
 
-将 `snapshot-9e1eecd` 和本轮归档解压到不同目录，各自保留随附的 `stdlib`、TinyCC 运行时和包。先用各自的 SHA256SUMS 检查下载件。取消自定义 `GOOSE_STDLIB`、`GOOSE_TCCLIB` 和 `GOOSE_RUNTIME` 覆盖。复制旧归档中的 `examples/logq` 到独立目录，保留原 `bit.project` 和 `bit.lock`。以下是 POSIX shell 的可复制示例；Windows 使用相应目录中的 `bit.exe` 和输出文件 `.exe`。
+以 SUNB-63 为例，将已验收的 `snapshot-039c79b` 和待验的新工具链解压到不同目录，各自保留随附的 `stdlib`、TinyCC 运行时和包。先用各自的 SHA256SUMS 检查下载件。取消自定义 `GOOSE_STDLIB`、`GOOSE_TCCLIB` 和 `GOOSE_RUNTIME` 覆盖。复制旧归档中的 `examples/logq` 到独立目录，保留原 `bit.project` 和 `bit.lock`。以下命令适用于 POSIX shell。Windows 使用相应目录中的 `bit.exe` 和输出文件 `.exe`。
 
 ```sh
 # OLD 和 NEW 分别指向同架构的两份已解包工具链，当前目录是旧版 logq 工程副本
@@ -95,7 +105,7 @@ printf '%s\n' '{"level":"error"}' '{"level":"info"}' > records.jsonl
 ./logq-back --level error --count records.jsonl
 ```
 
-三次均应输出 `1`，改查 `debug` 均应输出 `0`。原锁的 SHA-256 为 `5f1ab633055d2d6f990d4fbc4ef95cec1e3d4a2aecbc962341c7c22d617a4340`。自动验收还对旧 `packidx` 使用两个不同对象偏移，检查每阶段的源码、清单和锁字节。依赖新编译器特性的工程回退时，应同时恢复可在旧版构建的源码和原锁。[解包验收程序](../../test/release_project.py) · [上一候选下载](https://github.com/gfushilu07-arch/sunbit/actions/runs/48226504386)
+三次均应输出 `1`，改查 `debug` 均应输出 `0`。原锁的 SHA-256 为 `5f1ab633055d2d6f990d4fbc4ef95cec1e3d4a2aecbc962341c7c22d617a4340`。自动验收还对旧 `packidx` 使用两个不同对象偏移，检查每阶段的源码、清单和锁字节。依赖新编译器特性的工程回退时，应同时恢复可在旧版构建的源码和原锁。[解包验收程序](../../test/release_project.py) · [snapshot-039c79b 下载](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)
 
 ## 与 Rust 对照，优先补什么
 
@@ -105,6 +115,6 @@ printf '%s\n' '{"level":"error"}' '{"level":"info"}' > records.jsonl
 
 **以后评审 v1 时可先核对的部分。** 以 `logq`、`packidx`、`sumcheck` 用到的语言与标准库子集为起点，包括源程序能否通过检查、命令的输出和退出码、原锁能否在承诺的平台离线重建。对普通池的 `linear`、手动协程和异步任务，应由维护者分别选择稳定或实验性状态。继承的 [§5.5](../goose_spec.md#55-linear-handles-experimental) 和 [§7.16](../goose_spec.md#716-coro-fn-coroutines-experimental) 仍标为实验性，词法拼写可用及测试通过本身不会取消这个标记。
 
-**用于生产选型时的差距。** 项目已有私有和签名索引实现，跨组织公共注册表的运行、密钥轮换与恢复仍是 [SUNB-14](https://multica.ai/sunbit/issues/01a25588-e910-7871-ab01-940c11909ecf) 的条件任务。下游确实遇到多个传递依赖的版本约束时，再由 [SUNB-15](https://multica.ai/sunbit/issues/01a25588-ee18-770e-b631-f468aee58d6b) 验证解析策略。做长期维护的产品还需要明确哪个团队负责兼容性回归、平台回归和后续修复。[正式版任务 SUNB-13](https://multica.ai/sunbit/issues/01a25588-e266-7810-975b-1ed8c29f5c61) 要求维护者确认范围、平台和维护责任，并单独作出发布决定。
+**用于生产选型时的差距。** [SUNB-15 的双路径复验](sunbit-dependency-cache.md#两条依赖路径的复验) 已覆盖六组约束。现有工程继续用根清单选版，实验中的约束交集不能保证行为兼容，也没有启用传递依赖自动选版。[SUNB-14 的离线演练](sunbit-registry-recovery.md) 已验证管理员与发布者交接、索引和源码恢复、撤回及旧锁结果。跨组织服务仍需确认运营方，在部署环境实测镜像切换和撤回传播。做长期维护的产品还需要明确哪个团队负责兼容性回归、平台回归和后续修复。[正式版任务 SUNB-13](https://multica.ai/sunbit/issues/01a25588-e266-7810-975b-1ed8c29f5c61) 要求维护者确认范围、平台和维护责任，并单独作出发布决定。
 
 0.1 阶段由 [SUNB-21](https://multica.ai/sunbit/issues/01a25a5b-7a62-7061-957a-339982f03333) 先验证可开发哪些项目。已用 TCP 服务验证独立客户端、离线构建、请求失败后的清理和恢复。[各场景的证据与停止信号缺口](sunbit-0.1-workloads.md)。在后续 v1 评审中，由维护者根据项目需求判断完整性。Rust 源码和 crate 直接兼容、LLVM 后端及自举目前均未列作 0.1 的承诺。
