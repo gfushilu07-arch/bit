@@ -272,6 +272,10 @@ fn main() { var a: u8[2] = [65, 66]; print(first(a)); }
 
 设计对照了 [rustc 1.90.0 的区域推断](https://github.com/rust-lang/rust/blob/1.90.0/compiler/rustc_borrowck/src/region_infer/mod.rs)、[Rust 团队的 NLL 回顾](https://blog.rust-lang.org/2022/08/05/nll-by-default/) 和 [Wu 等人关于借用检查的预印本](https://arxiv.org/abs/2611.06319)。Sunbit 已有实参来源、分支合流和递归复查机制，本次复用这些信息，避免引入另一套约束求解器。用 `bit run` 和 `bit build` 分别以 `-O0`、`-O2` 运行[对照程序](../test/lifetimes/named_return_roots.goose)，核对[预期输出](../test/expected/named_return_roots.out)。[局部借用](../test/errors_tc/from_holder_escape.goose)、[递归换源](../test/errors_tc/from_recursive_static.goose)应在类型检查时失败。[CLI 与 LSP 位置校验](../test/sunbit_cli.py)同时检查修正后的诊断刷新。
 
+### 错误传播的用法建议 · SUNB-61
+
+连续操作都返回同一状态类型时，可以在最内层回调中用具名函数接收 `return result from steps`。让管理资源的外层函数收到完整的状态值，以便合并清理错误。异步写入先检查结果枚举并记录进度，再决定是否返回。两种用法沿用 §6.6 和 §7.9，`steps` 与 `require_ok` 是 SQLite 示例包中的普通函数。[可运行的写法与测量](design/sunbit-error-propagation.md)
+
 ## M2 · 借用视图的存储诊断
 
 2026-12-01。首项 M2 变更选取 §9.2 的直接存储错误。`logq` 在 `query_line` 内读取当行的 JSON 字段，返回匹配数。若要在外层容器中保存字段视图，被借用的字节必须至少活到该容器离开作用域。对应的最小反例把内层数组 `l` 的切片写入外层 `parts[0]`。在候选版 `c234588a` 上，开发者从赋值处得知 `l` 的寿命太短，还要自行找到目的地和内层块的边界。这个例子可以直接验收诊断。对另一个候选题“每块重新打开文件”，现有测量记录了整次查询的时间和峰值内存，尚需单独测出打开文件的开销。[应用](../examples/logq/query.goose) · [最小反例](../test/errors_tc/slice_element_inner_local.goose) · [M1 测量记录](superpowers/plans/2026-11-30-sunbit-preview.md)

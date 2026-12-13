@@ -19,6 +19,24 @@ fn path_detail(code: i64) -> const u8[:] {
     }
 }
 
+// Account for this completion before the next suspension, even on failure.
+fn record_write(result: io::WriteResult, done: i64&, length: i64) -> i64 {
+    match result {
+        Written written => {
+            done += written.count;
+            confirmed += written.count;
+            return 0;
+        },
+        WriteError error => {
+            match error.progress {
+                Known progress => { confirmed += progress.count; },
+                Unknown => { unconfirmed = length - done; },
+            }
+            return error.code;
+        },
+    }
+}
+
 async fn copy() -> i64 {
     var close_status: i64 = 0;
     match await io::open_reader(source) {
@@ -36,16 +54,9 @@ async fn copy() -> i64 {
                             Data part => {
                                 var done: i64 = 0;
                                 while done < part.len {
-                                    match await io::write_at(writer, confirmed, part.bytes[done..part.len]) {
-                                        Written result => { done += result.count; confirmed += result.count; },
-                                        WriteError error => {
-                                            match error.progress {
-                                                Known progress => { confirmed += progress.count; },
-                                                Unknown => { unconfirmed = part.len - done; },
-                                            }
-                                            return error.code;
-                                        },
-                                    }
+                                    let result = await io::write_at(writer, confirmed, part.bytes[done..part.len]);
+                                    let code = record_write(result, done, part.len);
+                                    if code != 0 { return code; }
                                 }
                             },
                         }

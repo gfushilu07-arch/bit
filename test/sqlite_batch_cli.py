@@ -80,7 +80,7 @@ def main():
             shutil.copytree(args.examples / name, w / name, ignore=shutil.ignore_patterns(".bit.lock.guard"))
         shutil.copytree(w / "blobget", w / "probe")
         shutil.copy2(ROOT / "test/runtime/fixtures/sqlite_bind_lifetime.goose", w / "probe/main.goose")
-        # The probe also declares two SQLite ABI functions in its own module.
+        # The probe also declares SQLite ABI functions in its own module.
         shutil.copy2(w / "blobput/sqlite/sqlite.build", w / "probe/main.build")
         names = ("blobput", "blobget", "probe")
         locks = {w / name / "bit.lock": (w / name / "bit.lock").read_bytes() for name in names}
@@ -97,7 +97,23 @@ def main():
                 exercise(commands[0], commands[1], runtime, w / (mode + opt))
                 run(commands[2], runtime, w, w / "probe.sqlite",
                     out=b"bound bytes copied, statements finalized, transaction ended, connection closed\n")
-                print(f"{mode} {opt}: bound SQLite rows, rollback, contention, close and retry passed", flush=True)
+                print(f"{mode} {opt}: bound SQLite rows, first error, rollback failure, contention, close and retry passed", flush=True)
+        # The path package must import its own helpers, even without os in the caller.
+        probe_main = w / "probe/main.goose"
+        flags = ["--locked", "--offline", "--project", w / "probe/bit.project"]
+        probe_main.write_text(
+            'import sqlite;\nfn main() {\n'
+            '    let r = sqlite::with_database("probe.sqlite", true) { sqlite::Status {} };\n'
+            '    assert(r.code == 0);\n}\n', encoding="utf-8")
+        run([bit, "check", *flags], env, w)
+        # A propagation call must have an enclosing target on every call path.
+        probe_main.write_text(
+            'import sqlite;\nfn main() {\n    sqlite::require_ok(sqlite::failure(1, "outside"));\n}\n',
+            encoding="utf-8")
+        check = subprocess.run([bit, "check", *flags], cwd=w, env=env, capture_output=True, timeout=45)
+        if (check.returncode != 1 or b"no enclosing call of steps" not in check.stderr
+                or b"main.goose:3" not in check.stderr):
+            raise AssertionError((check.returncode, check.stdout, check.stderr))
         if any(p.read_bytes() != original for p, original in locks.items()):
             raise AssertionError("offline build changed a lock")
 

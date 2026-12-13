@@ -1,6 +1,7 @@
 // Scoped SQLite 3 connections and prepared statements for 64-bit Sunbit targets.
 namespace sqlite;
 import ffi;
+import std;
 
 extern "sqlite3" {
     fn sqlite3_open_v2(path: const u8&, db: u64&, flags: i32, vfs: u64) -> i32;
@@ -42,6 +43,14 @@ fn checked(db: Database, code: i32) -> Status {
     ffi::cstr(sqlite3_errmsg(db.handle), s.message);
     return s;
 }
+// Use inside the innermost statement callback. Cleanup sees a normal Status.
+fn steps<F>() -> Status {
+    return F();
+}
+fn require_ok(result: Status) {
+    if result.code != 0 { return result from steps; }
+}
+
 fn has_zero(text: const u8[:]) -> bool { for c in text { if c == 0 { return true; } } return false; }
 
 fn close_connection(h: u64) -> i32 {
@@ -131,6 +140,11 @@ fn bind_blob(s: Statement, i: i32, value: const u8[:]) -> Status {
 }
 fn bind_null(s: Statement, i: i32) -> Status { return checked(s.db, sqlite3_bind_null(s.handle, i)); }
 fn step(s: Statement) -> i32 { return sqlite3_step(s.handle); }
+fn step_done(s: Statement) -> Status {
+    let rc = step(s);
+    if rc == done { return Status {}; }
+    return checked(s.db, rc);
+}
 fn reset(s: Statement) -> Status {
     let code = sqlite3_reset(s.handle);
     if code != 0 { return checked(s.db, code); }

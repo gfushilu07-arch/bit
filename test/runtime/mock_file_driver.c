@@ -18,6 +18,8 @@ static int64_t first_offset;
 static int writer_fd;
 static const char *mode;
 
+int64_t sunbit_test_file_write_pending(void) { return payload != NULL; }
+
 static void *open_loop(gs_io_completion cb) {
     complete = cb;
     mode = getenv("SUNBIT_FILE_WRITE_TEST");

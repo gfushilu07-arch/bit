@@ -3,27 +3,26 @@ import sqlite;
 
 const usage = "usage: blobput DATABASE KEY FILE_OR_--null [KEY FILE_OR_--null ...]\n";
 const insert_sql = "INSERT INTO blobs(name, value) VALUES (?1, ?2)";
+fn bind_value(s: sqlite::Statement, path: const u8[:]) -> sqlite::Status {
+    if path == "--null" { return sqlite::bind_null(s, 2); }
+    var bytes: u8[>..] = [];
+    let n = read_file(path, 0, 16777217, bytes);
+    if n < 0 || n > 16777216 { return sqlite::failure(10, "cannot read blob (limit 16 MiB)"); }
+    return sqlite::bind_blob(s, 2, bytes);
+}
 fn insert_rows(s: sqlite::Statement) -> sqlite::Status {
     let argv = args();
-    var pos = 2;
-    while pos < argv.len {
-        var result = sqlite::bind_text(s, 1, argv[pos]);
-        if result.code != 0 { return result; }
-        if argv[pos + 1] == "--null" { result = sqlite::bind_null(s, 2); }
-        else {
-            var bytes: u8[>..] = [];
-            let n = read_file(argv[pos + 1], 0, 16777217, bytes);
-            if n < 0 || n > 16777216 { return sqlite::failure(10, "cannot read blob (limit 16 MiB)"); }
-            result = sqlite::bind_blob(s, 2, bytes);
+    return sqlite::steps() {
+        var pos = 2;
+        while pos < argv.len {
+            sqlite::require_ok(sqlite::bind_text(s, 1, argv[pos]));
+            sqlite::require_ok(bind_value(s, argv[pos + 1]));
+            sqlite::require_ok(sqlite::step_done(s));
+            sqlite::require_ok(sqlite::reset(s));
+            pos += 2;
         }
-        if result.code != 0 { return result; }
-        let rc = sqlite::step(s);
-        if rc != sqlite::done { return sqlite::checked(s.db, rc); }
-        result = sqlite::reset(s);
-        if result.code != 0 { return result; }
-        pos += 2;
-    }
-    return sqlite::Status {};
+        sqlite::Status {}
+    };
 }
 fn batch(db: sqlite::Database) -> sqlite::Status {
     let created = sqlite::exec(db, "CREATE TABLE IF NOT EXISTS blobs(name TEXT NOT NULL PRIMARY KEY, value BLOB)");

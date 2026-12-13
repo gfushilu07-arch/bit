@@ -196,6 +196,20 @@ def check_filecopy(exe, base, cc, *, jit=True, extra=()):
             injected("short", ["input", "input"], "+r -r", 1, contains=b"cannot create", close_error=True)
             if (root / "input").read_bytes() != data:
                 raise RuntimeError("refused target changed")
+            # Cancel the real copy loop after write submission, before delivery.
+            cancelled = root / "cancel_copy.goose"
+            program = SOURCE.read_text(encoding="utf-8").replace("fn main()", "fn cli_main()", 1)
+            cancelled.write_text(program + (FIXTURES / "filecopy_cancel.goose").read_text(encoding="utf-8"),
+                                 encoding="utf-8")
+            instrument(cancelled)
+            (root / "input").write_bytes(b"abcd")
+            for mode, prefix, unknown in (("cancel-short", b"ab", 0), ("cancel-unknown", b"", 4),
+                                          ("cancel-zero", b"", 0)):
+                progress = f"Cancelled {{ 1 }}\n{len(prefix)} {unknown}\n".encode()
+                injected(mode, [], "+r +w -w -r", stdout=progress, close_error=True)
+                if out.read_bytes() != prefix:
+                    raise RuntimeError(f"{mode}: confirmed progress differs from destination")
+                out.unlink()
             instrument(FIXTURES / "file_write_bounds.goose")
             injected("bounds", [], "+w -w", stdout=b"true Known { 0 }\n" * 4 + b"Completed { 0 }\n")
             instrument(REPO / "test/stdlib/host_handle_bundle.goose")

@@ -2,6 +2,7 @@
 import sqlite;
 import os;
 extern "sqlite3" {
+    fn sqlite3_limit(db: u64, category: i32, value: i32) -> i32;
     fn sqlite3_next_stmt(db: u64, stmt: u64) -> u64;
     fn sqlite3_get_autocommit(db: u64) -> i32;
 }
@@ -18,13 +19,50 @@ fn probe(s: sqlite::Statement) -> sqlite::Status {
     assert(!missing);
     return copied;
 }
+var events: i64 = 0;
+fn mark(n: i64) { events = events * 10 + n; }
+fn operation(n: i64) -> sqlite::Status {
+    mark(n);
+    if n == 2 { return sqlite::failure(19, "first failure"); }
+    return sqlite::Status {};
+}
+fn abort_steps() -> sqlite::Status {
+    return sqlite::steps() {
+        defer mark(5);
+        sqlite::require_ok(operation(1));
+        defer mark(4);
+        sqlite::require_ok(operation(2));
+        operation(3)
+    };
+}
+
+// Restrict SQL length after BEGIN so SQLite itself rejects ROLLBACK.
+const sql_length: i32 = 1;
+fn rollback_failure(db: sqlite::Database) {
+    let limit = sqlite3_limit(db.handle, sql_length, -1);
+    let result = sqlite::transaction(db) {
+        sqlite3_limit(db.handle, sql_length, 1);
+        abort_steps()
+    };
+    sqlite3_limit(db.handle, sql_length, limit);
+    let prefix = "first failure; rollback: ";
+    assert(result.code == 19 && starts_with(result.message, prefix) && result.message.len > prefix.len);
+    assert(events == 1245 && sqlite3_get_autocommit(db.handle) == 0);
+    let rolled = sqlite::rollback_open(db);
+    assert(rolled.code == 0 && sqlite3_get_autocommit(db.handle) == 1);
+}
 fn scope(db: sqlite::Database) -> sqlite::Status {
+    let tail = sqlite::steps() { sqlite::failure(10, "tail") };
+    assert(tail.code == 10 && tail.message == "tail");
     let first = sqlite::with_statement(db, "SELECT ?1") { probe(it) };
     assert(first.code == 0 && saved == "a\0b" && sqlite3_next_stmt(db.handle, 0) == 0);
     let aborted = sqlite::transaction(db) {
-        sqlite::with_statement(db, "SELECT 1") { sqlite::failure(19, "aborted") }
+        sqlite::with_statement(db, "SELECT 1") { abort_steps() }
     };
-    assert(aborted.code == 19 && sqlite3_next_stmt(db.handle, 0) == 0 && sqlite3_get_autocommit(db.handle) == 1);
+    assert(events == 1245 && aborted.code == 19 && aborted.message == "first failure");
+    assert(sqlite3_next_stmt(db.handle, 0) == 0 && sqlite3_get_autocommit(db.handle) == 1);
+    events = 0;
+    rollback_failure(db);
     return sqlite::Status {};
 }
 var outstanding: u64 = 0;
