@@ -16,7 +16,7 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 需要以下功能的工程，应使用 `snapshot-9e1eecd` 或更新的已验收工具链。这是首次在 Windows x64、Linux x64、macOS arm64 和 macOS x64 的下载件上一起验证这些功能的候选。[下载、摘要和原锁离线重建](design/sunbit-project-packages.md#snapshot-9e1eecd-四平台候选验收)
 
-普通结构体可整体移交文件、网络和通道句柄。工程清单格式 3 增加测试专用依赖、稳定版本的 `^` 和 `~` 范围。公共 Git 索引的写入端可以按包验证 SSH 签名。[语言和工程规则、验证程序](design/sunbit-host-bundles-and-package-scopes.md)
+普通结构体可在同步代码中整体移交文件、网络和通道句柄。构造冷协程前须先解包，分别移交句柄。工程清单格式 3 增加测试专用依赖、稳定版本的 `^` 和 `~` 范围。公共 Git 索引的写入端可以按包验证 SSH 签名。[语言和工程规则、验证程序](design/sunbit-host-bundles-and-package-scopes.md)
 
 当前源码中的 `bit run` 和 `bit test --jit` 支持 §11.2 的线程与类型化队列，覆盖上游规范末尾记录的旧 JIT 限制。工作线程使用独立栈和全局变量快照，受控中止可由等待方读取。主程序带着仍在运行的工作线程返回，或任一线程显式退出进程时，命令按原生可执行文件的规则结束。纯 Sunbit 线程程序无需外部 C 编译器；包含待编译 C 源码的包仍使用系统工具链。[实现与验证](design/jit_backend.md#threads)
 
@@ -110,6 +110,8 @@ Sunbit C1 支持顶层手动协程。声明 `coro fn f(...) yields Y -> R`，调
 
 
 当手动协程接收 Reader，或某个 `yield` 位于已登记的 `defer` 作用域内时，构造调用交付一个必须消费的帧。可用 `defer coro::close(take frame);` 登记关闭，再通过原变量调用 start 或 resume。`coro::close(take frame)` 在冷态逆序归还转入的 Reader，在暂停态逆序执行该路径仍有效的清理，在 Done 后只消费帧。沿分支或通过函数移交帧须维持唯一归属。越过协程边界的间接非局部返回在编译期报错。[可执行的文件用例](../test/codegen/coroutine_owned_reader.goose) · [双向恢复与条件清理](../test/codegen/coroutine_suspended_cleanup.goose) · [帧归属诊断](../test/errors_tc/coroutine_frame_ownership.goose)
+
+组合值可以在协程体内同步组装、移交和解包。传给 `async fn` 或 `coro fn` 时，调用者先用 `let a, b = take pair;` 拆开，再分别传入句柄。首次运行前丢弃时，按形参逆序关闭转入的句柄。进入函数后，在 `await`、`yield` 或 `async scope` 末尾的隐式等待之前，须为仍持有的每个句柄登记关闭。离开作用域时按有效 `defer` 的逆序执行。[双 Reader 可运行示例](../test/codegen/async_bundle_handoff.goose) · [调用记录与边界](design/sunbit-host-bundles-and-package-scopes.md#双-reader-的冷态移交与隐式等待)
 
 导入标准库 `task` 后，顶层 `async fn f(...) -> R` 的调用构造冷任务。可以将它交给 `task::run(f())`，也可以在另一个异步函数里写 `let n = await f();` 或 `return await f();`。具名任务通过 `take` 转移。等待子任务时，检查点返回根执行器；恢复后从同一子帧继续。`task::discard(take op)` 消费尚未进入的冷任务。`task::fail(code)` 退出异步调用链，各层依次清理，调用方收到 `Failed { code }`。普通返回交付 `Completed { value }`，无返回值时 value 为 `task::Unit.Value`。同一线程一次运行一个根。无环等待可以内嵌子帧。直接或相互递归的 await 在同一任务上使用独立帧，逐次入队恢复。[嵌套等待](../test/codegen/async_await.goose) · [持有 Reader 的失败路径](../test/codegen/async_reader_failure.goose)
 

@@ -13,11 +13,14 @@ ERRORS = {
     "linear_consumed_twice": [(7, 54, "h was consumed at")],
     "file_reader_flow": [(6, 22, "resource r was already moved")],
     "async_bundle_obligations": [(9, 5, "unpack resource bundle pair"), (17, 5, "reader r has no registered close")],
+    "async_bundle_scope": [(7, 15, "unpack resource fields before passing them to a cold coroutine"),
+                           (18, 5, "unpack resource bundle pair"), (30, 5, "reader r has no registered close")],
     "linear_thread_parameter": [(4, 1, "thread_fn parameters must be flat")],
     "linear_queue": [(7, 30, "queue elements must be flat")],
 }
 RUN = ["typing/linear_values", "stdlib/host_handle_bundle", "codegen/async_bundle_cleanup",
-       "threads/queue_producers", "threads/async_observer_domain", "runtime/fixtures/ffi_message_lifetime"]
+       "codegen/async_bundle_handoff", "threads/queue_producers", "threads/async_observer_domain",
+       "runtime/fixtures/ffi_message_lifetime"]
 
 
 def main():
@@ -53,7 +56,8 @@ def main():
                     r = subprocess.run(cmd, cwd=work, env=env, capture_output=True, timeout=60)
                     if r.returncode or r.stderr or r.stdout.replace(b"\r\n", b"\n") != expected.replace(b"\r\n", b"\n"):
                         raise AssertionError((name, level, cmd, r.returncode, r.stdout, r.stderr))
-    print("Six diagnostic locations and six programs passed on JIT and native at -O0/-O2")
+    print(f"{sum(map(len, ERRORS.values()))} diagnostic locations and {len(RUN)} programs passed "
+          "on JIT and native at -O0/-O2")
 
 
 if __name__ == "__main__":

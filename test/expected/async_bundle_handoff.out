@@ -1,0 +1,17 @@
+partial 0
+discarded
+entered
+Completed { 7 }
+entered
+await
+Cancelled { 2 }
+entered
+leaving scope
+child completed
+child cleanup at 1000000
+AB
+Completed { 2 }
+entered
+leaving scope
+child cleanup at 5000000
+Cancelled { 2 }

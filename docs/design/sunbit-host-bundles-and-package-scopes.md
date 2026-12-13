@@ -42,6 +42,44 @@ fn finish(inputs: Inputs) {
 
 [相邻的拒绝用例](../../test/errors_tc/async_bundle_obligations.goose)检查仍持有整个组合值，以及解包后漏登记一个句柄时的诊断。主诊断标在 `await`，关联位置分别指向组合值绑定和解包声明。异步等待和任务作用域的隐式等待都使用「暂停」描述缺失的清理，手动协程仍指出 `yield`。
 
+### 双 Reader 的冷态移交与隐式等待
+
+2026-12-13 · [SUNB-16](https://multica.ai/sunbit/issues/01a25588-f2dd-735d-a434-5f0eb1e8a51f) · 基于 `205cfc78` 复核。**保留完整解包、逐项移交的规则。** 以下调用方都能明确表达谁负责清理，尚未找到需要让组合值整体进入冷帧的独立工程。
+
+| 实际调用点 | 所有权与失败路径 |
+| --- | --- |
+| [filecopy 的 copy](../../examples/filecopy/main.goose#L22) | 取得 Reader 后立即登记关闭。创建目标本身要等待，失败时只关 Reader。成功后先关 Writer，再关 Reader。 |
+| [countd 的 serve 和 count](../../examples/countd/main.goose#L58) | 监听器归服务任务，单个连接移交给处理任务。接收失败时退出任务组，清理在途任务和监听器。连接超时只取消对应的子任务。 |
+| [dbtables 的 count_tables 和 main](../../examples/dbtables/main.goose#L31) | 同步调用 SQLite。成功准备语句后先 finalize，再由调用方关库。打开失败且地址非零时也关库。这里的两个 C 地址是 `u64`，生命周期由调用者负责。 |
+
+[完整程序](../../test/codegen/async_bundle_handoff.goose)按 A、B 取得文件。同步函数 `dispatch` 用 `let a, b = take inputs;` 解包，调用 `consume(take b, take a, mode)`。冷帧只接收两个独立句柄。任务启动后，函数体把它们组装成局部组合并立即拆开，按 A、B 的顺序登记关闭。此时若恢复后能读到 `AB`，就能确认读操作仍指向原文件。
+
+| 路径 | 观察结果 | 关闭顺序 |
+| --- | --- | --- |
+| 第二次打开失败 | 只关闭已取得的 A，关闭返回 0 | A |
+| `task::discard` | 没有进入函数体，按形参逆序清理 | A、B |
+| 启动后提前返回 | `Completed { 7 }` | B、A |
+| 第一次显式等待超时 | `Cancelled { 2 }`，未读取 | B、A |
+| 任务组隐式等待完成 | 子任务在虚拟时间 1 ms 结束，父任务读出 `AB` 并返回 `Completed { 2 }` | 子任务探针、B、A |
+| 任务组隐式等待超时 | 5 ms 截止，子任务未正常完成，父任务返回 `Cancelled { 2 }` | 子任务探针、B、A |
+
+同一轮还核对了上面的手动 `yield` 用例和反向登记的异步用例。三者分别改变取得、形参和登记顺序。[类型检查器](../../src/typecheck_exprs.h)在任务组右花括号插入等待，[资源检查](../../src/typecheck_nodes.h)在此核对仍有效的清理。[冷帧和隐式等待反例](../../test/errors_tc/async_bundle_scope.goose)覆盖整组传参、未拆包和漏登记。重复移动及部分移动仍由[原有反例](../../test/errors_tc/host_handle_bundle_misuse.goose)覆盖。
+
+[帧生成器](../../src/coroutine.h)的 `CloseDriver` 在未启动时按参数建立清理，暂停后只执行该状态仍有效的登记。设计复核参考了 [rustc 1.90.0 的未启动状态](https://github.com/rust-lang/rust/blob/1.90.0/compiler/rustc_mir_transform/src/coroutine.rs#L43-L52)、[CPython 3.14 的退出栈](https://github.com/python/cpython/blob/v3.14.0/Lib/contextlib.py#L685)、[AnyIO 4.10.0 的退出任务组时取消用例](https://github.com/agronholm/anyio/blob/4.10.0/tests/test_taskgroups.py#L436)、[Yosh Wuyts 对异步取消的讨论](https://blog.yoshuawuyts.com/async-cancellation-1/)和 [Gray 等对异步取消传播方向的分析，v1 §3.3](https://arxiv.org/abs/2608.20677v1)。Sunbit 复用现有帧状态和虚拟时钟，没有增加运行时依赖、字段标志或帧槽。若以后出现整组传入的调用方，须先确定未启动时的字段关闭顺序、启动后接管与借用失效时点，再实测帧大小并评审诊断变化。
+
+**复验。** 普通构建运行 `python3 test/safety_boundaries.py --exe build/bit`。macOS arm64 使用本地构建，macOS x64（Rosetta）、Windows x64（MSVC）和 Linux x64（Ubuntu 22.04 WSL）使用 `snapshot-039c79b` 配本轮测试源码。四者均通过 9 个诊断位置及 7 个程序的 JIT、原生 `-O0/-O2` 验证。
+
+macOS arm64 另用独立测试构建通过[测试配置](../../test/reader_trace.cmake)给 JIT 宿主的 `src/jit_runtime.c` 引入[文件调用记录](../../bench/logq_reader/trace.h)。[测试脚本](../../test/runtime_io.py)用同一组预期比对 JIT 和独立生成的 C 程序。以下命令从仓库根目录运行，跟踪构建仅用于测试。
+
+```sh
+cmake -S . -B build/reader-trace -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_PROJECT_goose_INCLUDE="$PWD/test/reader_trace.cmake"
+cmake --build build/reader-trace --target bit
+python3 test/runtime_io.py --traced-jit build/reader-trace/bit
+```
+
+10 个程序在两个后端、两个优化级别共 40 次执行，逐项核对退出码、输出、打开尝试次数和每个句柄的打开关闭顺序。新程序每次尝试 16 次，成功打开 15 次，关闭 15 次，包含准备测试文件的两次写入。交换两条 `defer` 后，程序输出和总数不变，第 13 个事件从关闭 7 号变为关闭 6 号，JIT 和原生检查均能检出该差异。原生程序另跑 Clang ASan 与 UBSan，10 组调用记录均通过。
+
 ## 测试依赖如何入锁
 
 Cargo 将开发依赖限定在开发目标，依赖库的开发依赖不会自动传播给消费者。Gamage 等人的锁文件研究比较了七个包管理器，讨论了复现、可解释性及锁文件维护成本。Sunbit 的包来源由根工程声明，CLI 和独立 LSP 已有同一套解析器。本次在同一清单中标记测试用途，复用原有路径、Git 和注册表来源语法。[Cargo 开发依赖](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#development-dependencies) · [锁文件研究 v3](https://arxiv.org/abs/2505.04834v3)

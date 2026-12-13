@@ -12,15 +12,17 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import toolchain as tc
 
 
-def check_reader_closes(exe, base, cc, extra=()):
-    """Observe the C library calls independently of the language's ownership checks."""
-    # The cold pair closes its arguments in reverse. The resumed pair
-    # registered the opposite order. The remaining handles are sequential.
+def reader_close_cases():
+    """Expected CRT open attempts, successful opens, closes and per-handle events."""
     def sequential(numbers):
         return [f"{sign}{n}" for n in numbers for sign in ("+", "-")]
 
@@ -29,7 +31,7 @@ def check_reader_closes(exe, base, cc, extra=()):
 
     paused = ["+3", "+4", "-4", "-3"]  # Reader 3 is still live when probe 4 opens.
     paired = ["+9", "+10", "-10", "-9", "+11", "+12", "-11", "-12"]
-    cases = [
+    return [
         ("stdlib/file_reader", [6, 5, 5], sequential(range(1, 6))),
         ("codegen/async_group_reader", [15, 15, 15],
          sequential((1,)) + [event for n in range(2, 16, 2)
@@ -41,6 +43,12 @@ def check_reader_closes(exe, base, cc, extra=()):
          sequential((1, 2, 3)) + ["+4", "+5", "-4", "-5", "+6", "+7", "-6", "-7"] +
          sequential((8,)) + [event for n in (9, 11, 13)
                              for event in (f"+{n}", f"+{n+1}", f"-{n}", f"-{n+1}")]),
+        # Two writes, partial acquisition, then cold parameters (5,4).
+        # After entry, defers run in reverse acquisition order. The child
+        # probe closes first on both completion and cancellation of a group.
+        ("codegen/async_bundle_handoff", [16, 15, 15],
+         sequential((1, 2, 3)) + ["+4", "+5", "-4", "-5"] +
+         unwind((6, 7)) + unwind((8, 9)) + unwind((10, 11, 12)) + unwind((13, 14, 15))),
         ("codegen/async_deadline_cleanup", [3, 3, 3], sequential(range(1, 4))),
         ("codegen/async_recursive_reader", [16, 16, 16],
          sequential((1,)) + unwind(range(2, 6)) + unwind(range(6, 9)) + unwind(range(9, 13)) + unwind(range(13, 17))),
@@ -52,8 +60,12 @@ def check_reader_closes(exe, base, cc, extra=()):
         ("codegen/coroutine_owned_reader", [14, 14, 14],
          sequential((1, 2)) + paused + sequential(range(5, 9)) + paired + sequential((13, 14))),
     ]
+
+
+def check_reader_closes(exe, base, cc, extra=(), *, traced_jit=False):
+    """Observe the C library calls independently of the language's ownership checks."""
     with tempfile.TemporaryDirectory(prefix="reader-closes-", dir=base) as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
         generated = root / "program.c"
         wrapper = root / "traced.c"
         trace = tc.REPO_ROOT / "bench" / "logq_reader" / "trace.h"
@@ -62,24 +74,31 @@ def check_reader_closes(exe, base, cc, extra=()):
         app = root / ("reader" + tc.EXE_SUFFIX)
         events = root / "events"
         env = dict(os.environ, BIT_READER_TRACE=str(report), BIT_READER_EVENTS=str(events))
-        for program, counts, order in cases:
+
+        def verify(command, label, expected, counts, order):
+            report.unlink(missing_ok=True)
+            events.unlink(missing_ok=True)
+            code, out, err = tc.run_capture(command, cwd=root, env=env, timeout=120)
+            actual = report.read_text().split() if report.exists() else []
+            observed = events.read_text().splitlines() if events.exists() else []
+            if code or err or out != expected or actual != list(map(str, counts)) or observed != order:
+                raise RuntimeError(f"{label}: exit {code}, counts {actual}, events {observed}\n"
+                                   f"expected counts {counts}, events {order}\n{out}{err}")
+
+        for program, counts, order in reader_close_cases():
             fixture = tc.REPO_ROOT / "test" / (program + ".goose")
             expected = (tc.REPO_ROOT / "test/expected" / (fixture.stem + ".out")).read_text()
             for level in (0, 2):
                 label = f"{program} at -O{level}"
+                if traced_jit:
+                    verify([exe, "run", f"-O{level}", fixture], "JIT " + label, expected, counts, order)
                 code, out, err = tc.run_capture([exe, f"-O{level}", "--standalone", "-o", generated, fixture])
                 if code:
                     raise RuntimeError(f"generating {label}:\n{out}{err}")
                 ok, log = cc.compile(wrapper, app, opt=1 if extra else level, extra=extra)
                 if not ok:
                     raise RuntimeError(f"building {label}:\n{log}")
-                report.unlink(missing_ok=True)
-                events.unlink(missing_ok=True)
-                code, out, err = tc.run_capture([app], cwd=root, env=env)
-                actual = report.read_text().split() if report.exists() else []
-                observed = events.read_text().splitlines() if events.exists() else []
-                if code or err or out != expected or actual != list(map(str, counts)) or observed != order:
-                    raise RuntimeError(f"{label}: exit {code}, counts {actual}, events {observed}\n{out}{err}")
+                verify([app], "native " + label, expected, counts, order)
 
 PROGRAM = """\
 import std;
@@ -225,3 +244,13 @@ def check_positioned_reads(exe, base, *, jit):
                 code, out, err = tc.run_capture(command, cwd=dest, env=env, timeout=30)
                 if code or out != expected or err:
                     raise RuntimeError(f"positioned read {command[0]} {opt}: exit {code}\n{out}{err}")
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Compare real Reader calls in a traced JIT and standalone C.")
+    parser.add_argument("--traced-jit", type=Path, required=True, help="bit built with test/reader_trace.cmake")
+    args = parser.parse_args()
+    check_reader_closes(args.traced_jit.resolve(), None, tc.test_cc("native"), traced_jit=True)
+    print(f"{len(reader_close_cases())} Reader traces matched on JIT and native at -O0/-O2")
