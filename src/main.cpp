@@ -1134,7 +1134,7 @@ Options:
   --offline             Do not fetch or look up remote refs.
 )";
     if (sunbit_driver && topic == "upgrade") return
-R"(usage: bit upgrade PACKAGE [--project FILE] [--offline] [--apply ID]
+R"(usage: bit upgrade PACKAGE [--project FILE] [--offline] [--timeout-ms N] [--apply ID]
 
 Preview one locked Git or registry dependency in a copy of a trusted project.
 Show both selections, check and build the application, then run its JIT and
@@ -1143,6 +1143,7 @@ native tests. No tests means unverified. Only --apply can replace bit.lock.
 Options:
   --project FILE        Use this manifest (default ./bit.project).
   --offline             Do not fetch or look up remote refs.
+  --timeout-ms N        Limit each JIT and native test file as in bit test.
   --apply ID            Recreate and retest this preview before adopting it.
 )";
     if (sunbit_driver && topic == "test") return
@@ -2360,7 +2361,8 @@ int Main(int argc, char **argv) {
         io_dir.clear();
         for (auto sp : cg.usedexterns)
             if (sp->sf->cname == "gs_uv_stop_token" || sp->sf->cname == "gs_uv_backend_token" ||
-                sp->sf->cname == "gs_uv_file_errno" || sp->sf->cname == "gs_process_capture")
+                sp->sf->cname == "gs_uv_file_errno" || sp->sf->cname == "gs_process_capture" ||
+                sp->sf->cname == "gs_process_capture_managed")
                 io_dir = cat(JitLibPath(DirOf(exe)), "/async");
         // Assemble: compiler-set feature defines, the embedded runtime, then
         // the generated program. A program built with a separate runtime

@@ -1388,20 +1388,35 @@ fn main() {
 | `IoError` | Negative libuv setup, pipe or termination error |
 | `TimedOut`, `OutputLimit`, `Invalid` | Zero |
 
-The call reads both streams concurrently. Each buffer holds the exact prefix
+Both `process::run` and `process::run_managed` accept these arguments and
+return the same `process::Result`. Each buffer holds the exact prefix
 captured on that stream. An extra byte beyond either capacity ends the call
 with `OutputLimit`. Empty buffers accept empty streams. Overlapping nonempty
 buffers, relative executable paths and embedded NUL bytes are invalid.
 The timer covers the child and final pipe drain. Synchronous OS process
-creation can delay delivery of a deadline. On timeout or overrun the runner
+creation can delay delivery of a deadline. On timeout or overrun `process::run`
 closes its pipes, terminates the direct child if still running, and waits for
 its exit. The call targets the direct child. A descendant that keeps a
-pipe open can delay normal completion up to the deadline.
+pipe open can delay normal completion up to the deadline and keep running
+after the call returns.
 
-The bundled libuv 1.53 supplies process creation, pipe readiness and timers
-on each supported platform. The compiler's private subprocess helper merges
-the two streams. The public API needs their original bytes and independent
-limits. Explicit executable paths avoid an implicit search in PATH.
+Use `process::run_managed` for a test suite or build whose children should
+share its lifetime. Replace the call in the example with
+`process::run_managed(argv[1], ["version"], "", 5000, out, err)`.
+The runner waits for the direct child and EOF on both streams. If a descendant
+holds a stream open after its parent exits, the deadline still applies.
+On every return after launch, including a normal exit, the runner terminates
+remaining members of the POSIX process group or Windows Job and reaps the
+direct child. A timeout or output limit preserves the bytes already captured
+from each stream. Either result can contain an incomplete record.
+If group ownership cannot be established, the call returns `StartError`
+without starting an unmanaged child. A process that deliberately leaves
+the group is outside this guarantee. Use this API only with trusted programs.
+
+The direct runner uses the bundled libuv 1.53 process and timer APIs.
+The managed runner shares [group creation and cleanup](../src/process_group.h)
+with timed test workers and keeps stdout and stderr separate.
+Explicit executable paths avoid an implicit search in PATH.
 [libuv 1.53 processes](https://github.com/libuv/libuv/blob/v1.53.0/docs/src/process.rst) ·
 [Go 1.25 os/exec](https://github.com/golang/go/blob/go1.25.0/src/os/exec/exec.go) ·
 [Go executable lookup rationale](https://go.dev/blog/path-security) ·

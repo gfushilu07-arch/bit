@@ -136,6 +136,7 @@ static const GooseJitSymbol gs_jit_symbols[] = {
     GS_JIT_SYMBOL(gs_uv_backend_token)
     GS_JIT_SYMBOL(gs_uv_file_errno)
     GS_JIT_SYMBOL(gs_process_capture)
+    GS_JIT_SYMBOL(gs_process_capture_managed)
 #include "jit_symbols.inc"
     GS_JIT_SYMBOL(memcpy)
     GS_JIT_SYMBOL(memmove)

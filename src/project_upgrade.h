@@ -161,10 +161,14 @@ inline void UpgradeChanges(const ProjectLock &old, const ProjectLock &next, cons
 inline int RunProjectUpgrade(const string &exe, const vector<string> &args) try {
     string name, path, apply;
     bool offline = false;
+    int timeout_ms = 0;
     for (size_t i = 0; i < args.size(); ++i) {
         const auto &arg = args[i];
         if (arg == "--offline") offline = true;
-        else if (arg == "--project" || arg == "--apply") {
+        else if (arg == "--timeout-ms") {
+            if (!TakeTestTimeout(args, i, timeout_ms))
+                throw CompileError { "--timeout-ms expects one integer in 1..2147483647" };
+        } else if (arg == "--project" || arg == "--apply") {
             auto &value = arg == "--project" ? path : apply;
             if (!value.empty() || ++i == args.size() || args[i].empty() || args[i].front() == '-')
                 throw CompileError { cat("missing or repeated ", arg, " value") };
@@ -237,7 +241,9 @@ inline int RunProjectUpgrade(const string &exe, const vector<string> &args) try 
         work.VerifySources();
     };
     auto tests = [&](const string &backend) {
-        auto passed = run("test " + backend, { exe, "test", "--" + backend });
+        vector<string> command { exe, "test", "--" + backend };
+        if (timeout_ms) command.insert(command.end(), { "--timeout-ms", to_string(timeout_ms) });
+        auto passed = run("test " + backend, std::move(command));
         verify_sources();
         return passed;
     };

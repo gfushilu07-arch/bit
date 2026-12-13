@@ -240,7 +240,9 @@ def check(bit, work, *, constraints_only=False):
     assert empty.stdout.count(b'release "1.4.0"') == 2, empty
     test.write_text(test_body)
     good, _ = publish("1.5.0", 40)
-    passed = preview()
+    for values in ([], ["0"], ["+1"], ["2147483648"], ["1", "--timeout-ms", "2"]):
+        assert b"--timeout-ms" in preview("--timeout-ms", *values, code=1).stderr
+    passed = preview("--timeout-ms", "60000")
     review_id = verified(passed)
     assert good.encode() in passed.stdout and bad.encode() not in passed.stdout
     assert b"candidate or inputs changed" in preview("--apply", "f" * 40, code=1).stderr
@@ -248,6 +250,12 @@ def check(bit, work, *, constraints_only=False):
     assert b"unverified" in preview("--apply", review_id, code=1).stdout
     test.write_text(test_body)
     # Failure in the verification run itself must also block adoption.
+    test.write_text(test_body.replace("assert(bridge::ok())", "sleep_ms(10000)"))
+    for action in ([], ["--apply", review_id]):
+        expired = preview(*action, "--timeout-ms", "1000", code=1)
+        assert b"test jit: failed" in expired.stdout and b"test native: failed" in expired.stdout, expired
+        assert expired.stderr.count(b"timeout after 1000 ms") == 2, expired
+
     test.write_text(test_body.replace("assert(bridge::ok())", "assert(false)"))
     failed = preview("--apply", review_id, code=1)
     assert b"test jit: failed" in failed.stdout and b"test native: failed" in failed.stdout

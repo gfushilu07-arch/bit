@@ -180,6 +180,26 @@ Cargo 随 Rust 1.90 发布的集成测试按目录发现独立目标；Go 1.25 �
 
 [集成测试](../../test/project_test_timeout.py) 先预热原生工具链，再混合运行等待、正常退出和主动退出 124 的程序，检查延迟写标记、阻塞输出、锁竞争、清单预检和锁被改写。POSIX 另用两个各耗时一秒的阶段核对 1600 毫秒的总时限。[进程测试](../../test/compiler_process.cpp) 覆盖启动错误、启动前过期、标准输入 EOF 和完整转发。
 
+#### 受管子进程与工程自动化 · 2026-12-13
+
+[SUNB-59](https://multica.ai/sunbit/issues/01a26e9a-b339-7912-9a10-885029d5c0aa) 新增 [`process::run_managed`](../stdlib.md#running-a-child-process)。参数、结果和两条流各自的字节上限与 `process::run` 相同。普通调用仍允许后代独立完成。受管调用在进程启动时取得整个组的控制权，等待直接子进程退出和两条流到达 EOF。期限从创建管道前开始，单调时钟读数达到期限即超时。无论正常退出、超时、输出超限还是读失败，返回前都清理仍在组内的进程并回收直接子进程。无法建立组时返回 `StartError`。主动脱离的进程不在保证内。
+
+[libuv 1.53 Unix](https://github.com/libuv/libuv/blob/v1.53.0/src/unix/process.c) 和 [Windows 实现](https://github.com/libuv/libuv/blob/v1.53.0/src/win/process.c) 适合管理直接子进程。这里需要让已退出的组长保留身份直到管道读完，也要能在 Windows 创建时指定本次调用独占的 Job。[Go 1.25 的 WaitDelay](https://github.com/golang/go/blob/go1.25.0/src/os/exec/exec.go) 把进程退出和管道关闭分开处理。Sunbit 沿用这两个完成条件，两个阶段共用一个期限。[进程组实现](../../src/process_group.h) 由编译器和标准库共用，驱动继续直接转发诊断，标准库交替读取两条管道，每轮每条最多 8192 字节。POSIX 空闲时用 `poll` 等待数据。Windows 用 `PeekNamedPipe` 检查同步管道，空闲检查间隔从 1 毫秒增长到 8 毫秒，读到数据即重置。无新增依赖。
+
+POSIX 宿主若忽略 `SIGCHLD` 或设置 `SA_NOCLDWAIT`，组长可能被自动回收，启动前就要拒绝。macOS 实测组内只剩待回收组长时，向进程组发信号会返回 `EPERM`。[XNU 的 killpg1](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_sig.c#L1612-L1621) 会过滤僵尸进程。仅在 macOS 确认组长已退出后，才接受这一结果。
+
+[`projtest`](../../examples/projtest/README.md) 给每个工程一次完整预算，默认 300000 毫秒，保留内层格式 1 报告。[`bit upgrade`](../packages.md#previewing-one-dependency-update) 使用 `bit test` 的逐文件预算，预览与采纳分别传入 `--timeout-ms N`，不指定时保持原行为。任一后端超时均不产生可用预览 ID，不替换锁文件。
+
+[捕获回归](../../test/process_capture.py) 在启动标记出现后，等调用返回才放行后代写文件，以减少[固定延时导致的误判](https://arxiv.org/abs/2402.05223)。普通调用的后代完成，受管的超时及超限用例均未出现迟到写入。正常退出且后代未继承管道的用例保留退出码 37，仍会清理组内后代。下表记录两轮 JIT 和原生 `-O0/-O2` 共八次观测的范围。计时从调用前到返回，含 2000 毫秒期限、调度和清理开销。句柄数取自同一原生进程的第 1 和第 8 组成功与启动失败调用之后。这些数值仅作实测记录。
+
+| 平台 | 持管道后代超时，调用耗时 | 描述符或句柄数 |
+| --- | --- | --- |
+| macOS arm64 | 2000.6–2135.1 ms | 3 → 3 |
+| Ubuntu 22.04 x64，WSL2 | 2001.2–2010.7 ms | 3 → 3 |
+| Windows x64，MSVC 19.44 | 2006.5–2021.9 ms | 153 → 153 |
+
+[`compiler_process`](../../test/compiler_process.cpp) 检查刚好到期、极大时限和禁用进程组支持的构建分支。[多工程回归](../../test/projtest_cli.py) 检查第一个工程确实已启动、超时后第二个工程仍通过。[升级回归](../../test/project_upgrade.py) 核对预览与采纳两次失败后清单和锁文件的字节及修改时间。
+
 #### 供 CI 和 AI 工具读取的测试报告 · 2026-12-10
 
 [SUNB-31](https://multica.ai/sunbit/issues/01a25e49-d52b-72dd-a2a4-bb072b4edb62) 让调用方通过 `bit test --json` 和 `bit test --list --json` 取得可直接重跑的路径，无需解析人读的转义和报告文字。Go 1.25 的 test2json 为消费方区分测试动作和程序输出，CTest 3.31 为发现结果提供带版本的 JSON 对象。Sunbit 沿用已有的双流约定。在完成选择、执行和锁文件复核后，把带 `format` 版本的单个文档写入 stdout，程序日志仍实时发往 stderr。运行期间只额外保存各项的退出码，最终用驱动已有的 JSON 写入器序列化。文本模式保留原来的逐项报告。[Go test2json 实现](https://github.com/golang/go/blob/go1.25.0/src/cmd/internal/test2json/test2json.go) · [CTest 3.31 测试发现格式](https://cmake.org/cmake/help/v3.31/manual/ctest.1.html#show-as-json-object-model)

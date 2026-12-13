@@ -409,6 +409,15 @@ test results are reported independently, with diagnostics on stderr. An
 error returns status 1. With no tests, a successful check and build give
 an `unverified` preview with status 0 and no approval ID.
 
+Pass `--timeout-ms N` to limit each test file separately on each backend.
+For example, use `bit upgrade demojson --timeout-ms 30000` and, after review,
+`bit upgrade demojson --apply "$preview_id" --timeout-ms 30000`. Specify
+the limit on each invocation. The default is unlimited. The
+[per-file budget](#limiting-each-test-file) includes native test compilation.
+Dependency resolution and the application check and build run outside it.
+A timeout fails verification, produces no usable preview ID and leaves the
+original manifest and lock untouched, including during adoption.
+
 If both suites pass and the lock changed, inspect the report. To adopt
 the change, rerun the command with the full ID printed after `preview`.
 

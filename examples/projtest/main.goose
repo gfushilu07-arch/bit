@@ -147,11 +147,12 @@ fn status_name(status: process::Status) -> const u8[:] {
     }
 }
 
-fn run_project(root: const u8[:], bit: const u8[:], path: const u8[:], out: u8[:], err: u8[:]) -> bool {
+fn run_project(root: const u8[:], bit: const u8[:], path: const u8[:],
+               timeout_ms: i64, out: u8[:], err: u8[:]) -> bool {
     let manifest = join_path(root, path);
     var command: (const u8[:])[>..] = ["test", "--locked", "--offline", "--json", "--project"];
     command.push(manifest);
-    let result = process::run(bit, command, "", 300000, out, err);
+    let result = process::run_managed(bit, command, "", timeout_ms, out, err);
     let status = status_name(result.status);
     let report = out[..result.stdout_len];
     let valid = status == "exited" && valid_report(report, result.code);
@@ -178,9 +179,18 @@ fn run_project(root: const u8[:], bit: const u8[:], path: const u8[:], out: u8[:
 
 fn main() {
     let argv = args();
-    if argv.len != 3 || argv[1].len == 0 {
-        write_stderr("usage: projtest ROOT ABSOLUTE_BIT\n");
+    if (argv.len != 3 && argv.len != 5) || argv[1].len == 0 || (argv.len == 5 && argv[3] != "--timeout-ms") {
+        write_stderr("usage: projtest ROOT ABSOLUTE_BIT [--timeout-ms N]\n");
         exit(2);
+    }
+    var timeout_ms = 300000;
+    if argv.len == 5 {
+        let value, valid = parse_int(argv[4]);
+        if !valid || value < 1 || value > 2147483647 || argv[4][0] == '+' {
+            write_stderr("projtest: --timeout-ms expects one integer in 1..2147483647\n");
+            exit(2);
+        }
+        timeout_ms = value;
     }
     var paths: u8[>..] = [];
     var ok = find_projects(argv[1], paths);
@@ -193,7 +203,7 @@ fn main() {
     for c, i in paths {
         if c == 0 {
             if at != 0 { write_stdout(",\n"); }
-            if !run_project(argv[1], argv[2], paths[at..i], out, err) { ok = false; }
+            if !run_project(argv[1], argv[2], paths[at..i], timeout_ms, out, err) { ok = false; }
             at = i + 1;
         }
     }

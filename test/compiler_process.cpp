@@ -7,6 +7,15 @@
 #include "../src/process.h"
 #include <filesystem>
 
+// This translation unit exercises the unavailable build. The linked driver
+// still uses the actual platform implementation below.
+#define SUNBIT_TEST_NO_PROCESS_GROUP
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include "../src/process_group.h"
+
 using namespace goose;
 
 int main(int argc, char **argv) {
@@ -32,6 +41,17 @@ int main(int argc, char **argv) {
         return 23;
     }
 
+    assert(gs_group_remaining(42, 1000041, 1) == 1);
+    assert(gs_group_remaining(42, 1000042, 1) == 0);
+    assert(gs_group_remaining(42, UINT64_MAX, INT64_MAX) > 0);
+    gs_group unavailable {};
+    char absent[] = "nonexistent-unmanaged-command";
+    char *command[] = {absent, nullptr};
+#ifdef _WIN32
+    assert(gs_group_start(&unavailable, command, "", nullptr, nullptr) == ERROR_NOT_SUPPORTED);
+#else
+    assert(gs_group_start(&unavailable, command, "", 1, 2) == ENOTSUP);
+#endif
     auto exe = std::filesystem::absolute(argv[0]).string();
     auto now = std::chrono::steady_clock::now;
     auto expired = RunProcessUntil({exe, "--stdin-first"}, "", stderr, now());

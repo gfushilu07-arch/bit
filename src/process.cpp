@@ -26,11 +26,9 @@
     #include <dlfcn.h>
     #include <fcntl.h>
     #include <sys/file.h>
-    #include <spawn.h>
-    #include <sys/wait.h>
     #include <sys/stat.h>
-    extern char **environ;
 #endif
+#include "process_group.h"
 
 namespace goose {
 
@@ -140,139 +138,41 @@ ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,
     if (source == INVALID_HANDLE_VALUE ||
         (GetFileType(source) == FILE_TYPE_DISK && !WriteFile(source, "", 0, &written, nullptr)))
         throw CompileError { "cannot write managed process diagnostics" };
-    auto failed = [&](DWORD error) {
-        result.output = cat("cannot start ", argv[0], " (Windows error ", error, ")");
-        return result;
-    };
-    auto wide = [](const string &s) {
-        auto n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.c_str(), -1, nullptr, 0);
-        wstring w(n, 0);
-        if (n) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.c_str(), -1, w.data(), n);
-        return w;
-    };
-    auto exe = wide(argv.front()), line = wide(CommandLineText(argv)), dir = wide(cwd);
-    if (exe.empty() || line.empty() || dir.empty()) return failed(ERROR_NO_UNICODE_TRANSLATION);
-
-    // Assign the job atomically at process creation. No child code can
-    // run (or start a compiler of its own) before it belongs to this job.
-    using Handle = unique_ptr<void, decltype(&CloseHandle)>;
-    Handle job(CreateJobObjectW(nullptr, nullptr), CloseHandle);
-    if (!job) return failed(GetLastError());
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits))
-        return failed(GetLastError());
-
-    SECURITY_ATTRIBUTES security = {sizeof security, nullptr, TRUE};
-    auto in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                          &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (in == INVALID_HANDLE_VALUE) return failed(GetLastError());
-    Handle input(in, CloseHandle);
-    HANDLE out;
-    auto self = GetCurrentProcess();
-    if (!DuplicateHandle(self, source, self, &out, 0, TRUE, DUPLICATE_SAME_ACCESS))
-        return failed(GetLastError());
-    Handle output(out, CloseHandle);
-    HANDLE streams[] = {in, out}, jobs[] = {job.get()};
-    SIZE_T bytes = 0;
-    InitializeProcThreadAttributeList(nullptr, 2, 0, &bytes);
-    vector<unsigned char> storage(bytes);
-    auto attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
-    if (!bytes || !InitializeProcThreadAttributeList(attrs, 2, 0, &bytes))
-        return failed(GetLastError());
-    unique_ptr<_PROC_THREAD_ATTRIBUTE_LIST, decltype(&DeleteProcThreadAttributeList)>
-        cleanup(attrs, DeleteProcThreadAttributeList);
-    if (!UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                   streams, sizeof streams, nullptr, nullptr) ||
-        !UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
-                                   jobs, sizeof jobs, nullptr, nullptr))
-        return failed(GetLastError());
-    STARTUPINFOEXW si = {};
-    si.StartupInfo.cb = sizeof si;
-    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    si.StartupInfo.hStdInput = in;
-    si.StartupInfo.hStdOutput = si.StartupInfo.hStdError = out;
-    si.lpAttributeList = attrs;
-    PROCESS_INFORMATION pi = {};
-    if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, TRUE,
-                        EXTENDED_STARTUPINFO_PRESENT, nullptr, cwd.empty() ? nullptr : dir.c_str(),
-                        &si.StartupInfo, &pi))
-        return failed(GetLastError());
-    CloseHandle(pi.hThread);
-    Handle child(pi.hProcess, CloseHandle);
-    result.started = true;
-    auto left = chrono::ceil<chrono::milliseconds>(deadline - chrono::steady_clock::now()).count();
-    auto wait = WaitForSingleObject(child.get(), (DWORD)max<int64_t>(0, left));
-    if (wait != WAIT_OBJECT_0) {
-        result.timed_out = wait == WAIT_TIMEOUT;
-        if (!TerminateJobObject(job.get(), 1)) job.reset();  // Kill on final close.
-        WaitForSingleObject(child.get(), INFINITE);
-    } else {
-        DWORD code;
-        if (GetExitCodeProcess(child.get(), &code)) result.code = (int)code;
-    }
 #else
-    auto flags = fcntl(fileno(forward), F_GETFL);
+    int source = fileno(forward);
+    auto flags = fcntl(source, F_GETFL);
     if (flags < 0 || (flags & O_ACCMODE) == O_RDONLY)
         throw CompileError { "cannot write managed process diagnostics" };
+#endif
     vector<char *> args;
     for (const auto &arg : argv) args.push_back(const_cast<char *>(arg.c_str()));
     args.push_back(nullptr);
-    posix_spawnattr_t attr;
-    posix_spawn_file_actions_t io;
-    pid_t pid;
-    auto err = posix_spawnattr_init(&attr);
-    if (!err) {
-        err = posix_spawn_file_actions_init(&io);
-        if (!err) {
-            err = posix_spawnattr_setpgroup(&attr, 0);
-            if (!err) err = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
-            if (!err && !cwd.empty()) {
-#if SUBPROCESS_ADDCHDIR_IS_POSIX
-                err = posix_spawn_file_actions_addchdir(&io, cwd.c_str());
-#elif SUBPROCESS_HAVE_CWD && !SUBPROCESS_SPAWN_VIA_FORK
-                err = posix_spawn_file_actions_addchdir_np(&io, cwd.c_str());
+    gs_group group {};
+    auto error = gs_group_start(&group, args.data(), cwd.c_str(), source, source);
+    if (error) {
+#ifdef _WIN32
+        result.output = cat("cannot start ", argv[0], " (Windows error ", error, ")");
 #else
-                err = ENOTSUP;
+        result.output = cat("cannot start ", argv[0], ": ", strerror(error));
 #endif
-            }
-            if (!err) err = posix_spawn_file_actions_addopen(&io, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-            if (!err) err = posix_spawn_file_actions_adddup2(&io, fileno(forward), STDOUT_FILENO);
-            if (!err) err = posix_spawn_file_actions_adddup2(&io, STDOUT_FILENO, STDERR_FILENO);
-            if (!err) err = posix_spawn(&pid, args[0], &io, &attr, args.data(), environ);
-            posix_spawn_file_actions_destroy(&io);
-        }
-        posix_spawnattr_destroy(&attr);
-    }
-    if (err) {
-        result.output = cat("cannot start ", argv[0], ": ", strerror(err));
         return result;
     }
     result.started = true;
-    // Keep the leader waitable until the group has been signalled. Its
-    // PID cannot be reused for an unrelated group between wait and kill.
-    for (;;) {
-        siginfo_t info = {};
-        if (waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT) == 0) {
-            if (info.si_pid == pid) break;
-        } else if (errno != EINTR) {
-            if (errno == ECHILD) return result;
-            break;
-        }
-        if (!WaitForRetry(deadline)) {
-            result.timed_out = true;
-            break;
-        }
-    }
-    // Clean up descendants even if the leader exited with a normal code.
-    kill(-pid, SIGKILL);
-    if (result.timed_out) kill(pid, SIGKILL);
-    int status;
-    pid_t reaped;
-    do { reaped = waitpid(pid, &status, 0); } while (reaped < 0 && errno == EINTR);
-    if (reaped == pid && !result.timed_out)
-        result.code = WIFEXITED(status) ? WEXITSTATUS(status) : EXIT_FAILURE;
+    int done = 0;
+#ifdef _WIN32
+    auto left = chrono::ceil<chrono::milliseconds>(deadline - chrono::steady_clock::now()).count();
+    error = gs_group_wait(&group, (DWORD)max<int64_t>(0, left), &done);
+#else
+    do {
+        error = gs_group_poll(&group, &done);
+    } while (!done && !error && WaitForRetry(deadline));
 #endif
+    int code = -1, sig = 0;
+    auto cleanup = gs_group_finish(&group, &code, &sig);
+    if (error || cleanup)
+        throw CompileError { cat("cannot wait for managed process (error ", error ? error : cleanup, ")") };
+    result.timed_out = !done;
+    if (done) result.code = code;
     return result;
 }
 

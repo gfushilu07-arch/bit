@@ -168,6 +168,25 @@ def main():
                         work, env, 1 if i in (1, 3) else 0)
             direct.append(dict(project=name+"/bit.project", status="exited", code=check.returncode,
                                report=json.loads(check.stdout) if check.stdout else None))
+        timed = work / "timed"
+        timed.mkdir()
+        for name, body in [("a", 'assert(write_file("started", "ok")); sleep_ms(10000);'), ("b", "")]:
+            app = timed / name
+            run([bit, "init", app], work, env)
+            (app / "tests").mkdir()
+            (app / "tests/one_test.goose").write_text("import os;\nfn main() { " + body + " }\n")
+            locks[app / "bit.lock"] = (app / "bit.lock").read_bytes()
+        for values in ([], ["0"], ["+1"], ["2147483648"], ["1", "--timeout-ms", "2"]):
+            assert not run([native, timed, bit, "--timeout-ms", *values], work, env, 2).stdout
+        for cmd in commands:
+            r = run([*cmd, timed, bit, "--timeout-ms", "1500"], work, env, 1)
+            slow, fast = json.loads(r.stdout)
+            assert slow == dict(project="a/bit.project", status="timed_out", code=0, report=None), r
+            assert fast["project"] == "b/bit.project" and fast["report"]["passed"] == 1, r
+            started = timed / "a/started"
+            assert started.read_text() == "ok", r
+            started.unlink()
+
         link = root / "nested/back"
         if os.name == "nt":
             subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", link, root], check=True, capture_output=True)

@@ -94,6 +94,13 @@ inline vector<string> ProjectTestsIn(const string &root) {
     return names;
 }
 
+inline bool TakeTestTimeout(const vector<string> &args, size_t &i, int &timeout_ms) {
+    if (timeout_ms || ++i >= args.size()) return false;
+    const auto &s = args[i];
+    auto [end, error] = from_chars(s.data(), s.data() + s.size(), timeout_ms);
+    return error == errc{} && end == s.data() + s.size() && timeout_ms > 0;
+}
+
 inline int RunProjectTests(const string &exe, const vector<string> &args) {
     string manifest, backend, vendored;
     vector<string> compiler_options;
@@ -110,17 +117,10 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         else if (arg == "--json" && json != 2) json = 1;
         else if (arg == "--json=2" && json != 1) json = 2;
         else if (arg == "--timeout-ms") {
-            int value = 0;
-            string_view s = i + 1 < args.size() ? string_view(args[++i]) : string_view();
-            if (!timeout_ms && !s.empty()) {
-                auto [end, error] = from_chars(s.data(), s.data() + s.size(), value);
-                if (error == errc{} && end == s.data() + s.size() && value > 0) {
-                    timeout_ms = value;
-                    continue;
-                }
+            if (!TakeTestTimeout(args, i, timeout_ms)) {
+                fprintf(stderr, "bit test: --timeout-ms expects one integer in 1..2147483647\n");
+                return 1;
             }
-            fprintf(stderr, "bit test: --timeout-ms expects one integer in 1..2147483647\n");
-            return 1;
         }
         else if (arg == "--locked") continue;
         else if ((arg == "--native" || arg == "--jit") && (backend.empty() || backend == arg)) backend = arg;
