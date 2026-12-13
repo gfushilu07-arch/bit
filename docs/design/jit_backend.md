@@ -7,6 +7,7 @@
 - [How it is built](#how-it-is-built)
 - [Testing](#testing)
 - [Threads](#threads)
+- [Native package lifetime](#native-package-lifetime)
 - [Follow-up work](#follow-up-work)
 
 </details>
@@ -164,6 +165,118 @@ and 20 native concurrent exits returned 7. The full macOS arm64 baseline
 passed 6,856 checks in 19 groups, including 1,173 TinyCC runs. The
 threaded Mandelbrot and worker-snapshot samples both ran in JIT mode.
 
+## Native package lifetime
+
+[SUNB-17](https://multica.ai/sunbit/issues/01a25588-f651-7e43-9ffa-4dd0083d5fff) · 2026-12-13 · audited from `e3ec7be8`.
+
+**Keep initialization and release explicit for resources the application depends on.**
+Use `bit build` if C compiled into the generated translation unit needs a
+constructor. Finish essential work before calling `exit`. A normal return
+after joining workers gives the program a chance to perform cleanup.
+
+### Which code owns each hook
+
+| Package input | Native executable | `bit run` and the `bit test --jit` worker |
+| --- | --- | --- |
+| `extern "name"` and `dylibs_*` | [Runtime library loading](../../src/runtime/runtime_os.h#L764) resolves symbols during startup | The same runtime operation uses the system loader. |
+| `c_sources` of an ordinary path package | [Native build](../../src/native.h#L451) links the package objects into the executable. | The system C compiler builds a shared library. [LoadSharedSymbols](../../src/process.cpp#L306) loads it before [CompileJit](../../src/main.cpp#L2519) and retains it for the process lifetime. |
+| `c_headers` and `--include` | The system compiler handles the header as part of the program's C. | [CompileJit and RunJit](../../src/jit.h#L108) relocate the TinyCC image and call the generated entry directly. This path does not run the header's initialization and finalization arrays. |
+
+The [SQLite query](../../examples/dbtables/main.goose) and [batch binding](../../examples/blobput/sqlite/sqlite.goose)
+finalize statements and close their connections. The [TLS client](../../examples/tlsecho/tls_client.goose#L133)
+calls `tls_free` and `tls_done` for its [Mbed TLS 4.1.2 adapter](../../examples/tlsecho/backend/client.c#L44).
+These applications use explicit library bindings. Among the tracked sidecars,
+`pkg_own_c`, `pkg_float_abi` and `cmath2` compile separate sources, `cmk` uses a
+CMake target, and `export_callback` and `export_from_worker` use headers.
+None of these bindings requires a user-provided startup or exit hook.
+This inventory concerns the checked-in bindings, not the internals of system libraries.
+
+### What the package observed
+
+The [probe](../../test/package_lifecycle.py) builds a locked path package with
+a [source file](../../test/runtime/fixtures/package_lifecycle.c) and a
+[header](../../test/runtime/fixtures/package_lifecycle.h). The test entry emits
+`test-main` and the application emits `main`. At that point the separately
+compiled module registers `first` then `second` using its own C runtime. A queue
+handshake confirms the worker has called the package before main can finish.
+The live worker waits for a second message that never arrives.
+
+| End of program | Guest status | Native callbacks | JIT on macOS and Linux | JIT on Windows with MSVC |
+| --- | --- | --- | --- | --- |
+| Return, no worker | 0 | Both | Source | Source |
+| `exit(7)`, no worker | 7 | None | Source | Source |
+| Join worker and return | 0 | Both | Source | Source |
+| Join worker and call `exit(7)` | 7 | None | None | Source |
+| Return with a live worker | 0 | None | None | Source |
+
+Every native run recorded the two initializers before the entry. Every JIT run
+recorded only `source-init` before the entry. “Source” means `second first source-end`.
+“Both” also includes `header-end`. The tests require the two callbacks in reverse
+registration order, and compare each initializer and finalizer once within its
+phase. They allow the linker to order independent translation units.
+`bit test --jit --json` reports guest status 7 in `exit_code` and exits with 1
+for the failed suite. The table records observations for this probe. Code
+that must be portable cannot depend on these callbacks for cleanup.
+
+* Apple Clang and GCC use constructor and destructor attributes. MSVC C uses
+  a [CRT initialization section](https://learn.microsoft.com/en-us/cpp/c-runtime-library/crt-initialization?view=msvc-170)
+  and registers the corresponding end marker with `atexit`. Windows package
+  DLLs can still run their [own callbacks on detach](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/atexit?view=msvc-170)
+  when the main executable skips its exit handlers.
+* On [non-threaded JIT exit](../../src/jit_runtime.c#L66), control returns to
+  the host. A program compiled with thread operations takes the process-exit
+  path on explicit exit even when the worker was joined. On a normal return,
+  [generated main](../../src/codegen_emit.h#L1247) checks for live workers.
+  With live workers the process terminates before the driver can release
+  code still in use. The [native exit path](../../src/runtime/runtime_impl.h#L644)
+  also uses immediate process termination for explicit exit.
+* [TinyCC 0fb54300](../../third_party/tinycc/tccrun.c#L215) provides a
+  [separate launcher](../../third_party/tinycc/lib/runmain.c) that processes
+  initializers, finalizers and exit registrations. Sunbit uses its own entry.
+  Do not register a pointer into relocated code with the host's `atexit`.
+  Normal return can release that code before host teardown. The probe places
+  its registrations in the separate module. It makes no claim about repeated
+  guest execution inside a single process.
+
+[LLVM ORC 20.1.8](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/llvm/include/llvm/ExecutionEngine/Orc/LLJIT.h#L171-L192)
+and [Hames' 2025 overview](https://llvm.org/devmtg/2025-10/slides/technical_talks/hames.pdf#page=21)
+separate linking from initialization and teardown. [MaskRay's ELF examples](https://maskray.me/blog/init-ctors-init-array)
+illustrate why callback order needs testing, and [Luci, USENIX ATC 2023](https://www.usenix.org/system/files/atc23-heinloth.pdf#page=12)
+discusses function pointers retained across changes to a library.
+The current applications need no additional loader or callback registry.
+Any future support for guest callbacks must bind them to one invocation,
+cover partial initialization failures, and keep code live through the last
+worker and callback.
+
+### Reproduce the comparison
+
+From the root of a checkout with a working C compiler, run the matrix or
+create an example in a fresh directory. The commands below use a POSIX shell.
+
+```sh
+bit="$PWD/build/bit"
+python3 test/package_lifecycle.py --exe "$bit"
+example="$(mktemp -d)/example"
+python3 test/package_lifecycle.py --exe "$bit" --example "$example"
+(
+  cd "$example" &&
+  "$bit" build --locked --offline -o demo &&
+  ./demo &&
+  "$bit" run --locked --offline &&
+  "$bit" test --jit --locked --offline
+)
+```
+
+Each case runs twice per backend and optimization level, with the same cache
+and lock, a fresh process and a 120-second command timeout. The native program
+runs first. On macOS arm64 the local driver passed. The existing
+`snapshot-039c79b` binaries passed on macOS x64 (Rosetta), Windows x64
+(MSVC 19.44) and Ubuntu 22.04 x64 (WSL, GCC 11.4). This gives 240 executions
+across the four targets at `-O0` and `-O2`. An additional Clang 18.1.8 Linux
+host build passed the matrix and the [host sanitizer checks](../testing.md#checking-threaded-jit-host-cleanup).
+The [pure-thread regression](../../test/project_test_cli.py) still runs with an
+empty tool search path and a missing C compiler.
+
 ## Follow-up work
 
 Remaining limitations and possible improvements, roughly ordered by their
@@ -171,9 +284,8 @@ impact on the project.
 
 ### Included C
 
-The hosted runtime calls the relocated entry point directly. Included C
-constructor/destructor and `atexit` hooks still need integration with this
-entry/exit path. Its staged standard-header aliases expose only the C
+The [package lifetime comparison](#native-package-lifetime) documents the
+current limits on hooks in included C. The staged standard-header aliases expose only the C
 declarations used by Goose, so arbitrary C depending on additional libc
 functions or SDK headers needs an explicit interface.
 
@@ -195,8 +307,8 @@ code require the existing native sanitizer profile.
 The [host test](../../test/jit_host_sanitize.py) uses a test-only `atexit`
 callback to distinguish a normal return after all joins from immediate exit
 with a live worker, even when both return status zero. LeakSanitizer can check
-unreachable allocations at normal exit. The threaded `_Exit` path skips exit
-handlers, so its tests cover output, status and bounded termination. They
+unreachable allocations at normal exit. On Linux the threaded `_Exit` path skips
+exit handlers, so its tests cover output, status and bounded termination. They
 make no claim about leak detection at that boundary. See the [Linux build
 commands](../testing.md#checking-threaded-jit-host-cleanup) and
 [SUNB-6](https://multica.ai/sunbit/issues/01a25588-be76-7555-903f-08e19d4aeb60).

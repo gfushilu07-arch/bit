@@ -105,6 +105,9 @@ def check(bin_dir, root, *, unpacked):
         help_text = run([command, "help"])
         assert f"usage: {command.stem} " in help_text and variable in help_text, help_text
         assert f"~/{default}" in help_text and "file.goose" in help_text
+        run_help = run([command, "help", "run"])
+        assert "without an external C compiler" in run_help, run_help
+        assert f"Use {command.stem} build for C initialization hooks" in run_help, run_help
         assert run([command, "help", "--man"]).startswith(f".TH {command.stem.upper()} 1")
         assert Path(json.loads(run([command, "toolchain", "--json"]))["home"]) == Path(env[variable])
         fallback = {**env, "HOME": str(profile), "USERPROFILE": str(profile)}

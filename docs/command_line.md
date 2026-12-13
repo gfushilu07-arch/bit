@@ -67,9 +67,9 @@ goose run hello.goose -- input.txt --verbose
 
 `goose run` compiles the program to C, compiles that C in memory with the
 TinyCC compiler built into `goose`, and runs it in the compiler's own
-process. There is no build step and no file is written. On Windows nothing
-else is needed. On Linux the C library's headers are needed (`libc6-dev` or
-`glibc-devel`), and on macOS the SDK of the Xcode command line tools.
+process. Pure Sunbit programs, including workers and queues, use the bundled
+runtime without invoking a system C compiler. A package that needs to
+compile separate C sources uses the system toolchain and the build cache.
 
 The arguments after `--` are the program's. The `os` module gives them to
 the program, with argument 0 being the root file's path as it was given:
@@ -114,6 +114,11 @@ C of any other package, and the program's own C named in its sidecar
 a shared library with a C compiler on the machine, once, and loaded into
 the run. `--cc` picks that compiler as it does for a build, and `-v` prints
 the commands that build it.
+
+Use `bit build` for initialization hooks in `c_headers` or `--include`.
+The JIT calls the generated entry directly. Release resources explicitly
+before calling `exit` or leaving workers active. See the
+[native and JIT callback comparison](design/jit_backend.md#native-package-lifetime).
 
 `goose run` takes the options in [§5](#5-options-for-run-build-and-check).
 It takes no `-o`: the flag form `goose -o out.c` writes C instead

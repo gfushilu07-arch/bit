@@ -775,6 +775,14 @@ sidecar, then packages in load order. Headers include their own dependencies;
 `c_include`, `c_defines` and `c_flags_*` still apply only to separately compiled
 native sources, not the program's generated C.
 
+For initialization that must run on both backends, call an explicit setup
+function and arrange cleanup in the caller. The JIT loads separately compiled
+package libraries through the system loader. It skips constructor and
+destructor arrays in the C headers it compiles directly. Use `bit build`
+for a header that requires these hooks. An explicit exit or a live worker
+can bypass exit handlers even in a native binary. See the
+[reproducible package example](design/jit_backend.md#reproduce-the-comparison).
+
 The sidecar names the C in one of two ways. The first is plain sources,
 which the compiler compiles with the given includes, defines, flags and
 libraries:

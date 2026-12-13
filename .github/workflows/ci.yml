@@ -132,6 +132,7 @@ jobs:
           python test/sunbit_cli.py --bin-dir "$(dirname "$compiler")"
           python test/project_cli.py --exe "$compiler"
           python test/project_test_cli.py --exe "$compiler"
+          python test/package_lifecycle.py --exe "$compiler"
           python test/project_test_debug.py --exe "$compiler"
           python test/project_test_json.py --exe "$compiler"
           python test/candidate_bytecount.py --exe "$compiler"

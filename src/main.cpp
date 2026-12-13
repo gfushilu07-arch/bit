@@ -1017,8 +1017,9 @@ R"( [options] [-- program args...]
        @cmd@ file.goose [options] [-- program args...]
 
 Compiles the program and runs it in this process with TinyCC, and exits with
-its exit code. What follows -- is the program's arguments. A program that
-starts threads needs @cmd@ build.
+its exit code. What follows -- is the program's arguments. Threads and queues
+work without an external C compiler. Packages with C sources need one.
+Use @cmd@ build for C initialization hooks defined in included headers.
 
 Options:
   -O0, -O1, -O2         Inlining level (default -O2; -O0 with -g).
