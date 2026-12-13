@@ -176,6 +176,27 @@ analyzes an open `tests/NAME_test.goose` as a test entry with that same lock.
 Definitions and diagnostics follow the editor buffer. Saving a new lock or
 changing workspace folders updates the test's dependency resolution.
 
+#### Limiting each test file
+
+```sh
+bit test --offline --timeout-ms 5000
+bit test --native --timeout-ms 30000 --json=2 tests/arithmetic_test.goose
+```
+
+The default has no time limit. `--timeout-ms N` accepts a single decimal integer
+from 1 to 2147483647. The application check and test discovery happen first.
+Each selected file then gets its own wall-clock budget. A native test shares
+that budget across waiting for its build lock, compiling and running. Allow
+time for a cold runtime build. Listing accepts no timeout.
+
+On timeout the runner stops the managed processes, counts the file as failed
+and continues in filename order. It exits 1 even if the remaining files pass.
+Workers use a POSIX process group or a Windows job. Descendants still in the
+group or job are stopped when the worker finishes, including on normal exit.
+Programs that detach into a separate POSIX session or process group are outside
+that scope. Forced termination may leave files incomplete and buffered output
+unwritten. Changes to the manifest or lock still invalidate the entire report.
+
 #### Reading a JSON test report
 
 The first four-platform candidate with JSON project test reports is [`snapshot-10d9ee0`](https://github.com/gfushilu07-arch/sunbit/actions/runs/48509949267). Run `bit test --locked --offline --json`
@@ -206,7 +227,16 @@ def rerun(entry):
     return subprocess.run(["bit", "test", "--locked", "--offline", "--json", path]).returncode
 ```
 
-In run mode, each failed entry has `"status":"failed"` and the worker's nonzero exit code.
+For timed runs, select `--json=2` explicitly. Plain `--json` keeps format 1
+and rejects `--timeout-ms`. Format 2 keeps the path representation, order and
+counts, and adds a timeout result with a null exit code. A program that exits
+124 has an ordinary failure with exit code 124. A timed suite might produce
+
+```json
+{"format":2,"mode":"run","tests":[{"path":"tests/slow_test.goose","status":"timeout","exit_code":null,"timeout_ms":5000},{"path":"tests/z_test.goose","status":"passed","exit_code":0}],"passed":1,"failed":1}
+```
+
+In run mode, an ordinary failed entry has `"status":"failed"` and the worker's nonzero exit code.
 The command exits 1 if any test fails and still emits the complete report.
 The runner compares the manifest and lock bytes after each worker, including the native build
 before it launches the test executable. An invalid selection, failed application check, or

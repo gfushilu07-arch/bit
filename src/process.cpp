@@ -26,7 +26,10 @@
     #include <dlfcn.h>
     #include <fcntl.h>
     #include <sys/file.h>
+    #include <spawn.h>
+    #include <sys/wait.h>
     #include <sys/stat.h>
+    extern char **environ;
 #endif
 
 namespace goose {
@@ -103,6 +106,162 @@ static ProcessResult RunProcessImpl(const vector<string> &argv, const string &cw
 
 ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool echo, FILE *forward) {
     return RunProcessImpl(argv, cwd, echo, forward, true);
+}
+
+// A timed worker writes directly to the diagnostic sink. A full pipe can
+// block the worker, but never the thread enforcing the deadline. Descendants
+// can inherit the sink without keeping a read loop in this process alive.
+static bool WaitForRetry(ProcessDeadline deadline) {
+    auto now = chrono::steady_clock::now();
+    if (now >= deadline) return false;
+    this_thread::sleep_until(min(deadline, now + chrono::milliseconds(3)));
+    return true;
+}
+
+ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,
+                              FILE *forward, ProcessDeadline deadline) {
+    ProcessResult result;
+    if (chrono::steady_clock::now() >= deadline) {
+        result.timed_out = true;
+        return result;
+    }
+    if (argv.empty() || !forward || fflush(forward)) {
+        result.output = "cannot start managed process: missing command or output stream";
+        return result;
+    }
+#ifdef _WIN32
+    auto failed = [&](DWORD error) {
+        result.output = cat("cannot start ", argv[0], " (Windows error ", error, ")");
+        return result;
+    };
+    auto wide = [](const string &s) {
+        auto n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.c_str(), -1, nullptr, 0);
+        wstring w(n, 0);
+        if (n) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.c_str(), -1, w.data(), n);
+        return w;
+    };
+    auto exe = wide(argv.front()), line = wide(CommandLineText(argv)), dir = wide(cwd);
+    if (exe.empty() || line.empty() || dir.empty()) return failed(ERROR_NO_UNICODE_TRANSLATION);
+
+    // Assign the job atomically at process creation. No child code can
+    // run (or start a compiler of its own) before it belongs to this job.
+    using Handle = unique_ptr<void, decltype(&CloseHandle)>;
+    Handle job(CreateJobObjectW(nullptr, nullptr), CloseHandle);
+    if (!job) return failed(GetLastError());
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits))
+        return failed(GetLastError());
+
+    SECURITY_ATTRIBUTES security = {sizeof security, nullptr, TRUE};
+    auto in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                          &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (in == INVALID_HANDLE_VALUE) return failed(GetLastError());
+    Handle input(in, CloseHandle);
+    HANDLE out;
+    auto self = GetCurrentProcess();
+    auto source = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(forward)));
+    if (!DuplicateHandle(self, source, self, &out, 0, TRUE, DUPLICATE_SAME_ACCESS))
+        return failed(GetLastError());
+    Handle output(out, CloseHandle);
+    HANDLE streams[] = {in, out}, jobs[] = {job.get()};
+    SIZE_T bytes = 0;
+    InitializeProcThreadAttributeList(nullptr, 2, 0, &bytes);
+    vector<unsigned char> storage(bytes);
+    auto attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+    if (!bytes || !InitializeProcThreadAttributeList(attrs, 2, 0, &bytes))
+        return failed(GetLastError());
+    unique_ptr<_PROC_THREAD_ATTRIBUTE_LIST, decltype(&DeleteProcThreadAttributeList)>
+        cleanup(attrs, DeleteProcThreadAttributeList);
+    if (!UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                   streams, sizeof streams, nullptr, nullptr) ||
+        !UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                                   jobs, sizeof jobs, nullptr, nullptr))
+        return failed(GetLastError());
+    STARTUPINFOEXW si = {};
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = in;
+    si.StartupInfo.hStdOutput = si.StartupInfo.hStdError = out;
+    si.lpAttributeList = attrs;
+    PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, TRUE,
+                        EXTENDED_STARTUPINFO_PRESENT, nullptr, cwd.empty() ? nullptr : dir.c_str(),
+                        &si.StartupInfo, &pi))
+        return failed(GetLastError());
+    CloseHandle(pi.hThread);
+    Handle child(pi.hProcess, CloseHandle);
+    result.started = true;
+    auto left = chrono::ceil<chrono::milliseconds>(deadline - chrono::steady_clock::now()).count();
+    auto wait = WaitForSingleObject(child.get(), (DWORD)max<int64_t>(0, left));
+    if (wait != WAIT_OBJECT_0) {
+        result.timed_out = wait == WAIT_TIMEOUT;
+        if (!TerminateJobObject(job.get(), 1)) job.reset();  // Kill on final close.
+        WaitForSingleObject(child.get(), INFINITE);
+    } else {
+        DWORD code;
+        if (GetExitCodeProcess(child.get(), &code)) result.code = (int)code;
+    }
+#else
+    vector<char *> args;
+    for (const auto &arg : argv) args.push_back(const_cast<char *>(arg.c_str()));
+    args.push_back(nullptr);
+    posix_spawnattr_t attr;
+    posix_spawn_file_actions_t io;
+    pid_t pid;
+    auto err = posix_spawnattr_init(&attr);
+    if (!err) {
+        err = posix_spawn_file_actions_init(&io);
+        if (!err) {
+            err = posix_spawnattr_setpgroup(&attr, 0);
+            if (!err) err = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+            if (!err && !cwd.empty()) {
+#if SUBPROCESS_ADDCHDIR_IS_POSIX
+                err = posix_spawn_file_actions_addchdir(&io, cwd.c_str());
+#elif SUBPROCESS_HAVE_CWD && !SUBPROCESS_SPAWN_VIA_FORK
+                err = posix_spawn_file_actions_addchdir_np(&io, cwd.c_str());
+#else
+                err = ENOTSUP;
+#endif
+            }
+            if (!err) err = posix_spawn_file_actions_addopen(&io, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+            if (!err) err = posix_spawn_file_actions_adddup2(&io, fileno(forward), STDOUT_FILENO);
+            if (!err) err = posix_spawn_file_actions_adddup2(&io, STDOUT_FILENO, STDERR_FILENO);
+            if (!err) err = posix_spawn(&pid, args[0], &io, &attr, args.data(), environ);
+            posix_spawn_file_actions_destroy(&io);
+        }
+        posix_spawnattr_destroy(&attr);
+    }
+    if (err) {
+        result.output = cat("cannot start ", argv[0], ": ", strerror(err));
+        return result;
+    }
+    result.started = true;
+    // Keep the leader waitable until the group has been signalled. Its
+    // PID cannot be reused for an unrelated group between wait and kill.
+    for (;;) {
+        siginfo_t info = {};
+        if (waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT) == 0) {
+            if (info.si_pid == pid) break;
+        } else if (errno != EINTR) {
+            if (errno == ECHILD) return result;
+            break;
+        }
+        if (!WaitForRetry(deadline)) {
+            result.timed_out = true;
+            break;
+        }
+    }
+    // Clean up descendants even if the leader exited with a normal code.
+    kill(-pid, SIGKILL);
+    if (result.timed_out) kill(pid, SIGKILL);
+    int status;
+    pid_t reaped;
+    do { reaped = waitpid(pid, &status, 0); } while (reaped < 0 && errno == EINTR);
+    if (reaped == pid && !result.timed_out)
+        result.code = WIFEXITED(status) ? WEXITSTATUS(status) : EXIT_FAILURE;
+#endif
+    return result;
 }
 
 void RunProcessSession(const vector<string> &argv, const function<void(FILE *, FILE *)> &exchange) {
@@ -255,8 +414,9 @@ optional<string> ReadFileSnapshot(const string &path) {
     return contents;
 }
 
-FileLock::FileLock(const string &path, const string &waiting) {
+FileLock::FileLock(const string &path, const string &waiting, ProcessDeadline deadline) {
     ProgressStep step(waiting);
+    bool timed = deadline != ProcessDeadline::max();
     #ifdef _WIN32
         auto h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
@@ -264,32 +424,44 @@ FileLock::FileLock(const string &path, const string &waiting) {
         auto error = h == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
         if (h != INVALID_HANDLE_VALUE) {
             OVERLAPPED offset = {};
-            if (LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &offset)) {
-                handle = reinterpret_cast<intptr_t>(h);
-                return;
-            }
-            error = GetLastError();
+            auto flags = LOCKFILE_EXCLUSIVE_LOCK | (timed ? LOCKFILE_FAIL_IMMEDIATELY : 0);
+            do {
+                if (LockFileEx(h, flags, 0, 1, 0, &offset)) {
+                    handle = reinterpret_cast<intptr_t>(h);
+                    return;
+                }
+                error = GetLastError();
+                if (!timed || error != ERROR_LOCK_VIOLATION) break;
+            } while (WaitForRetry(deadline));
             CloseHandle(h);
+            if (timed && error == ERROR_LOCK_VIOLATION) return;
         }
         throw CompileError { cat("cannot lock ", path, " (Windows error ", (unsigned)error, ")") };
     #else
         auto fd = open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0666);
         if (fd >= 0) {
-            int result;
-            do { result = flock(fd, LOCK_EX); } while (result < 0 && errno == EINTR);
-            if (result == 0) {
-                handle = fd;
-                return;
+            for (;;) {
+                if (flock(fd, LOCK_EX | (timed ? LOCK_NB : 0)) == 0) {
+                    handle = fd;
+                    return;
+                }
+                auto error = errno;
+                if (error == EINTR || (timed && error == EWOULDBLOCK)) {
+                    if (!timed || WaitForRetry(deadline)) continue;
+                    close(fd);
+                    return;
+                }
+                close(fd);
+                errno = error;
+                break;
             }
-            auto error = errno;
-            close(fd);
-            errno = error;
         }
         throw CompileError { cat("cannot lock ", path, ": ", strerror(errno)) };
     #endif
 }
 
 FileLock::~FileLock() {
+    if (!acquired()) return;
     #ifdef _WIN32
         CloseHandle(reinterpret_cast<HANDLE>(handle));
     #else

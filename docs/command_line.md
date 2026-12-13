@@ -28,6 +28,11 @@ to make one, is in [packages.md](packages.md).
 
 ## 1. Commands
 
+Sunbit's `bit test` runs application tests. Use
+`bit test --timeout-ms 5000 --json=2` for a five-second limit per file
+and a report that distinguishes timeouts from ordinary failures.
+See [testing an application](packages.md#testing-an-application).
+
 ```
 goose <command> file.goose [options] [-- program args...]
 goose file.goose [options] [-- program args...]

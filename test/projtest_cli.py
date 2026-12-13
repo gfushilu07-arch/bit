@@ -64,6 +64,9 @@ fn main() {
                   *[raw[:6] + [x] + raw[6:] for x in (-1, 256, 1.5, 1.0, "1", True, None, 0, 47, 92)]):
         bad.append({"path": None, "path_bytes": value})
     documents = [json.dumps(report(p)) for p in bad]
+    # A format-1 consumer must decline a newer version even when every
+    # individual entry happens to look like an ordinary pass.
+    documents.append(json.dumps(dict(good, format=2)))
     single = json.dumps(report({"path": None, "path_bytes": raw}))
     # Readers can disagree about which copy wins. Include a second tests
     # array that could otherwise bypass all path checks.

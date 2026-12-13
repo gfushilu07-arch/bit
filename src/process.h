@@ -12,6 +12,7 @@ struct ProcessResult {
     bool started = false;   // False: the program could not be run, and `output` says why.
     int code = -1;          // Its exit code, once started.
     string output;          // What it wrote to stdout and stderr, interleaved as it came.
+    bool timed_out = false; // Deadline expired, possibly before launch. No exit code.
 };
 
 // Runs argv (argv[0] the program: a path, or a name looked up on PATH) in
@@ -22,6 +23,12 @@ struct ProcessResult {
 // live line (progress.h) sees it.
 // A forward stream receives child output immediately instead of retaining it in memory.
 ProcessResult RunProcess(const vector<string> &argv, const string &cwd = "", bool echo = false, FILE *forward = nullptr);
+
+using ProcessDeadline = chrono::steady_clock::time_point;
+// Run an absolute executable in its own process group or job. Both child
+// streams go directly to forward. No pipe has to reach EOF before cleanup.
+ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,
+                              FILE *forward, ProcessDeadline deadline);
 
 // Exchange framed binary requests and replies. Keep stderr out of the data
 // stream and drain it concurrently even when the child is tracing each read.
@@ -55,7 +62,8 @@ optional<string> ReadFileSnapshot(const string &path);
 class FileLock {
     intptr_t handle = -1;
 public:
-    FileLock(const string &path, const string &waiting);
+    FileLock(const string &path, const string &waiting, ProcessDeadline deadline = ProcessDeadline::max());
+    bool acquired() const { return handle != -1; }  // False only on deadline expiry.
     ~FileLock();
     FileLock(const FileLock &) = delete;
     FileLock &operator=(const FileLock &) = delete;

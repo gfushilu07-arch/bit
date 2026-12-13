@@ -1147,7 +1147,8 @@ Options:
 )";
     if (sunbit_driver && topic == "test") return
 R"(usage: bit test [--project FILE] [--locked] [--offline] [--vendored[=DIR]] [--jit | --native] [-O0 | -O1 | -O2]
-                [--debug | -g | --debug-info] [--stats] [--list] [--json] [TEST_FILE ...]
+                [--debug | -g | --debug-info] [--stats] [--list | --timeout-ms N]
+                [--json | --json=2] [TEST_FILE ...]
 
 Check the application, then run each tests/*_test.goose entry in its own process.
 Tests run from the manifest directory. A failed entry does not stop the others.
@@ -1156,7 +1157,10 @@ Paths are relative to the manifest. Each selected file runs once in filename ord
 
 Options:
   --list                List selected paths without compiling or running the tests.
-  --json                Write a versioned JSON list or result document to stdout.
+  --timeout-ms N        Limit each file to 1..2147483647 ms, including native lock,
+                        build and execution. Continue after a timeout.
+  --json                Write format 1 to stdout. Cannot represent a timeout.
+  --json=2              Write format 2. Required for JSON with --timeout-ms.
   --project FILE        Read this manifest (default ./bit.project).
   --locked              Require the application lock (the default).
   --vendored            Verify vendor/ beside the manifest, or use --vendored=DIR.

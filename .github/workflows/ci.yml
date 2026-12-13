@@ -135,6 +135,7 @@ jobs:
           python test/package_lifecycle.py --exe "$compiler"
           python test/project_test_debug.py --exe "$compiler"
           python test/project_test_json.py --exe "$compiler"
+          python test/project_test_timeout.py --exe "$compiler"
           python test/candidate_bytecount.py --exe "$compiler"
           python bench/countd/check_sampler.py
           python test/countd_service.py --exe "$compiler" --check-stop --check-concurrency

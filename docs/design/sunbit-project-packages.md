@@ -146,7 +146,7 @@ Cargo 在 `rust-1.90.0` 的 `cargo init` 中会探测现有源文件来选择目
 
 ### 应用作者的工程测试
 
-`bit test [--project FILE] [--locked] [--offline] [--jit | --native] [-O0 | -O1 | -O2] [--debug | -g | --debug-info] [--stats] [--list] [--json] [TEST_FILE ...]` 先检查应用及其现有锁，再按文件名顺序处理清单旁 `tests/` 直属的 `*_test.goose` 普通文件。每个文件是带 `fn main()` 的独立程序；子目录可放夹具，符号链接不参加自动发现。测试进程从清单目录启动，普通模块导入从应用入口目录解析，相对导入从测试文件所在目录解析。
+`bit test [--project FILE] [--locked] [--offline] [--jit | --native] [-O0 | -O1 | -O2] [--debug | -g | --debug-info] [--stats] [--list | --timeout-ms N] [--json | --json=2] [TEST_FILE ...]` 先检查应用及其现有锁，再按文件名顺序处理清单旁 `tests/` 直属的 `*_test.goose` 普通文件。每个文件是带 `fn main()` 的独立程序；子目录可放夹具，符号链接不参加自动发现。测试进程从清单目录启动，普通模块导入从应用入口目录解析，相对导入从测试文件所在目录解析。
 
 默认使用 JIT，线程等需要系统 C 编译器的测试可选原生模式。每个入口独立运行，单个程序的编译错误、断言或非零退出不会阻止其余入口。继续使用语言已有的 `assert` 和源位置。报告逐项结果和通过／失败计数，全部通过或零项时退出 0，参数、工程、发现、编译或运行失败退出 1。缺失锁或过期锁即使在零测试时也报错。
 
@@ -169,6 +169,16 @@ Cargo 随 Rust 1.90 发布的集成测试按目录发现独立目标；Go 1.25 �
 `--debug` 开启[规范 §9.3](../goose_spec.md) 的运行时检查。`-g` 与 `--debug-info` 还启用源码调试信息，省略显式级别时取 `-O0`。`--stats` 把应用预检及测试编译的统计写入标准错误，便于核对实际内联级别。列举测试时只有预检产生统计。[回归](../../test/project_test_debug.py) 在同一个溢出用例上对照两种后端的默认执行与调试执行，核对源文件行号、后续测试的结果、每个编译进程报告的级别及锁文件字节。
 
 2026-12-10 从源码构建了 Windows x64（MSVC 19.44）、Linux x64（Ubuntu 22.04 / WSL2，GCC 11.4）、macOS arm64 和 macOS x64（Rosetta）的工具链。四个目标均通过 JIT 和原生专项回归。每次调试执行都报告数组累加溢出在用例第 6 行，后续正常用例继续通过。macOS arm64 另用本地发行目录的 `bit` 离线复验。尚未生成包含该功能的托管候选。
+
+#### 逐文件时限 · 2026-12-13
+
+[SUNB-58](https://multica.ai/sunbit/issues/01a26e9a-a4c0-7022-8c2d-1f2aa2ab04fa) 为 `bit test` 增加可选的 `--timeout-ms N`。默认不限时。应用检查和文件发现结束后，每个文件各自取得一个单调时钟截止时间。原生模式的构建锁等待、编译和执行共用它。锁等待超时不会触碰另一进程的产物，编译超时不会运行残留程序。超时后仍复核清单和锁，内容已变时整轮作废。普通超时计入失败并继续下一个文件。人读报告标出毫秒数。机器报告显式选用 `--json=2`，用 `status=timeout`、`exit_code=null` 与 `timeout_ms` 表示超时，保留真实退出 124 的含义。单独的 `--json` 继续输出格式 1，拒绝与时限一起使用。[命令示例](../packages.md#limiting-each-test-file)
+
+[Go 1.25 测试驱动](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/test/test.go) 提供测试超时策略。[cargo-nextest 的慢测规则](https://nexte.st/docs/features/slow-tests/)与[管道泄漏处理](https://nexte.st/docs/features/leaky-tests/)区分超时和进程退出后仍未关闭的输出流。[ICSE 2024 超时研究](https://arxiv.org/abs/2402.05223)说明了设置固定时限的误判风险。Sunbit 以已有的独立文件进程为边界，时长由调用方显式选择，原生首次构建应留出冷缓存时间。
+
+限时的工作进程把两条输出流直接送到父进程的诊断目标。即使输出管道写满，父进程仍能计时。POSIX 启动时建立进程组，使用 [waitid 的 WNOWAIT](https://man7.org/linux/man-pages/man2/waitid.2.html) 在组长被回收前清理该组。主动离组的进程不在此范围。Windows 通过 [创建进程时指定 Job](https://devblogs.microsoft.com/oldnewthing/20230209-00/?p=107812) 消除先启动再分配的时间窗口，用 [Job 关闭时终止](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) 清理仍在组内的子进程。两端都保留未限时运行的原路径，无新增依赖。底层接口见 [RunProcessUntil](../../src/process.h)。标准库 `process::run` 的直接子进程契约保持不变。
+
+[集成测试](../../test/project_test_timeout.py) 先预热原生工具链，再混合运行等待、正常退出和主动退出 124 的程序，检查延迟写标记、阻塞输出、锁竞争、清单预检和锁被改写。POSIX 另用两个各耗时一秒的阶段核对 1600 毫秒的总时限。[进程测试](../../test/compiler_process.cpp) 覆盖启动错误、启动前过期、标准输入 EOF 和完整转发。
 
 #### 供 CI 和 AI 工具读取的测试报告 · 2026-12-10
 

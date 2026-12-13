@@ -39,11 +39,13 @@ inline void ProjectTestJsonPath(JsonOut &out, string_view path) {
 }
 
 // The caller checks the project snapshot before publishing either document.
-// With no exit codes this is discovery, including when the suite is empty.
-inline void WriteProjectTestJson(const vector<string> &entries, const vector<int> *codes = nullptr) {
+// A missing vector means discovery. A missing exit code means timeout,
+// distinct from every possible worker exit (including 124).
+inline void WriteProjectTestJson(const vector<string> &entries, int format,
+                                 const vector<optional<int>> *codes = nullptr, int timeout_ms = 0) {
     JsonOut out;
     out.BeginObject();
-    out.Member("format", 1);
+    out.Member("format", format);
     out.Member("mode", codes ? "run" : "list");
     out.Key("tests"); out.BeginArray();
     size_t passed = 0;
@@ -51,10 +53,15 @@ inline void WriteProjectTestJson(const vector<string> &entries, const vector<int
         out.BeginObject();
         ProjectTestJsonPath(out, cat("tests/", entries[i]));
         if (codes) {
-            int code = (*codes)[i];
-            out.Member("status", code == 0 ? "passed" : "failed");
-            out.Member("exit_code", code);
-            if (code == 0) ++passed;
+            if (auto code = (*codes)[i]) {
+                out.Member("status", *code == 0 ? "passed" : "failed");
+                out.Member("exit_code", *code);
+                if (*code == 0) ++passed;
+            } else {
+                out.Member("status", "timeout");
+                out.Key("exit_code"); out.Null();
+                out.Member("timeout_ms", timeout_ms);
+            }
         }
         out.EndObject();
     }
@@ -91,7 +98,8 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
     string manifest, backend, vendored;
     vector<string> compiler_options;
     set<string> selected;
-    bool offline = false, list = false, json = false;
+    bool offline = false, list = false;
+    int json = 0, timeout_ms = 0;
     for (size_t i = 0; i < args.size(); ++i) {
         const auto &arg = args[i];
         if (arg == "--project" && manifest.empty() && i + 1 < args.size() &&
@@ -99,7 +107,21 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         else if (arg == "--offline") offline = true;
         else if (TakeVendorOption(arg, vendored)) offline = true;
         else if (arg == "--list") list = true;
-        else if (arg == "--json") json = true;
+        else if (arg == "--json" && json != 2) json = 1;
+        else if (arg == "--json=2" && json != 1) json = 2;
+        else if (arg == "--timeout-ms") {
+            int value = 0;
+            string_view s = i + 1 < args.size() ? string_view(args[++i]) : string_view();
+            if (!timeout_ms && !s.empty()) {
+                auto [end, error] = from_chars(s.data(), s.data() + s.size(), value);
+                if (error == errc{} && end == s.data() + s.size() && value > 0) {
+                    timeout_ms = value;
+                    continue;
+                }
+            }
+            fprintf(stderr, "bit test: --timeout-ms expects one integer in 1..2147483647\n");
+            return 1;
+        }
         else if (arg == "--locked") continue;
         else if ((arg == "--native" || arg == "--jit") && (backend.empty() || backend == arg)) backend = arg;
         // Let the regular compiler apply debug defaults and repeated -O flags.
@@ -120,6 +142,11 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
             return 1;
         }
     }
+    if (timeout_ms && (list || json == 1)) {
+        fprintf(stderr, "bit test: --timeout-ms %s\n",
+                list ? "cannot be used with --list" : "requires --json=2 for JSON reports");
+        return 1;
+    }
     try {
         manifest = ForwardSlashes(AbsolutePath(manifest.empty() ? "bit.project" : manifest));
         const auto root = DirOf(manifest);
@@ -139,15 +166,17 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
             if (ReadFileSnapshot(manifest) != manifest_before || ReadFileSnapshot(lockfile) != lock_before)
                 throw CompileError { "manifest or lock changed during bit test: rerun the suite" };
         };
-        auto invoke = [&](const vector<string> &command) {
+        auto invoke = [&](const vector<string> &command,
+                          ProcessDeadline deadline = ProcessDeadline::max()) -> optional<int> {
             check_snapshot();
-            auto result = RunProcess(command, root, false, stderr);
-            if (!result.started) fprintf(stderr, "%s\n", result.output.c_str());
-            // RunProcess has drained the child and flushed its forwarded output.
+            auto result = deadline == ProcessDeadline::max() ? RunProcess(command, root, false, stderr)
+                                                             : RunProcessUntil(command, root, stderr, deadline);
+            if (!result.started && !result.timed_out) fprintf(stderr, "%s\n", result.output.c_str());
             if (ferror(stderr)) throw CompileError { "cannot write test diagnostics to stderr" };
             // Stop at the worker that changed the inputs, before a later
             // worker can consume that change or restore the original bytes.
             check_snapshot();
+            if (result.timed_out) return nullopt;
             return result.code;
         };
         vector<string> options { "--project", manifest, "--locked" };
@@ -171,7 +200,7 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         }
         if (list) {
             check_snapshot();
-            if (json) WriteProjectTestJson(entries);
+            if (json) WriteProjectTestJson(entries, json);
             else {
                 for (const auto &name : entries) puts(ProjectTestDisplay(cat("tests/", name)).c_str());
                 FlushProjectTestReport();
@@ -179,9 +208,11 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
             return 0;
         }
         size_t failed = 0;
-        vector<int> codes;
+        vector<optional<int>> codes;
         if (json) codes.reserve(entries.size());
         for (const auto &name : entries) {
+            auto deadline = timeout_ms ? chrono::steady_clock::now() + chrono::milliseconds(timeout_ms)
+                                       : ProcessDeadline::max();
             bool native = backend == "--native";
             vector<string> command { exe, native ? "--sunbit-test-native" : "--sunbit-test-jit", name };
             command.insert(command.end(), options.begin(), options.end());
@@ -190,26 +221,30 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
             if (native) {
                 auto dir = ProgramBuildDir(cat(root, "tests/", name));
                 filesystem::create_directories(dir);
-                guard.emplace(cat(dir, "/test.lock"), "waiting for another native test");
+                guard.emplace(cat(dir, "/test.lock"), "waiting for another native test", deadline);
                 binary = cat(dir, "/test-program");
 #ifdef _WIN32
                 binary += ".exe";
 #endif
                 command.insert(command.end(), { "-o", binary });
             }
-            auto code = invoke(command);
-            if (native && code == 0) code = invoke({ binary });
+            optional<int> code;
+            if (!guard || guard->acquired()) {
+                code = invoke(command, deadline);
+                if (native && code == 0) code = invoke({ binary }, deadline);
+            } else check_snapshot();
             if (code != 0) ++failed;
             if (json) codes.push_back(code);
             else {
                 auto path = ProjectTestDisplay(cat("tests/", name));
-                if (code != 0) printf("FAIL %s (exit %d)\n", path.c_str(), code);
+                if (!code) printf("FAIL %s (timeout after %d ms)\n", path.c_str(), timeout_ms);
+                else if (*code != 0) printf("FAIL %s (exit %d)\n", path.c_str(), *code);
                 else printf("ok %s\n", path.c_str());
                 FlushProjectTestReport();
             }
         }
         check_snapshot();
-        if (json) WriteProjectTestJson(entries, &codes);
+        if (json) WriteProjectTestJson(entries, json, &codes, timeout_ms);
         else {
             printf("%zu passed, %zu failed\n", entries.size() - failed, failed);
             FlushProjectTestReport();
