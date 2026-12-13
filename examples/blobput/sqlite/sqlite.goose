@@ -112,7 +112,15 @@ fn with_statement<F>(db: Database, sql: const u8[:]) -> Status {
         let statement = Statement { owner: statement_owner, db: db };
         result = steps() { F(statement) };
     }
-    if finalized != 0 && result.code == 0 { return checked(db, finalized); }
+    if finalized != 0 {
+        // Finalize can repeat the last step error. Keep distinct callback
+        // failures first, even when they use the same numeric code.
+        let last = checked(db, finalized);
+        if result.code == 0 { return last; }
+        if result.code != last.code || result.message != last.message {
+            result.message.append(str("; finalize (", last.code, "): ", last.message));
+        }
+    }
     return result;
 }
 

@@ -71,7 +71,27 @@ fn rollback_failure(db: sqlite::Database) {
     let rolled = sqlite::rollback_open(db);
     assert(rolled.code == 0 && sqlite3_get_autocommit(db.owner.handle) == 1);
 }
+// SQLite reports the last evaluation failure again from finalize. A
+// callback can also have a separate error to return to its caller.
+fn finalize_error(db: sqlite::Database, mode: i32) -> sqlite::Status {
+    return sqlite::with_statement(db, "SELECT abs(-9223372036854775808)") {
+        let rc = sqlite::step(it);
+        assert(rc == 1);
+        if mode == 0 { sqlite::Status {} }
+        else if mode == -1 { sqlite::checked(db, rc) }
+        else { sqlite::failure(mode, "primary") }
+    };
+}
 fn scope(db: sqlite::Database) -> sqlite::Status {
+    let only = finalize_error(db, 0);
+    assert(only.code == 1 && only.message.len > 0);
+    let repeated = finalize_error(db, -1);
+    assert(repeated.code == only.code && repeated.message == only.message);
+    let same_code = finalize_error(db, 1);
+    let both = finalize_error(db, 19);
+    assert(both.code == 19 && both.message == str("primary; finalize (1): ", only.message));
+    assert(same_code.code == 1 && same_code.message == both.message);
+    assert(sqlite3_next_stmt(db.owner.handle, 0) == 0);
     let tail = sqlite::steps() { sqlite::failure(10, "tail") };
     assert(tail.code == 10 && tail.message == "tail");
     let first = sqlite::with_statement(db, "SELECT ?1") { probe(it) };

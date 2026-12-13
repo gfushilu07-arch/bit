@@ -56,6 +56,8 @@ python3 test/sqlite_batch_cli.py --exe build/bit
 python3 test/safety_boundaries.py --exe build/bit
 ```
 
+[SQLite 的 finalize](https://sqlite.org/c3ref/finalize.html) 可能再次报告最后一次 step 的错误。回调成功时以 finalize 的错误为准。回调也失败时保留原始错误，只有错误码和文本完全相同时才去重，其他情况在消息末尾追加 finalize 的错误码和文本。真实数据库用 `SELECT abs(-9223372036854775808)` 触发[整数溢出](https://sqlite.org/lang_corefunc.html#abs)，核对单独失败、重复报告、同码不同文本及不同错误码四种组合。
+
 第一条命令从复制的原锁工程运行。使用 [CLI 与独立 LSP 客户端](../../test/sqlite_scopes.py)核对六个错误的位置及原因，并验证改回合法源码时诊断消失。覆盖带出连接、带出语句、重复关闭连接、重复释放语句、把借用当所有者释放、混用两类所有者。所有拒绝用例仅作静态检查。
 
 [ABI 替身](../../test/runtime/fixtures/sqlite_scopes.c)只接受整数编号 41 和 42。列缓冲区是静态存储，重绑和 finalize 会改写内容。检查专用符号后才运行[探针](../../test/runtime/fixtures/sqlite_scopes.goose)。开连接记 O，准备语句记 P，检查当前行记 D，读取列类型记 V，重绑记 B，释放语句记 F，关闭连接记 C，开始事务和回滚分别记 T 和 R。
