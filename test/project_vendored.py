@@ -9,8 +9,8 @@ import sys
 import tempfile
 from unittest.mock import patch
 
-from project_vendor_format import check_boundaries, discard, exercise, isolated, run
-from project_snapshot import hide_git
+from project_vendor_format import check_boundaries, discard, exercise, locked_sources, verify
+from project_snapshot import git, hide_git, isolated, package, project, run
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from lsp_protocol import Client, uri_of
 
@@ -121,6 +121,35 @@ def editor(bit, env, app, other, directory, cli=False):
             client.p.wait()
 
 
+def mirrors(bit, work):
+    work.mkdir()
+    env = isolated(work)
+    package(env, work, "one")
+    source, mirror = work / "one", work / "mirror"
+    (source / "two.goose").write_bytes(b"namespace two;\nfn value() -> i32 { return 1; }\n")
+    git(env, source, "add", ".")
+    git(env, source, "commit", "-qm", "both entry files")
+    oid = git(env, source, "rev-parse", "HEAD")
+    git(env, work, "clone", "-q", source.as_uri(), "mirror")
+    # URL order is the reverse of package name order.
+    app, duplicate = project(work, [["one", source.as_uri(), oid], ["two", mirror.as_uri(), oid]])
+    manifest = duplicate / "bit.project"
+    manifest.write_text(manifest.read_text().replace(mirror.as_uri(), source.as_uri()))
+    run(env, duplicate, bit, "lock", error=b"have the same root")
+    run(env, app, bit, "lock")
+    assert run(env, app, bit, "run", "--offline").strip() == b"2"
+    lock, nodes = locked_sources(bit, app / "bit.project", env)
+    run(env, app, bit, "vendor", "--locked", "--offline")
+    assert verify(app / "vendor", lock, nodes) == (2, 2)
+    offline = hide_git(dict(env, SUNBIT_CACHE_DIR=str(work / "cold")), work)
+    assert run(offline, app, bit, "run", "--vendored").strip() == b"2"
+    assert b"1 passed" in run(offline, app, bit, "test", "--vendored")
+    (app / "vendor/src" / (oid + "-2") / "one.goose").write_bytes(b"damaged")
+    failure = run(offline, app, bit, "check", "--vendored", error=b"one at " + oid.encode())
+    assert not failure and not (work / "trace").exists()
+    print("Repository mirrors retain separate roots and share verified objects", flush=True)
+
+
 def consume(bit, work):
     reports = json.loads((work / "report.json").read_bytes())
     assert not (work / "repos").exists() and not (work / "cache").exists()
@@ -216,5 +245,6 @@ if __name__ == "__main__":
     try:
         exercise(bit, work)
         consume(bit, work)
+        mirrors(bit, work / "mirrors")
     finally:
         discard(work)

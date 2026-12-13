@@ -103,6 +103,16 @@ def tree_entries(raw, width):
     return entries
 
 
+def source_directories(packages):
+    """Keep the checkout identity (URL, commit) even for repository mirrors."""
+    urls = {}
+    for node in packages:
+        if node["kind"] != "path":
+            urls.setdefault(node["commit"], set()).add(node["url"])
+    return {(oid, url): oid if i == 1 else f"{oid}-{i}"
+            for oid, sources in urls.items() for i, url in enumerate(sorted(sources), 1)}
+
+
 def verify(directory, lock, packages):
     """The only roots of trust are the supplied original lock and its decoded nodes."""
     sources, objects = directory / "src", directory / "objects"
@@ -152,16 +162,17 @@ def verify(directory, lock, packages):
                 if blob_id(path, len(oid)) != child:
                     raise ValueError(f"blob differs: {path}")
 
-    roots = {}
+    roots = source_directories(packages)
+    names = {}
     for node in packages:
         if node["kind"] != "path":
-            roots.setdefault(node["commit"], []).append(node["name"])
-    exact_children(sources, set(roots))
-    for oid, names in roots.items():
+            names.setdefault((node["commit"], node["url"]), []).append(node["name"])
+    exact_children(sources, set(roots.values()))
+    for (oid, url), slot in roots.items():
         try:
-            commit(sources / oid, oid)
+            commit(sources / slot, oid)
         except (OSError, ValueError) as e:
-            raise ValueError(f"{', '.join(names)} at {oid}: {e}") from e
+            raise ValueError(f"{', '.join(names[oid, url])} at {oid}: {e}") from e
     exact_children(objects, needed)
     return len(roots), len(needed)
 

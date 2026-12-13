@@ -52,7 +52,7 @@ struct ProjectVendor {
             for (auto p = parent; p != p.root_path(); p = p.parent_path())
                 if (filesystem::exists(p) && filesystem::equivalent(p, root))
                     throw CompileError { cat("cannot export inside the checkout for ", name, ": choose another --output DIR") };
-            roots.push_back({ name, node.commit, found->second });
+            roots.push_back({ name, node.commit, node.url, found->second });
         }
         optional<FileLock> guard;
         auto verify = [&] {

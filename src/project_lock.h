@@ -374,9 +374,10 @@ struct ProjectResolution {
             // their import edges, after verification.
             vector<VendorRoot> roots;
             for (auto &[name, node] : previous.packages)
-                if (!node.url.empty()) roots.push_back({ name, node.commit });
+                if (!node.url.empty()) roots.push_back({ name, node.commit, node.url });
             for (auto &[name, node] : previous_tests.packages)
-                if (!node.url.empty() && !previous.packages.contains(name)) roots.push_back({ name, node.commit });
+                if (!node.url.empty() && !previous.packages.contains(name))
+                    roots.push_back({ name, node.commit, node.url });
             try { vendor.Verify(*contents, roots); }
             catch (const CompileError &e) { FileError(project.path, e.msg); }
             if (ReadFileSnapshot(lockfile) != contents)
@@ -499,8 +500,9 @@ struct ProjectResolution {
             }
         }
         if (!vendor.directory.empty()) {
-            cachekey = cat("vendor-v1/", node.commit);
-            return cat(vendor.directory, "/src/", node.commit, "/");
+            auto &slot = vendor.slots.at(name);
+            cachekey = cat("vendor-v1/", slot);
+            return cat(vendor.directory, "/src/", slot, "/");
         }
 #ifdef SUNBIT_SNAPSHOT_EXPERIMENT
         if (old != previous.packages.end() && !old->second.snapshot.empty()) {

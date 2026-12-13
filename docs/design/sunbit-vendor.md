@@ -42,7 +42,7 @@ registry-app/
 
 - `FORMAT` 固定为 94 个 ASCII 字节，内容为 `sunbit-vendor-v1\nlock-sha256 <hex>\n`。两处 `\n` 均表示单个 LF。`<hex>` 为原始 `bit.lock` 全部字节的 SHA-256 小写十六进制。拒绝未知版本、额外字节及不匹配的锁。锁内空白改变也要重新导出。
 - `objects/<id>` 保存未压缩的对象正文，不加 Git 头、尾换行或文本转换。保留根提交、递归子模块提交及所有可达目录树，每个对象存一次。无需父提交历史、索引仓库和 blob 副本。提交正文含作者、邮件地址和提交说明，源码中可能有 `.gitmodules` 地址，分发前应审阅。导出器不得新增本机路径。
-- `src/<commit>/` 保存按 Git blob 原文展开的完整源码。去重只影响存储。[工程锁](../../src/project_lock.h)继续决定 URL、索引修订、精确版本、包名和导入权限。格式 3 中应用直接使用 `extra@1.4.0`，测试通过 `helper` 传递依赖同一个 `extra`。两份图共享一个 `extra` 目录，应用没有获得 `helper` 的导入权限。
+- `src/<commit>/` 保存按 Git blob 原文展开的完整源码。不同仓库出现相同提交时，按原锁中不同 URL 的 UTF-8 字节升序分配目录。首个 URL 使用原目录名，其余依次使用 `<commit>-2`、`<commit>-3`。同一 URL 和提交只占一个目录。[工程锁](../../src/project_lock.h)继续决定 URL、索引修订、精确版本、包名和导入权限。格式 3 中应用直接使用 `extra@1.4.0`，测试通过 `helper` 传递依赖同一个 `extra`。两份图共享一个 `extra` 目录，应用没有获得 `helper` 的导入权限。
 - 参考读取器调用 `bit deps --locked --offline --tests --json` 解析两份图。对每个锁定根，以 `类型 + ASCII 空格 + 十进制正文字节数 + NUL + 正文` 重算提交 ID。只从已验证的 commit 首行取得根 tree ID。按同样方式验证 tree，再解码每条记录的八进制模式、空格、UTF-8 文件名、NUL 和 20 或 32 字节的二进制 ID。递归核对目录、子模块或 blob。目录项和对象集合必须完全一致。检查前后比较原锁字节。
 - 目录只提供文件和校验材料，不产生新的依赖边。生产读取器还要沿用正常工程加载时的清单、导入及锁有效性检查。参考读取器仅验证静止的导出件，不处理并发写入。
 
@@ -88,6 +88,12 @@ registry-app/
 [语言服务](../../src/lsp_workspace.h)支持 `bit lsp --vendored[=DIR]` 和 `initializationOptions.vendored`。协议值为 `true`、`false` 或非空目录字符串，每个工程按自己的清单定位目录。参考 [Rust 1.90.0 的 rust-analyzer 配置入口](https://github.com/rust-lang/rust/blob/1.90.0/src/tools/rust-analyzer/crates/rust-analyzer/src/config.rs)，客户端可用 [LSP 3.17 配置变更](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspace_didChangeConfiguration)更新 `settings.sunbit.vendored`。客户端应为整个导出目录发送[文件变更事件](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspace_didChangeWatchedFiles)，以便仅改动证明文件时也能撤销过期的定义跳转。切换工作区会重新关联测试入口与清单。
 
 运行 `python3 test/project_vendored.py --exe build/bit` 可重放[消费端验收](../../test/project_vendored.py)。该入口先运行完整的格式回归，再使用同一批原锁。macOS arm64、Windows x64 和 Ubuntu 22 WSL x64 上，移开仓库与旧缓存、禁用 Git 传输且 PATH 无 Git 后，三种锁的 JIT 和原生程序都输出 `1`，两种测试后端均报告 `1 passed, 0 failed`。LSP 分别定位应用和测试依赖，损坏证明后撤销跳转，恢复文件后重新定位。保留普通缓存再损坏导出件仍报错，移除选项后原锁可用。测试约束的是包获取过程，未封锁用户程序的网络访问。
+
+### 2026-12-13 · SUNB-53 复审
+
+在 `20091101` 上，分别从两个仓库的同一提交导入包 `one` 和 `two`，普通模式输出 `2`，导出后却报告两个包共用一个根目录。[Cargo 0.91.0](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/vendor.rs)按包名和版本检查冲突，[Go 1.25.0](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modcmd/vendor.go)按包导入路径选取目标位置。Sunbit 沿用 [普通检出](../../src/project_git.h)的 URL 和提交号组合，从原锁同时计算两种作用域的目录，避免按导入顺序分配。提交和目录树对象仍按内容去重。
+
+[镜像仓库回归](../../test/project_vendored.py)检查两个独立目录共用一套对象，重复使用同一仓库仍被拒绝，改写第二个目录可定位包名。此前同一提交涉及多个仓库的导出件需要从原锁重新导出到新位置，单一来源的目录和锁格式不变。
 
 ## 重放与测量
 

@@ -12,7 +12,7 @@ BENCH = Path(__file__).resolve().parents[1] / "bench"
 sys.path.insert(0, str(BENCH))
 from project_snapshot import git, isolated, package, run
 from snapshot import checkout, discard, materialize
-from vendor_format import blob_id, info, locked_sources, marker, object_id, tree_entries, verify
+from vendor_format import blob_id, info, locked_sources, marker, object_id, source_directories, tree_entries, verify
 
 
 def export_fixture(vendor, lock, nodes, env):
@@ -32,10 +32,11 @@ def export_fixture(vendor, lock, nodes, env):
         else:
             obj.write_bytes(data)
 
+    slots = source_directories(nodes)
     for node in nodes:
         if node["kind"] == "path":
             continue
-        target = sources / node["commit"]
+        target = sources / slots[node["commit"], node["url"]]
         if target.exists():
             continue
         target.mkdir()

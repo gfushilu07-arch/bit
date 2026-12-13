@@ -97,9 +97,17 @@ void Entries(const fs::path &dir, const set<string> &expected) {
 }
 
 using File = unique_ptr<FILE, decltype(&fclose)>;
-File Open(const fs::path &path, bool write) {
-    if (!write && !fs::is_regular_file(Status(path)))
-        throw CompileError { cat("expected regular file ", path.string()) };
+File Open(const fs::path &path, bool write, optional<bool> executable = {}) {
+    if (!write) {
+        auto status = Status(path);
+        if (!fs::is_regular_file(status)) throw CompileError { cat("expected regular file ", path.string()) };
+#ifndef _WIN32
+        if (executable && ((unsigned)status.permissions() & 0111) != (*executable ? 0111u : 0u))
+            throw CompileError { cat("execute bits differ: ", path.string()) };
+#else
+        (void)executable; // Tree rejects 100755 on Windows, including on export.
+#endif
+    }
 #ifdef _WIN32
     auto f = _wfopen(path.c_str(), write ? L"wbx" : L"rb");
 #else
@@ -142,8 +150,9 @@ struct Batch {
     }
 };
 
-string ReadObject(const fs::path &path, const string &kind, const string &oid, bool keep_blob = false) {
-    auto input = Open(path, false);
+string ReadObject(const fs::path &path, const string &kind, const string &oid,
+                  bool keep_blob = false, optional<bool> executable = {}) {
+    auto input = Open(path, false, executable);
     auto left = fs::file_size(path);
     VendorHash digest(oid.size() == 40);
     digest.Update(cat(kind, " ", left, '\0'));
@@ -212,11 +221,7 @@ struct VendorTree {
                     if (executable) fs::permissions(path, fs::perms(0111), fs::perm_options::add);
 #endif
                 } else {
-#ifndef _WIN32
-                    if (((unsigned)Status(path).permissions() & 0111) != (executable ? 0111u : 0u))
-                        throw CompileError { cat("execute bits differ: ", path.string()) };
-#endif
-                    ReadObject(path, "blob", child);
+                    ReadObject(path, "blob", child, false, executable);
                     if (reader && name.ends_with(".goose")) reader->ids.emplace(path.generic_string(), child);
                 }
             }
@@ -250,10 +255,22 @@ struct VendorTree {
         }
         Directory(dir / "src", writing);
         Directory(dir / "objects", writing);
-        set<string> commits;
+        // Mirrors may contain identical commits. Package roots still
+        // distinguish repository URLs as LockedGitRoot does. Sort by URL
+        // so the application and test traversal orders cannot affect paths.
+        map<string, map<string, string>> locations;
+        for (auto &root : roots) locations[root.commit].try_emplace(root.url);
+        for (auto &[commit, urls] : locations) {
+            size_t index = 0;
+            for (auto &[url, slot] : urls)
+                slot = ++index == 1 ? commit : cat(commit, "-", index);
+        }
+        set<string> slots;
         for (auto &root : roots) {
-            if (!commits.insert(root.commit).second) continue;
-            pending.push_back({ root.checkout, dir / "src" / root.commit, root.commit });
+            auto &slot = locations.at(root.commit).at(root.url);
+            if (reader) reader->slots.emplace(root.name, slot);
+            if (!slots.insert(slot).second) continue;
+            pending.push_back({ root.checkout, dir / "src" / slot, root.commit });
             try {
                 while (!pending.empty()) {
                     auto mod = std::move(pending.back());
@@ -274,7 +291,7 @@ struct VendorTree {
             }
         }
         if (!writing) {
-            Entries(dir / "src", commits);
+            Entries(dir / "src", slots);
             Entries(dir / "objects", objects);
         }
     }
@@ -334,6 +351,7 @@ string VendorDirectory(const string &manifest, const string &option) try {
 }
 
 void VendorSources::Verify(const string &lock, const vector<VendorRoot> &roots) {
+    slots.clear();
     ids.clear();
     auto fail = [&](const string &message) {
         string packages;

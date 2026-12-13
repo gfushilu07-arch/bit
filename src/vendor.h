@@ -4,7 +4,7 @@
 namespace goose {
 
 struct VendorRoot {
-    string name, commit, checkout;
+    string name, commit, url, checkout;
 };
 
 // The project manifest, not the invoking process's working directory, owns
@@ -24,6 +24,7 @@ inline bool TakeVendorOption(const string &arg, string &option) {
 // bytes even when an editor has an unsaved buffer for an exported source.
 struct VendorSources {
     string directory;
+    map<string, string> slots;  // Package name -> source directory under src/.
     map<string, string> ids;
 
     void Verify(const string &lock, const vector<VendorRoot> &roots);
