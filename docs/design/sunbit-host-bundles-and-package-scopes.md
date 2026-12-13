@@ -116,6 +116,8 @@ test_packages = ["fixture"];
 
 接收钩子逐项核对两棵索引树，成本随发布记录数增加。目前的验收覆盖功能与授权，大规模索引的接收吞吐量尚待实测。
 
+管理员交接、源码保留、备份验证、恢复及回退步骤见[公共注册表恢复手册](sunbit-registry-recovery.md)。用独立保管的初始提交和最后确认提交复核整条授权历史，恢复时也检查已撤回版本的源码。
+
 本地回归用管理员和两个发布者的临时密钥实际推送到裸仓库，核对拒绝后远端分支指向原提交。在测试环境把两个 HTTPS 地址映射到本地 Git 仓库，完成消费、撤回和原锁离线运行。此验证不依赖互联网域名或真实组织的私钥。[接收钩子](../../scripts/public_registry_pre_receive.py) · [授权检查器](../../scripts/check_registry.py) · [签名发布回归](../../test/public_registry.py)
 
 ## 包版本如何选择
@@ -145,6 +147,7 @@ python3 test/project_test_cli.py --exe build/bit
 python3 test/project_lsp.py --exe build/bit
 python3 test/project_registry.py --exe build/bit
 python3 test/public_registry.py --exe build/bit
+python3 -I test/public_registry.py --exe build/bit --recovery
 ```
 
 其中注册表回归还验证测试专用发布包在生产图与测试图之间迁移时保留原选版、移走索引后从冷缓存获取源码、不可满足的范围和源码修订冲突。公共注册表试验使用一次性身份与独立裸仓库。

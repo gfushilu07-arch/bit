@@ -153,7 +153,7 @@ jobs:
           python test/project_lsp.py --exe "$compiler"
           python test/project_lock.py --exe "$compiler"
           python test/project_registry.py --exe "$compiler"
-          python test/public_registry.py --exe "$compiler"
+          python test/public_registry.py --exe "$compiler" --recovery
           python test/cache_dir.py --exe "$compiler"
           python test/project_cache.py --exe "$compiler"
           python test/project_transactions.py --exe "$compiler"

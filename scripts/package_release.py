@@ -254,7 +254,7 @@ def stage_release(build, config, exe, suffix, out):
     for rel in ("README.md", "LICENSE", "docs/sunbit-spec.md", "docs/design/sunbit-direction.md",
                 "vscode/sunbit-language.vsix", "vscode/README.md", "vscode/LICENSE",
                 "scripts/setup_pack_projects.py", "scripts/check_registry.py", "scripts/registry-review.yml",
-                "scripts/public_registry_pre_receive.py"):
+                "scripts/public_registry_pre_receive.py", "scripts/verify_registry_restore.py"):
         copy_file(REPO_ROOT / rel, out / rel)
     for name in (*EXAMPLE_PROGRAMS, "filescan", "tcp-loopback", "filecopy", "countd", "countctl", "dbtables", "packstat", "packwhere", "sumcheck", "projtest", "tlsecho", "blobput", "blobget"):
         copy_tracked(f"examples/{name}", out)

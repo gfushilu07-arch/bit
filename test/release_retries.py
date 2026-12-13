@@ -67,7 +67,8 @@ def main():
             for filename in ("README.md", "main.goose", "bit.project", "bit.lock"):
                 rel = Path("examples", name, filename)
                 assert (staged / rel).read_bytes() == (ROOT / rel).read_bytes(), rel
-        for name in ("setup_pack_projects.py", "check_registry.py", "registry-review.yml", "public_registry_pre_receive.py"):
+        for name in ("setup_pack_projects.py", "check_registry.py", "registry-review.yml",
+                     "public_registry_pre_receive.py", "verify_registry_restore.py"):
             rel = Path("scripts", name)
             assert (staged / rel).read_bytes() == (ROOT / rel).read_bytes(), rel
 

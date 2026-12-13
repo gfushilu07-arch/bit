@@ -250,10 +250,12 @@ version, including offline. Run `bit lock --update packindex` to select again.
 `~1.2.3` permits later patches in 1.2, `^0.2.3` permits later patches in 0.2,
 and `^0.0.3` selects exactly 0.0.3. A plain `1.2.3` remains exact.
 Public Git indexes can enforce package-specific SSH signer grants on every
-push. [Index operator setup and selection rules](design/sunbit-host-bundles-and-package-scopes.md)
+push. See [index setup and selection rules](design/sunbit-host-bundles-and-package-scopes.md)
+and the [backup and recovery guide](design/sunbit-registry-recovery.md).
 
 Index maintainers withdraw a version by adding `yanked/<name>/<version>.json` with its
-`name` and `version`. Fresh locks and explicit updates report the withdrawal. Previously
+`name` and `version`. Fresh locks and explicit updates skip withdrawn versions
+when selecting a range. An exact request for a withdrawn release fails. Previously
 locked projects can still fetch that source commit or rebuild offline from their cache.
 The setup script installs a pull request check in the example index. To check a proposed
 change locally, run `python3 tools/check_registry.py --base <published-commit> --head HEAD`

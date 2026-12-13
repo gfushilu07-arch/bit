@@ -1,5 +1,6 @@
 """Exercise public index grants, publication and withdrawal with real SSH signatures."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,11 +8,98 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 
-def exercise(root, bit, index_format, scripts, check):
+def install_receiver(served, scripts):
+    hooks = served / "hooks"
+    hooks.mkdir(exist_ok=True)
+    shutil.copyfile(scripts / "check_registry.py", hooks / "check_registry.py")
+    hook = hooks / "pre-receive"
+    if os.name == "nt":
+        # Git for Windows runs shell hooks. A working python.exe can coexist
+        # with the Microsoft Store's nonfunctional python3 execution alias.
+        receiver = hooks / "public_registry_pre_receive.py"
+        shutil.copyfile(scripts / receiver.name, receiver)
+        hook.write_text("#!/bin/sh\nexec " + shlex.join([Path(sys.executable).as_posix(), "-I", receiver.as_posix()])
+                        + "\n", encoding="utf-8", newline="\n")
+    else:
+        shutil.copyfile(scripts / "public_registry_pre_receive.py", hook)
+    hook.chmod(0o755)
+
+
+def archive(repo, bundle):
+    subprocess.run(["git", "-C", repo, "bundle", "create", bundle, "refs/heads/main"],
+                   check=True, timeout=30)
+
+
+def restore(bundle, target, fmt):
+    # Start empty: verifying against the publisher's object store could mask
+    # an incremental archive with missing prerequisites.
+    subprocess.run(["git", "init", "-q", "--bare", "--template=", f"--object-format={fmt}",
+                    "-b", "main", target], check=True, timeout=30)
+    for args in (["bundle", "verify", bundle],
+                 ["fetch", "-q", "--no-tags", bundle, "refs/heads/main:refs/heads/main"]):
+        result = subprocess.run(["git", "-C", target, *args], capture_output=True, timeout=30)
+        result.check_returncode()
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def recover(root, backup, index_format, scripts, anchor, tip, url, oid):
+    tools = ("public_registry_pre_receive.py", "check_registry.py", "verify_registry_restore.py")
+    hashes = {name: digest(scripts / name) for name in tools}
+    served = root / "restored.git"
+    source = root / "restored-source.git"
+    damaged = root / "incomplete-source.git"
+    stale = root / "stale.git"
+    # Truncate only a disposable copy. A readable bundle header alone
+    # does not prove that its pack can actually populate a fresh mirror.
+    truncated = root / "truncated.bundle"
+    truncated.write_bytes((backup / "index.bundle").read_bytes()[:-24])
+    partial = root / "partial.git"
+    try:
+        restore(truncated, partial, index_format)
+    except subprocess.CalledProcessError as error:
+        assert error.cmd[3] in ("bundle", "fetch"), error
+        assert subprocess.run(["git", "-C", partial, "show-ref", "--verify", "--quiet",
+                               "refs/heads/main"], timeout=30).returncode == 1
+    else:
+        raise AssertionError("a truncated bundle produced a usable index")
+    restore(backup / "before-withdrawal.bundle", stale, index_format)
+    restore(backup / "older-source.bundle", damaged, "sha1")
+
+    def verify(index, mirror, expected=None, trust=anchor):
+        result = subprocess.run([sys.executable, "-I", scripts / "verify_registry_restore.py",
+                                 "--index", index, "--root", trust, "--head", tip,
+                                 "--source", url, mirror], capture_output=True, timeout=90)
+        if expected:
+            assert result.returncode == 1 and expected in result.stderr, result
+        else:
+            assert result.returncode == 0 and b"5 signed changes, 3 releases (1 withdrawn)" in result.stdout, result
+
+    verify(stale, damaged, b"recorded checkpoint")
+    start = time.monotonic()
+    restore(backup / "index.bundle", served, index_format)
+    restore(backup / "source.bundle", source, "sha1")
+    assert subprocess.check_output(["git", "-C", source, "rev-parse", "main"], text=True).strip() == oid
+    verify(served, source)
+    install_receiver(served, scripts)
+    restored_seconds = time.monotonic() - start
+    hooks = served / "hooks"
+    receiver = "public_registry_pre_receive.py" if os.name == "nt" else "pre-receive"
+    assert digest(hooks / receiver) == hashes["public_registry_pre_receive.py"]
+    assert digest(hooks / "check_registry.py") == hashes["check_registry.py"]
+    verify(served, source, b"trusted root", trust=tip)
+    verify(served, damaged, b"example@1.2.0: missing or unretained source " + oid.encode())
+    return served, source, damaged, hashes, restored_seconds
+
+
+def exercise(root, bit, index_format, scripts, check, recovery):
     repo = root / "index"
     served = root / "public.git"
     repo.mkdir()
@@ -55,24 +143,15 @@ def exercise(root, bit, index_format, scripts, check):
     (repo / "registry.json").write_text('{"format":1}\n')
     (repo / "publishers").mkdir()
     grant("_registry", admin)
-    base = commit()
+    anchor = base = commit()
+    if recovery:
+        backup = root / "backup"
+        backup.mkdir()
+        admin_policy = digest(repo / "publishers/_registry.allowed")
     subprocess.run(["git", "init", "-q", "--bare", "--template=", f"--object-format={index_format}", "-b", "main", served],
                    env=env, check=True)
     git("push", "-q", str(served), "HEAD:refs/heads/main")
-    hooks = served / "hooks"
-    hooks.mkdir(exist_ok=True)
-    shutil.copyfile(scripts / "check_registry.py", hooks / "check_registry.py")
-    hook = hooks / "pre-receive"
-    if os.name == "nt":
-        # Git for Windows runs shell hooks. A working python.exe can coexist
-        # with the Microsoft Store's nonfunctional python3 execution alias.
-        receiver = hooks / "public_registry_pre_receive.py"
-        shutil.copyfile(scripts / receiver.name, receiver)
-        hook.write_text("#!/bin/sh\nexec " + shlex.join([Path(sys.executable).as_posix(), "-I", receiver.as_posix()])
-                        + "\n", encoding="utf-8", newline="\n")
-    else:
-        shutil.copyfile(scripts / "public_registry_pre_receive.py", hook)
-    hook.chmod(0o755)
+    install_receiver(served, scripts)
     grant("example", alice)
     commit(bob)
     denied(base, "not authorized")
@@ -84,7 +163,7 @@ def exercise(root, bit, index_format, scripts, check):
     base = tip
     source = root / "source"
     source.mkdir()
-    subprocess.run(["git", "-C", source, "init", "-q", "--template=", "--object-format=sha1"], check=True, env=env)
+    subprocess.run(["git", "-C", source, "init", "-q", "--template=", "--object-format=sha1", "-b", "main"], check=True, env=env)
     def source_revision(value):
         (source / "example.goose").write_text(f"namespace example;\nfn value() -> i64 {{ return {value}; }}\n")
         cmd = ["git", "-C", source]
@@ -94,6 +173,8 @@ def exercise(root, bit, index_format, scripts, check):
         return subprocess.check_output([*cmd, "rev-parse", "HEAD"], text=True, env=env).strip()
 
     older = source_revision(11)
+    if recovery:
+        archive(source, backup / "older-source.bundle")
     oid = source_revision(17)
     record = repo / "packages/example/1.2.0.json"
     release = dict(name="example", version="1.2.0", url="https://example.org/team/lib.git",
@@ -124,19 +205,22 @@ def exercise(root, bit, index_format, scripts, check):
     tip = publish(alice)
     assert check(repo, tip, base, public=True) == (3, 0)
     git("push", "-q", str(served), "HEAD:refs/heads/main")
-    client = root / "consumer"
+    original_client = client = root / "consumer"
     client.mkdir()
     (client / "bit.project").write_text('format = 3;\nname = "client";\nentry = "main.goose";\n'
                                         'registries = [["public", "https://example.org/index.git"]];\n'
                                         'releases = [["example", "public", "^1.0.0"]];\n')
     (client / "main.goose").write_text("import example;\nfn main() { print(example::value()); }\n")
     # Route the two public URLs to real local Git repositories for this fixture.
-    settings = dict(env, GIT_CONFIG_COUNT="2", GIT_ALLOW_PROTOCOL="file", SUNBIT_HOME=str(root / "cache"),
-                    GIT_CONFIG_KEY_0=f"url.{served.as_uri()}.insteadOf", GIT_CONFIG_VALUE_0="https://example.org/index.git",
-                    GIT_CONFIG_KEY_1=f"url.{source.as_uri()}.insteadOf", GIT_CONFIG_VALUE_1=release["url"])
-    def consume(*args, offline=False):
-        return subprocess.run([bit, *args], cwd=client, env={**settings, "GIT_ALLOW_PROTOCOL": "" if offline else "file"},
-                              capture_output=True, timeout=90)
+    def consume(*args, offline=False, home="cache", mirror=None, project=None):
+        settings = dict(env, GIT_CONFIG_COUNT="2", SUNBIT_HOME=str(root / home),
+                        GIT_ALLOW_PROTOCOL="" if offline else "file",
+                        GIT_CONFIG_KEY_0=f"url.{served.as_uri()}.insteadOf",
+                        GIT_CONFIG_VALUE_0="https://example.org/index.git",
+                        GIT_CONFIG_KEY_1=f"url.{(mirror or source).as_uri()}.insteadOf",
+                        GIT_CONFIG_VALUE_1=release["url"])
+        return subprocess.run([bit, *args], cwd=project or client, env=settings, capture_output=True, timeout=90)
+
     consume("lock").check_returncode()
     locked = (client / "bit.lock").read_bytes()
     selected = json.loads(locked)["packages"][0]
@@ -152,6 +236,15 @@ def exercise(root, bit, index_format, scripts, check):
 
     withdraw(bob)
     denied(base, "not authorized")
+    if recovery:
+        successor = identity("successor")
+        grant("_registry", successor)
+        base = commit(admin)
+        git("push", "-q", str(served), "HEAD:refs/heads/main")
+        grant("example", bob)
+        commit(admin)
+        denied(base, "not authorized")
+        admin = successor
     grant("example", bob)
     tip = commit(admin)
     assert check(repo, tip, base, public=True) == (3, 0)
@@ -159,14 +252,64 @@ def exercise(root, bit, index_format, scripts, check):
     base = tip
     withdraw(alice)
     denied(base, "not authorized")
-    assert check(repo, withdraw(bob), base, public=True) == (3, 1)
+    if recovery:
+        archive(served, backup / "before-withdrawal.bundle")
+    tip = withdraw(bob)
+    assert check(repo, tip, base, public=True) == (3, 1)
     git("push", "-q", str(served), "HEAD:refs/heads/main")
+    if recovery:
+        # Only Git objects reachable from main enter the backup. The test
+        # identities and the publisher's checkout stay outside it.
+        archive(served, backup / "index.bundle")
+        archive(source, backup / "source.bundle")
+        primary = served
+        served, source, damaged, hashes, restored_seconds = recover(
+            root, backup, index_format, scripts, anchor, tip, release["url"], oid)
+        missing = consume("fetch", "--locked", home="missing", mirror=damaged)
+        assert (missing.returncode == 1 and b"cannot fetch example" in missing.stderr
+                and oid.encode() in missing.stderr), missing
+        assert (client / "bit.lock").read_bytes() == locked
+
+        # Probe the installed receiver on the recovered copy, not the primary.
+        grant("example", alice)
+        commit(alice)
+        denied(tip, "not authorized")
+        publish(bob, "https://example.org/replacement")
+        denied(tip, "immutable release")
+        assert git("--git-dir", str(primary), "rev-parse", "main") == tip
+
+        # The original project remains untouched, including its old cache.
+        cold = root / "cold"
+        cold.mkdir()
+        for name in ("bit.project", "main.goose", "bit.lock"):
+            shutil.copyfile(client / name, cold / name)
+        consume("fetch", "--locked", home="cold-home", project=cold).check_returncode()
+        result = consume("run", "--locked", "--offline", offline=True, home="cold-home", project=cold)
+        assert result.returncode == 0 and result.stdout.splitlines() == [b"17"], result
+        assert (cold / "bit.lock").read_bytes() == locked
+
     result = consume("run", "--locked", "--offline", offline=True)
     assert result.returncode == 0 and result.stdout.splitlines() == [b"17"], result
     binary = client / ("locked-example" + bit.suffix)
     consume("build", "--locked", "--offline", "-o", binary, offline=True).check_returncode()
     assert subprocess.check_output([binary], cwd=client, timeout=30).splitlines() == [b"17"]
     assert (client / "bit.lock").read_bytes() == locked
+    if recovery:
+        fresh = root / "fresh"
+        fresh.mkdir()
+        for name in ("bit.project", "main.goose"):
+            shutil.copyfile(client / name, fresh / name)
+        consume("lock", home="fresh-home", project=fresh).check_returncode()
+        picked = json.loads((fresh / "bit.lock").read_bytes())["packages"][0]
+        assert (picked["version"], picked["indexCommit"], picked["commit"]) == ("1.1.0", tip, older), picked
+        result = consume("run", "--locked", "--offline", offline=True, home="fresh-home", project=fresh)
+        assert result.returncode == 0 and result.stdout.splitlines() == [b"11"], result
+        print("Recovery " + json.dumps(dict(indexFormat=index_format, root=anchor, main=tip,
+              adminPolicySha256=admin_policy, toolsSha256=hashes, sourceHead=oid, previousSource=older,
+              restoreSeconds=round(restored_seconds, 3), coldLocked=17, warmLocked=17, fresh=11)), flush=True)
+
+        # Keep the original lock and manifest intact for the whole drill.
+        client = cold
     manifest = client / "bit.project"
     original = manifest.read_bytes()
     manifest.write_bytes(original.replace(b"^1.0.0", b"~1.2.0"))
@@ -180,11 +323,15 @@ def exercise(root, bit, index_format, scripts, check):
     consume("lock").check_returncode()
     selected = json.loads((client / "bit.lock").read_bytes())["packages"][0]
     assert (selected["version"], selected["commit"]) == ("1.1.0", older), selected
+    assert (original_client / "bit.project").read_bytes() == original
+    if recovery:
+        assert (original_client / "bit.lock").read_bytes() == locked
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--recovery", action="store_true", help="also restore and verify independent Git bundles")
     parser.add_argument("--scripts-dir", type=Path, default=Path(__file__).resolve().parents[1] / "scripts",
                         help="directory containing the registry verifier and receive hook under test")
     args = parser.parse_args()
@@ -200,6 +347,6 @@ if __name__ == "__main__":
     with patch.dict(os.environ, env, clear=True):
         for index_format in ("sha1", "sha256"):
             with TemporaryDirectory() as tmp:
-                exercise(Path(tmp).resolve(), args.exe.resolve(), index_format, scripts, check)
+                exercise(Path(tmp).resolve(), args.exe.resolve(), index_format, scripts, check, args.recovery)
     print("Signed SHA-1 and SHA-256 indexes: unauthorized push refused; ^1.0.0 selected 1.2.0; "
           "withdrawn lock rebuilt to print 17; failed update preserved it; fresh lock selected 1.1.0.")
