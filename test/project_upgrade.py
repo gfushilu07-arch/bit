@@ -12,11 +12,16 @@ import time
 from packidx_cli import run
 
 
-def check_constraints(bit, manifest, env, published):
+def project_state(manifest, lock):
+    # A read-only operation must not replace a file even with identical bytes.
+    return manifest.read_bytes(), lock.read_bytes(), manifest.stat().st_mtime_ns, lock.stat().st_mtime_ns
+
+
+def check_constraints(bit, manifest, env, published, index_commit):
     """SUNB-15: compare synthetic edge requirements against real, single-version locks."""
     app, work = manifest.parent, manifest.parent.parent
     lock = app / "bit.lock"
-    original = manifest.read_bytes(), lock.read_bytes(), lock.stat().st_mtime_ns
+    original = project_state(manifest, lock)
     offline = dict(env, GIT_ALLOW_PROTOCOL="")
     why = ["--json", "--why", "demojson"]
 
@@ -62,26 +67,24 @@ def check_constraints(bit, manifest, env, published):
 
     # Ask bit itself to check each declaration against each exact candidate
     # at the same index commit. Do not reimplement MatchesRelease in Python.
-    snapshots = set()
     for version, commit in published.items():
         declare(version)
         run([bit, "lock"], cwd=probe, env=env)
-        selected = pinned.read_bytes()
-        doc = json.loads(selected)
+        doc = json.loads(pinned.read_bytes())
         for scope in paths:
             node, = [p for p in doc[scope]["packages"] if p["name"] == "demojson"]
             assert (node["version"], node["registry"], node["commit"]) == (version, release["registry"], commit)
-            snapshots.add(node["indexCommit"])
+            assert node["indexCommit"] == index_commit, node
         for req in requirements:
             declare(req)
+            before = project_state(config, pinned)
             result = subprocess.run([bit, "check", "--locked", "--offline"], cwd=probe,
                                     env=offline, capture_output=True, timeout=120)
+            assert project_state(config, pinned) == before, (version, req)
             if result.returncode == 0:
                 accepted[req].add(version)
             else:
                 assert result.returncode == 1 and b"is stale (demojson)" in result.stderr, result
-            assert pinned.read_bytes() == selected
-    assert len(snapshots) == 1
 
     print("Synthetic edge requirements (test only), locked", release["version"])
     for line, (left, right, expected) in enumerate(cases, 2):
@@ -98,20 +101,24 @@ def check_constraints(bit, manifest, env, published):
     test_release, = [p for p in mixed["tests"]["packages"] if p["name"] == "demojson"]
     test_release["registry"] = (work / "other-index").as_uri()
     pinned.write_text(json.dumps(mixed))
+    before = project_state(config, pinned)
     rejected = run([bit, "deps", *why, "--tests"], cwd=probe, env=offline, code=1)
     assert b"conflicting application and test sources for demojson" in rejected.stderr, rejected
+    assert project_state(config, pinned) == before
 
     # Also exercise a real failure in the lock writer, independently of the
     # intersection experiment. Leave a usable copy of the old project.
     pinned.write_bytes(original[1])
     declare("^2.0.0")
-    before = config.read_bytes(), pinned.stat().st_mtime_ns
+    before = project_state(config, pinned)
     failed = run([bit, "lock", "--update", "demojson"], cwd=probe, env=env, code=1)
     assert b"no active release of demojson satisfies ^2.0.0" in failed.stderr, failed
-    assert (config.read_bytes(), pinned.stat().st_mtime_ns) == before and pinned.read_bytes() == original[1]
+    assert project_state(config, pinned) == before
     config.write_text(template)
+    before = project_state(config, pinned)
     run([bit, "check", "--locked", "--offline"], cwd=probe, env=offline)
-    assert (manifest.read_bytes(), lock.read_bytes(), lock.stat().st_mtime_ns) == original
+    assert project_state(config, pinned) == before
+    assert project_state(manifest, lock) == original
     print("Different registries and missing release rejected. Original lock unchanged.", flush=True)
 
 
@@ -146,10 +153,9 @@ def check(bit, work, *, constraints_only=False):
         oid = commit(lib, version)
         body = dict(name="demojson", version=version, url=lib.as_uri(), objectFormat="sha1", commit=oid)
         (records / (version + ".json")).write_text(json.dumps(body))
-        commit(index, version)
-        return oid
+        return oid, commit(index, version)
 
-    first = publish("1.4.0", 64)
+    first, _ = publish("1.4.0", 64)
     (bridge / "bridge.goose").write_text("import demojson;\nnamespace bridge;\n"
                                          "fn ok() -> bool { return demojson::accepts_depth(32); }\n")
     (app / "helpers/helpers.goose").write_text("import demojson;\nnamespace helpers;\n"
@@ -173,12 +179,14 @@ def check(bit, work, *, constraints_only=False):
 
     command("lock")
     original = lock.read_bytes()
-    bad = publish("1.6.0", 16)
+    bad, index_commit = publish("1.6.0", 16)
 
     def preview(*args, code=0, settings=env):
-        before = lock.read_bytes(), lock.stat().st_mtime_ns, manifest.read_bytes()
+        before = project_state(manifest, lock)
         result = command("upgrade", "demojson", *args, code=code, settings=settings)
-        assert (lock.read_bytes(), lock.stat().st_mtime_ns, manifest.read_bytes()) == before, result
+        assert project_state(manifest, lock) == before, result
+        if code or re.search(rb"^unverified:", result.stdout, re.M):
+            assert not re.search(rb"^preview |^verified:|(?<!\S)--apply(?!\S)", result.stdout, re.M), result
         assert not (app / "scratch.txt").exists()
         assert not list((cache / "upgrade").iterdir()), result
         assert not list((cache / "build/prog").glob("*")), "preview left per-program builds in the shared cache"
@@ -202,10 +210,15 @@ def check(bit, work, *, constraints_only=False):
                  'tests -> "helpers"', '"bridge" -> "demojson"', '"helpers" -> "demojson"',
                  "resolve: passed", "check: passed", "build: passed", "test jit: failed", "test native: failed"):
         assert data.encode() in broken.stdout, broken
-    assert broken.stderr.count(b"FAIL tests/depth_test.goose") == 2 and b"depth_test.goose:7" in broken.stderr, broken
+    # The two test runs share stderr. Check the failing assertion separately
+    # in each copy so an unrelated failure or replayed JIT log cannot pass.
+    diagnostics = broken.stderr.replace(b"\\", b"/")
+    failures = re.findall(rb"assert failed \([^\r\n]*/tree/(jit|native)/[^\r\n]*/tests/depth_test\.goose:7\)\r?$",
+                          diagnostics, re.M)
+    assert failures == [b"jit", b"native"], broken
+    assert diagnostics.splitlines().count(b"FAIL tests/depth_test.goose (exit 1)") == 2, broken
     assert b"\r\r\n" not in broken.stderr, broken
-    assert b"--apply" not in broken.stdout
-    check_constraints(bit, manifest, env, {"1.4.0": first, "1.6.0": bad})
+    check_constraints(bit, manifest, env, {"1.4.0": first, "1.6.0": bad}, index_commit)
     if constraints_only:
         print("1.6.0: check and build passed, JIT and native tests both rejected depth 32")
         return
@@ -223,10 +236,10 @@ def check(bit, work, *, constraints_only=False):
     commit(index, "withdraw broken version")
     test.unlink()
     empty = preview()
-    assert b"unverified" in empty.stdout and b"--apply" not in empty.stdout, empty
+    assert re.search(rb"^unverified:", empty.stdout, re.M), empty
     assert empty.stdout.count(b'release "1.4.0"') == 2, empty
     test.write_text(test_body)
-    good = publish("1.5.0", 40)
+    good, _ = publish("1.5.0", 40)
     passed = preview()
     review_id = verified(passed)
     assert good.encode() in passed.stdout and bad.encode() not in passed.stdout
