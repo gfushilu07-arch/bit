@@ -65,8 +65,12 @@ fn main() {
         bad.append({"path": None, "path_bytes": value})
     documents = [json.dumps(report(p)) for p in bad]
     single = json.dumps(report({"path": None, "path_bytes": raw}))
-    for key in ("path", "path_bytes"):
-        documents.append(single.replace('"status":', f'"{key}": null, "status":'))
+    # Readers can disagree about which copy wins. Include a second tests
+    # array that could otherwise bypass all path checks.
+    for key in ("path", "path_bytes", "status", "exit_code"):
+        documents.append(single.replace('}]', f', "{key}": null}}]'))
+    for key in ("format", "mode", "passed", "failed", "tests"):
+        documents.append(single[:-1] + f', "{key}": []}}')
     expected = []
     for i, data in enumerate(documents):
         name = f"bad-{i:02}"

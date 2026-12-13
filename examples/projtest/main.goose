@@ -65,28 +65,28 @@ fn test_path(path: const u8[:]) -> bool {
     return true;
 }
 
-fn valid_test_path(item: json::Node&) -> bool {
-    // A missing member differs from an explicit JSON null. Reject duplicates
-    // so consumers cannot disagree about which path to rerun.
-    var path: json::Node? = null;
-    var raw: json::Node? = null;
-    var field = item.first;
+// Reports are forwarded verbatim. Reject ambiguous fields even if the
+// first value is valid, since another reader may use the last one.
+fn required_member(item: json::Node&, key: u8[:]) -> json::Node? {
+    let first = json::member(item, key);
+    guard first else { return null; }
+    var field = first.next;
     while field {
-        if field.key == "path" {
-            if path { return false; }
-            path .= field;
-        } else if field.key == "path_bytes" {
-            if raw { return false; }
-            raw .= field;
-        }
+        if field.key == key { return null; }
         field .= field.next;
     }
+    return first;
+}
+
+fn valid_test_path(item: json::Node&) -> bool {
+    let path = required_member(item, "path");
     guard path else { return false; }
     match path.val {
-        Str text => { return !raw && test_path(text.s) && utf8_text(text.s); },
+        Str text => { return !json::member(item, "path_bytes") && test_path(text.s) && utf8_text(text.s); },
         Null => {},
         _ => { return false; },
     }
+    let raw = required_member(item, "path_bytes");
     guard raw else { return false; }
     match raw.val {
         Arr => {},
@@ -109,29 +109,30 @@ fn valid_report(bytes: u8[:], code: i64) -> bool {
     var decoded: u8[>..] = [];
     let root, message = json::parse(bytes, nodes, decoded);
     if !root { return false; }
-    let version, v = json::as_i64(json::member(root, "format"));
-    let mode, m = json::as_string(json::member(root, "mode"));
-    let passed, p = json::as_i64(json::member(root, "passed"));
-    let failed, f = json::as_i64(json::member(root, "failed"));
+    let version, v = json::as_i64(required_member(root, "format"));
+    let mode, m = json::as_string(required_member(root, "mode"));
+    let passed, p = json::as_i64(required_member(root, "passed"));
+    let failed, f = json::as_i64(required_member(root, "failed"));
     if !v || version != 1 || !m || mode != "run" || !p || !f || passed < 0 || failed < 0 { return false; }
-    let tests = json::member(root, "tests");
+    let tests = required_member(root, "tests");
     guard tests else { return false; }
     match tests.val {
         Arr arr => { if passed > arr.count || failed != arr.count - passed { return false; } },
         _ => { return false; },
     }
     var successes = 0;
-    var valid = true;
-    json::each(tests) { item =>
-        let status, has_status = json::as_string(json::member(item, "status"));
-        let exit_code, has_code = json::as_i64(json::member(item, "exit_code"));
-        if !has_status || !has_code || !valid_test_path(item) { valid = false; }
+    var item = tests.first;
+    while item {
+        let status, has_status = json::as_string(required_member(item, "status"));
+        let exit_code, has_code = json::as_i64(required_member(item, "exit_code"));
+        if !has_status || !has_code || !valid_test_path(item) { return false; }
         if exit_code == 0 {
             successes += 1;
-            if status != "passed" { valid = false; }
-        } else if status != "failed" { valid = false; }
-    };
-    return valid && successes == passed && (code == 0) == (failed == 0);
+            if status != "passed" { return false; }
+        } else if status != "failed" { return false; }
+        item .= item.next;
+    }
+    return successes == passed && (code == 0) == (failed == 0);
 }
 
 fn status_name(status: process::Status) -> const u8[:] {
