@@ -33,7 +33,9 @@ fn put_null(s: sqlite::Statement, key: const u8[:]) -> sqlite::Status {
 
 [路径包实现](../../examples/blobput/sqlite/sqlite.goose)中，`steps` 直接转交回调的最终 `Status`，最后一步的失败也会传给调用者。`require_ok` 只检查已经计算一次的值，失败就执行 `return result from steps;`。后面的操作不执行，已登记的 `defer` 逆序运行。批量版本每次 reset 后还有循环，因此也用 `require_ok` 检查 reset。
 
-把 `steps` 放在 `with_statement` 回调**里面**。让语句、事务和连接逐层收到正常返回的状态，才能执行各自清理后的错误合并。若把目标放在事务外面，跨层返回虽会运行 defer，仍可能跳过追加回滚错误的代码。编译器会检查调用路径上存在目标，无法替应用选择合适的业务边界。也不要从 defer 内发起跨层返回。
+复审 `7b996809` 时，在事务外包一层 `steps` 并从事务中调用 `require_ok`，发现跨层返回执行了 defer，却跳过了追加回滚错误的代码。现在 `with_statement`、`transaction` 和 `with_database` 各自在回调周围建立 `steps` 边界。即使外层也有 `steps`，首错也会先回到最近的回调边界，随后才能完成清理并合并错误。连接关闭返回 BUSY 的用例也会保留原始错误和关闭码。
+
+嵌套调用时应把内层返回的 `Status` 作为尾表达式，或显式调用 `require_ok` 检查它。若忽略语句回调返回的错误并主动返回成功，事务就会尝试提交。其他目标的跨层返回仍可能跳过清理后的业务逻辑。不要从 defer 内发起跨层返回。
 
 ## 对照结果
 

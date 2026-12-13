@@ -40,14 +40,18 @@ fn abort_steps() -> sqlite::Status {
 const sql_length: i32 = 1;
 fn rollback_failure(db: sqlite::Database) {
     let limit = sqlite3_limit(db.handle, sql_length, -1);
-    let result = sqlite::transaction(db) {
-        sqlite3_limit(db.handle, sql_length, 1);
-        abort_steps()
+    // Even an outer steps block must receive the rollback failure.
+    let result = sqlite::steps() {
+        sqlite::transaction(db) {
+            sqlite3_limit(db.handle, sql_length, 1);
+            sqlite::require_ok(operation(2));
+            operation(3)
+        }
     };
     sqlite3_limit(db.handle, sql_length, limit);
     let prefix = "first failure; rollback: ";
     assert(result.code == 19 && starts_with(result.message, prefix) && result.message.len > prefix.len);
-    assert(events == 1245 && sqlite3_get_autocommit(db.handle) == 0);
+    assert(events == 2 && sqlite3_get_autocommit(db.handle) == 0);
     let rolled = sqlite::rollback_open(db);
     assert(rolled.code == 0 && sqlite3_get_autocommit(db.handle) == 1);
 }
@@ -61,6 +65,17 @@ fn scope(db: sqlite::Database) -> sqlite::Status {
     };
     assert(events == 1245 && aborted.code == 19 && aborted.message == "first failure");
     assert(sqlite3_next_stmt(db.handle, 0) == 0 && sqlite3_get_autocommit(db.handle) == 1);
+    events = 0;
+    let nested = sqlite::steps() {
+        let status = sqlite::with_statement(db, "SELECT 1") {
+            sqlite::require_ok(operation(2));
+            operation(3)
+        };
+        assert(sqlite3_next_stmt(db.handle, 0) == 0);
+        mark(6);
+        status
+    };
+    assert(nested.code == 19 && nested.message == "first failure" && events == 26);
     events = 0;
     rollback_failure(db);
     return sqlite::Status {};
@@ -77,5 +92,15 @@ fn main() {
     let busy = sqlite::with_database(argv[1], false) { hold_raw(it) };
     assert(busy.code == 5 && outstanding != 0);
     assert(sqlite::sqlite3_finalize(outstanding) == 0);
+    outstanding = 0;
+    let both = sqlite::steps() {
+        sqlite::with_database(argv[1], false) {
+            sqlite::require_ok(hold_raw(it));
+            sqlite::require_ok(sqlite::failure(19, "primary"));
+            sqlite::Status {}
+        }
+    };
+    assert(both.code == 19 && both.message == "primary; SQLite close failed (5)");
+    assert(outstanding != 0 && sqlite::sqlite3_finalize(outstanding) == 0);
     print("bound bytes copied, statements finalized, transaction ended, connection closed");
 }

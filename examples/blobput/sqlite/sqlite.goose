@@ -43,7 +43,8 @@ fn checked(db: Database, code: i32) -> Status {
     ffi::cstr(sqlite3_errmsg(db.handle), s.message);
     return s;
 }
-// Use inside the innermost statement callback. Cleanup sees a normal Status.
+// Catch require_ok inside each resource callback so a wider steps block
+// cannot bypass the status checks after finalize, rollback or close.
 fn steps<F>() -> Status {
     return F();
 }
@@ -75,7 +76,7 @@ fn with_database<F>(path: const u8[:], writable: bool) -> Status {
     var closed: i32 = 0;
     if h != 0 {
         defer closed = close_connection(h);
-        if opened == 0 { result = F(db); }
+        if opened == 0 { result = steps() { F(db) }; }
     }
     if closed != 0 {
         if result.code == 0 { return failure(closed, "closing SQLite connection"); }
@@ -94,7 +95,7 @@ fn with_statement<F>(db: Database, sql: const u8[:]) -> Status {
     var result = Status {};
     {
         defer finalized = sqlite3_finalize(h);
-        result = F(Statement { handle: h, db: db });
+        result = steps() { F(Statement { handle: h, db: db }) };
     }
     if finalized != 0 && result.code == 0 { return checked(db, finalized); }
     return result;
@@ -117,7 +118,7 @@ fn transaction<F>(db: Database) -> Status {
     var rollback = Status {};
     {
         defer rollback = rollback_open(db);
-        result = F();
+        result = steps(F);
         if result.code == 0 { result = exec(db, "COMMIT"); }
     }
     if rollback.code != 0 {
