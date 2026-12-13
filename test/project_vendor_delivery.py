@@ -135,8 +135,17 @@ def delivery(bit, work, other_volume=None, restore_to=None, previous=None):
             original = inventory(source, lock)
             record = summary["cases"][version] = dict(lock_sha256=report["lock_sha256"])
             expected = report["output"].encode()
+
+            def run_locked(compiler):
+                output = run(warm, source, compiler, "run", "--locked", "--offline")
+                assert output.strip() == expected, (compiler, output)
+                assert (source / "bit.lock").read_bytes() == lock, compiler
+
+            if previous:
+                run_locked(previous)
+                assert inventory(source, lock) == original
             start = perf_counter_ns()
-            assert run(warm, source, bit, "run", "--locked", "--offline").strip() == expected
+            run_locked(bit)
             record["cached_run_ms"] = elapsed(start)
 
             # Formats 2 and 3 are two generations of the registry project.
@@ -176,11 +185,12 @@ def delivery(bit, work, other_volume=None, restore_to=None, previous=None):
             # Reopen the untouched producer after the consumer failures.
             run(warm, source, bit, "vendor", "--locked", "--offline")
             run(warm, source, bit, "check", "--vendored")
+            assert inventory(source, lock) == original
             if previous:
-                assert run(warm, source, previous, "run", "--locked", "--offline").strip() == expected
+                run_locked(previous)
                 result = run(warm, source, previous, "test", "--jit", "--locked", "--offline")
                 assert result.decode().splitlines()[-1] == report["tests"]["jit"]
+                assert inventory(source, lock) == original
                 record["rollback"] = True
-            assert inventory(source, lock) == original
             print("Delivery format", version, json.dumps(record, sort_keys=True), flush=True)
     print("Delivery report", json.dumps(summary, sort_keys=True), flush=True)

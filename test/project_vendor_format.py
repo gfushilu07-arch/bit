@@ -8,6 +8,11 @@ import shutil
 import sys
 import tempfile
 
+# Export, delivery and rollback share assertion-based fixtures, including
+# commands whose results are checked inline. Never report a partial run.
+if not __debug__:
+    raise RuntimeError("vendor acceptance requires Python assertions: disable -O and PYTHONOPTIMIZE")
+
 BENCH = Path(__file__).resolve().parents[1] / "bench"
 sys.path.insert(0, str(BENCH))
 from project_snapshot import git, isolated, package, run
