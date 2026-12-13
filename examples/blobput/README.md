@@ -19,6 +19,8 @@ bit run --project examples/blobget/bit.project --locked --offline -- notes.db �
 
 [写入循环](main.goose)在语句回调内部使用 `sqlite::steps`。把每个要检查的操作传给 `sqlite::require_ok`，首次失败就把原始状态交还语句回调，后续操作不再求值。回调结束后仍能报告回滚和关闭失败。每层回调都有自己的错误返回边界，外层要检查内层的 `Status` 或将其作为最后一个表达式直接返回。查询用 `sqlite::step` 区分行与结束，写入用 `sqlite::step_done` 检查语句已执行完毕。
 
+连接和语句都借用回调所在作用域的线性所有者。编译器会拒绝把它们保存在全局数组中。升级时保留工程锁，同步更新路径包并重新编译。原先直接使用 `db.handle` 或 `s.handle` 的 C 调用方可在回调内使用 `db.owner.handle` 或 `s.owner.handle`。取出的整数不再携带借用信息，不能在作用域外继续使用。
+
 写入使用 `sqlite3_bind_text`、`sqlite3_bind_blob` 和 `SQLITE_TRANSIENT`，SQLite 在绑定调用结束前复制缓冲区。每行结束后执行 reset 与 clear_bindings。空 BLOB 用 `sqlite3_bind_zeroblob(..., 0)` 绑定。读取先检查列类型，在语句还有效时拷贝二进制结果。实现使用当前四个 64 位工具链的指针 ABI，加载 Windows 的 `winsqlite3.dll`、Linux 的 `libsqlite3.so.0` 或 macOS 的系统 SQLite。[SQLite 绑定](https://www.sqlite.org/c3ref/bind_blob.html) · [列值的生命周期](https://www.sqlite.org/c3ref/column_blob.html) · [事务](https://www.sqlite.org/lang_transaction.html) · [rusqlite 的语句接口](https://github.com/rusqlite/rusqlite/blob/master/src/statement.rs) · [SUNB-40](https://multica.ai/sunbit/issues/01a25f16-b6e5-795d-9f7c-16479bc85d86)
 
 `python3 test/sqlite_batch_cli.py --exe build/bit` 从空缓存按原锁构建。Python 的独立连接核对存储类型与字节、持读锁或写锁、并在事务失败后检查行数。另一个消费程序在 bind 后改写原缓冲区，在 finalize 后读取副本，并通过 SQLite API 确认语句已释放、事务已退出。[验收脚本](../../test/sqlite_batch_cli.py)

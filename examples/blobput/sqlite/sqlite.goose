@@ -19,14 +19,19 @@ extern "sqlite3" {
     fn sqlite3_reset(stmt: u64) -> i32;
     fn sqlite3_clear_bindings(stmt: u64) -> i32;
     fn sqlite3_step(stmt: u64) -> i32;
+    fn sqlite3_data_count(stmt: u64) -> i32;
     fn sqlite3_column_type(stmt: u64, i: i32) -> i32;
     fn sqlite3_column_blob(stmt: u64, i: i32) -> u64;
     fn sqlite3_column_bytes(stmt: u64, i: i32) -> i32;
     fn sqlite3_finalize(stmt: u64) -> i32;
 }
 
-struct Database { handle: u64 }
-struct Statement { handle: u64, db: Database }
+// Only the local owners are linear. Copies of a callback argument still
+// borrow the same owner's storage, so they cannot outlive the callback.
+struct ConnectionOwner { handle: u64 }
+struct StatementOwner { handle: u64 }
+struct Database { owner: const ConnectionOwner& }
+struct Statement { owner: const StatementOwner&, db: Database }
 struct Status { code: i32 = 0, message: u8[>..] = [] }
 const row: i32 = 100;
 const done: i32 = 101;
@@ -38,9 +43,8 @@ fn failure(code: i32, message: const u8[:]) -> Status {
 }
 fn checked(db: Database, code: i32) -> Status {
     if code == 0 { return Status {}; }
-    if db.handle == 0 { return failure(code, "SQLite could not allocate a connection"); }
     var s = Status { code: code };
-    ffi::cstr(sqlite3_errmsg(db.handle), s.message);
+    ffi::cstr(sqlite3_errmsg(db.owner.handle), s.message);
     return s;
 }
 // Catch require_ok inside each resource callback so a wider steps block
@@ -54,7 +58,11 @@ fn require_ok(result: Status) {
 
 fn has_zero(text: const u8[:]) -> bool { for c in text { if c == 0 { return true; } } return false; }
 
-fn close_connection(h: u64) -> i32 {
+trusted fn finalize_statement(owner: linear StatementOwner) -> i32 {
+    return sqlite3_finalize(owner.handle);
+}
+trusted fn close_connection(owner: linear ConnectionOwner) -> i32 {
+    let h = owner.handle;
     let code = sqlite3_close(h);
     // A raw FFI consumer may still own a statement. Report BUSY and ask
     // SQLite to release the connection when that last statement is finalized.
@@ -65,18 +73,22 @@ fn close_connection(h: u64) -> i32 {
 // The callback borrows the connection until it returns. Preserve the first
 // error before finalize, rollback or close changes the SQLite error buffer.
 fn with_database<F>(path: const u8[:], writable: bool) -> Status {
+    trusted fn adopt_connection(h: u64) -> linear ConnectionOwner { return ConnectionOwner { handle: h }; }
     if path.len == 0 || has_zero(path) { return failure(21, "invalid database path"); }
     var name: u8[>..] = [];
     if path == ":memory:" || starts_with(path, "file:") { name.append("./"); }
     name.append(path); name.push(0);
     var h: u64 = 0;
     let opened = sqlite3_open_v2(name[0], h, if writable { 6 } else { 1 }, 0);
-    let db = Database { handle: h };
-    var result = checked(db, opened);
+    if h == 0 { return failure(if opened == 0 { 7 } else { opened }, "SQLite could not allocate a connection"); }
+    var result = Status {};
     var closed: i32 = 0;
-    if h != 0 {
-        defer closed = close_connection(h);
-        if opened == 0 { result = steps() { F(db) }; }
+    {
+        let connection_owner = adopt_connection(h);
+        defer closed = close_connection(connection_owner);
+        let db = Database { owner: connection_owner };
+        if opened != 0 { result = checked(db, opened); }
+        else { result = steps() { F(db) }; }
     }
     if closed != 0 {
         if result.code == 0 { return failure(closed, "closing SQLite connection"); }
@@ -86,16 +98,19 @@ fn with_database<F>(path: const u8[:], writable: bool) -> Status {
 }
 
 fn with_statement<F>(db: Database, sql: const u8[:]) -> Status {
+    trusted fn adopt_statement(h: u64) -> linear StatementOwner { return StatementOwner { handle: h }; }
     if sql.len == 0 || sql.len > 2147483647 || has_zero(sql) { return failure(21, "invalid SQL"); }
     var h: u64 = 0;
-    let prepared = sqlite3_prepare_v2(db.handle, sql[0], sql.len as i32, h, 0);
+    let prepared = sqlite3_prepare_v2(db.owner.handle, sql[0], sql.len as i32, h, 0);
     if prepared != 0 { return checked(db, prepared); }
     if h == 0 { return failure(21, "expected an SQL statement"); }
     var finalized: i32 = 0;
     var result = Status {};
     {
-        defer finalized = sqlite3_finalize(h);
-        result = steps() { F(Statement { handle: h, db: db }) };
+        let statement_owner = adopt_statement(h);
+        defer finalized = finalize_statement(statement_owner);
+        let statement = Statement { owner: statement_owner, db: db };
+        result = steps() { F(statement) };
     }
     if finalized != 0 && result.code == 0 { return checked(db, finalized); }
     return result;
@@ -106,10 +121,10 @@ fn exec(db: Database, sql: const u8[:]) -> Status {
     if has_zero(sql) { return failure(21, "invalid SQL"); }
     var text: u8[>..] = [];
     text.append(sql); text.push(0);
-    return checked(db, sqlite3_exec(db.handle, text[0], 0, 0, 0));
+    return checked(db, sqlite3_exec(db.owner.handle, text[0], 0, 0, 0));
 }
 fn rollback_open(db: Database) -> Status {
-    if sqlite3_get_autocommit(db.handle) != 0 { return Status {}; }
+    if sqlite3_get_autocommit(db.owner.handle) != 0 { return Status {}; }
     return exec(db, "ROLLBACK");
 }
 fn transaction<F>(db: Database) -> Status {
@@ -131,35 +146,40 @@ fn transaction<F>(db: Database) -> Status {
 
 fn bind_text(s: Statement, i: i32, value: const u8[:]) -> Status {
     if value.len > 2147483647 { return failure(18, "text exceeds SQLite size limit"); }
-    if value.len == 0 { return checked(s.db, sqlite3_bind_text(s.handle, i, "\0"[0], 0, transient)); }
-    return checked(s.db, sqlite3_bind_text(s.handle, i, value[0], value.len as i32, transient));
+    if value.len == 0 { return checked(s.db, sqlite3_bind_text(s.owner.handle, i, "\0"[0], 0, transient)); }
+    return checked(s.db, sqlite3_bind_text(s.owner.handle, i, value[0], value.len as i32, transient));
 }
 fn bind_blob(s: Statement, i: i32, value: const u8[:]) -> Status {
     if value.len > 2147483647 { return failure(18, "blob exceeds SQLite size limit"); }
-    if value.len == 0 { return checked(s.db, sqlite3_bind_zeroblob(s.handle, i, 0)); }
-    return checked(s.db, sqlite3_bind_blob(s.handle, i, value[0], value.len as i32, transient));
+    if value.len == 0 { return checked(s.db, sqlite3_bind_zeroblob(s.owner.handle, i, 0)); }
+    return checked(s.db, sqlite3_bind_blob(s.owner.handle, i, value[0], value.len as i32, transient));
 }
-fn bind_null(s: Statement, i: i32) -> Status { return checked(s.db, sqlite3_bind_null(s.handle, i)); }
-fn step(s: Statement) -> i32 { return sqlite3_step(s.handle); }
+fn bind_null(s: Statement, i: i32) -> Status { return checked(s.db, sqlite3_bind_null(s.owner.handle, i)); }
+fn step(s: Statement) -> i32 { return sqlite3_step(s.owner.handle); }
 fn step_done(s: Statement) -> Status {
     let rc = step(s);
     if rc == done { return Status {}; }
     return checked(s.db, rc);
 }
 fn reset(s: Statement) -> Status {
-    let code = sqlite3_reset(s.handle);
+    let code = sqlite3_reset(s.owner.handle);
     if code != 0 { return checked(s.db, code); }
-    return checked(s.db, sqlite3_clear_bindings(s.handle));
+    return checked(s.db, sqlite3_clear_bindings(s.owner.handle));
 }
 fn column_blob(s: Statement, i: i32, output: u8[>..]&, is_null: bool&, max: i64) -> Status {
-    let kind = sqlite3_column_type(s.handle, i);
-    is_null = kind == 5;
-    if is_null { return Status {}; }
+    // sqlite3_column_* requires both an active row and a valid column.
+    // Ask SQLite itself so reset/rebind through any alias invalidates the row.
+    if i < 0 || i >= sqlite3_data_count(s.owner.handle) { return failure(25, "no current row or column out of range"); }
+    let kind = sqlite3_column_type(s.owner.handle, i);
+    if kind == 5 { is_null = true; return Status {}; }
     if kind != 4 { return failure(20, "expected a BLOB or NULL"); }
-    let ptr = sqlite3_column_blob(s.handle, i);
-    let n = sqlite3_column_bytes(s.handle, i);
+    let ptr = sqlite3_column_blob(s.owner.handle, i);
+    // A zero-length BLOB can also return a null pointer. Inspect the error
+    // before another SQLite call can replace it.
+    if ptr == 0 && sqlite3_errcode(s.db.owner.handle) == 7 { return checked(s.db, 7); }
+    let n = sqlite3_column_bytes(s.owner.handle, i);
     if n > max { return failure(18, "blob exceeds the requested limit"); }
-    if ptr == 0 && sqlite3_errcode(s.db.handle) == 7 { return checked(s.db, 7); }
     if n > 0 && !ffi::bytes(ptr, n, output) { return failure(7, "cannot copy SQLite blob"); }
+    is_null = false;
     return Status {};
 }

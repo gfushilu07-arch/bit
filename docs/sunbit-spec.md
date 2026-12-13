@@ -276,6 +276,10 @@ fn main() { var a: u8[2] = [65, 66]; print(first(a)); }
 
 连续操作都返回同一状态类型时，可以在最内层回调中用具名函数接收 `return result from steps`。让管理资源的外层函数收到完整的状态值，以便合并清理错误。异步写入先检查结果枚举并记录进度，再决定是否返回。两种用法沿用 §6.6 和 §7.9，`steps` 与 `require_ok` 是 SQLite 示例包中的普通函数。[可运行的写法与测量](design/sunbit-error-propagation.md)
 
+### SQLite 示例包的借用范围 · SUNB-62
+
+`with_database` 和 `with_statement` 的回调接收借用，复制这些值仍受原所有者的作用域约束。需要保留列数据时，调用 `column_blob` 复制到自己的缓冲区。当前行和列号在运行时检查。主动取得 C 地址的调用方仍负责保证原生对象有效。[迁移、原生边界与验收](design/sunbit-sqlite-scopes.md)
+
 ## M2 · 借用视图的存储诊断
 
 2026-12-01。首项 M2 变更选取 §9.2 的直接存储错误。`logq` 在 `query_line` 内读取当行的 JSON 字段，返回匹配数。若要在外层容器中保存字段视图，被借用的字节必须至少活到该容器离开作用域。对应的最小反例把内层数组 `l` 的切片写入外层 `parts[0]`。在候选版 `c234588a` 上，开发者从赋值处得知 `l` 的寿命太短，还要自行找到目的地和内层块的边界。这个例子可以直接验收诊断。对另一个候选题“每块重新打开文件”，现有测量记录了整次查询的时间和峰值内存，尚需单独测出打开文件的开销。[应用](../examples/logq/query.goose) · [最小反例](../test/errors_tc/slice_element_inner_local.goose) · [M1 测量记录](superpowers/plans/2026-11-30-sunbit-preview.md)

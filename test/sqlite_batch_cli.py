@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from release_target import standalone_environment
+from sqlite_scopes import check_scopes
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -85,6 +86,7 @@ def main():
         names = ("blobput", "blobget", "probe")
         locks = {w / name / "bit.lock": (w / name / "bit.lock").read_bytes() for name in names}
         env = dict(os.environ, SUNBIT_HOME=str(w / "cache"), GIT_ALLOW_PROTOCOL="")
+        check_scopes(bit, w, env)
         for opt in ("-O0", "-O2"):
             compiled, jit = [], []
             for name in names:
