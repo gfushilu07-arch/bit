@@ -24,3 +24,37 @@ python3 test/countd_service.py --exe build/bit --check-stop --check-concurrency
 持续模式重复八批，每批检查空闲时的句柄数，最后再次填满并发送系统停机事件。服务只应计入四个已经接受的未完成连接，关闭在途和排队的连接，输出 `STOP 44 4` 并退出 0。macOS arm64、Linux x64（Ubuntu / WSL2）和 Windows x64（MSVC 实机）均覆盖原生、JIT 的 `-O0/-O2`。三台环境在这一组八个采样点分别保持 11 个 FD、12 个 FD 和 169 个句柄。绝对值受运行环境影响。
 
 [任务槽复用、组退出和错误报告](../../test/codegen/async_launch.goose)及[活动数票据、无效票据](../../test/codegen/async_group_below.goose)有独立语言用例。吞吐、连接之间的调度延迟上界以及公网服务行为未在本轮测量。[SUNB-25](https://multica.ai/sunbit/issues/01a25ab0-7487-7d77-bdcb-ef351669f369)已从四个平台下载的候选分别完成复验。[归档摘要、停机结果与回退](sunbit-v1-review.md#snapshot-cad2e06-四平台验收)。
+
+## 如何核对正在采样的服务
+
+[SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) · 2026-12-13
+
+从同一次运行保留两份只读日志快照。第一份在一条完整记录后结束，第二份可以仍在追加。运行以下命令时无须连接服务、发送请求或操作进程。
+
+```sh
+python3 bench/countd/soak_report.py samples.jsonl --progress
+python3 bench/countd/soak_report.py samples.jsonl --progress --previous earlier.jsonl.gz
+python3 bench/countd/check_soak_report.py
+```
+
+`--previous` 按解压后的原始字节比较前缀。旧快照若有残行，或两次采样的构建、进程、窗口数据有任何变化，比较会失败。报告检查构建记录中的修订号和各项摘要格式。复验二进制身份时仍要对照原件计算摘要。每行 JSON 必须使用唯一的字段名和有限数值，避免同名字段覆盖失败退出码。[CPython 3.14 解码器](https://github.com/python/cpython/blob/v3.14.0/Lib/json/decoder.py) 提供了逐对象检查键值对的接口。
+
+进度统计从首个完整采样窗口开始。写入中的末行若尚未完成，进度模式会暂时跳过并标注 `partial_line`。终止记录后不得追加残行。即使构建失败、首个窗口尚未完成，或末行缺少换行符，完整的异常记录也会保留并以状态码 1 返回。校验失败返回 2，成功返回 0。
+
+| `state` | 能从快照确认的事实 |
+| --- | --- |
+| `sampling` | 已核对完整窗口。快照无法证明此刻进程仍在运行 |
+| `drained` | 已记录最后一组延迟和空闲资源，等待停机计数 |
+| `stopped` | 已核对同一 PID 的退出码、连接数与失败数，等待重启 |
+| `complete` | 已核对停机及重启。加速测试也可能达到这个状态 |
+| `error` | 保留最后的完整测量和原始错误，命令退出码为 1 |
+
+`elapsed_seconds` 和 `remaining_seconds` 取自单调时钟。`utc_minus_monotonic_seconds` 比较从预热完成到最新采样或排空的两种计时，排空之后等待进程退出的时间不计入差值。停机时刻另记为 `stop_utc`。时钟差值可以辅助排查宿主休眠或时钟调整，无法单独确定原因。接入数和预期失败数截至停机前，最终的 `STOP` 还包括停机时的四个在途请求。窗口 P95 的中位数只描述典型窗口，原始请求的整体 P95 无法从这些分位数还原。
+
+启动后的首批请求注入一次故障，后续按从预热结束起算的绝对时间表注入。报告允许采样延后，拒绝提前出现的窗口。例如按 60 秒周期采样时，第 8 秒不能出现第二个故障窗口。
+
+报告还会按每批四个连接核对窗口内的接入数。采样器对相邻两批的启动间隔和最后一批到结束的间隔设有上限，取 30 秒与设定发起间隔的四倍中较大的值。若某段时间内的批次数即使按这个上限推算也不足以覆盖该时段，报告会拒绝这份记录。这样能发现只在开头几秒有请求、随后把结束时间改成 48 小时的日志。这个检查无法从汇总数据还原每个请求的发起时间。
+
+**正式验收运行 `python3 bench/countd/soak_report.py samples.jsonl`，不附加模式参数。** 这要求计时至少 48 小时、完成原定时长、停机和重启。`--short` 只取消 48 小时的最低时长要求，仍会核对原定时长、流量和完整收尾。测试中的合成时间只用于回归校验。
+
+设计参考 [k6 1.0.0 的逐条 JSON 输出](https://github.com/grafana/k6/blob/v1.0.0/internal/output/json/json.go)、[Prometheus procfs 0.16.1 的进程读取](https://github.com/prometheus/procfs/blob/v0.16.1/proc.go)和 [Python 3.14 的计时接口](https://github.com/python/cpython/blob/v3.14.0/Doc/library/time.rst)。Linux 采样器负责获取进程资源。进度与最终报告复用同一套记录校验，仅依赖 Python 标准库，可在其他系统分析快照。短测用于复验故障路径，持续运行期间的资源变化另行核实。[Grafana 长测指南](https://grafana.com/docs/k6/latest/testing-guides/test-types/soak-testing/) · [开环与闭环负载研究](https://static.usenix.org/events/nsdi06/tech/full_papers/schroeder/schroeder_html/index.html)

@@ -64,3 +64,20 @@ python3 bench/countd/steady.py --exe build/bit --output extended.json --backend 
 ```sh
 python3 bench/countd/latency.py --exe /path/to/bit --output countd-latency.json
 ```
+
+## 48 小时连续运行
+
+[SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) 在固定的 Linux 原生构建上运行单个回环服务。默认每 5 秒接受一组 4 个连接。普通客户端发送 257 字节并核对四字节回复及 EOF。慢客户端分两次发送并延迟 50 毫秒。每 60 秒有一组用 TCP RST 提前断开一个连接，同时让另一个未结束的请求触发服务端的三秒取消期限。下一组继续在原进程上核对完整回复。最后让 4 个连接保持在途，发送 SIGTERM，逐项对照服务的接受数、失败数和退出码，再启动同一可执行文件完成一次请求。
+
+请从同一 Git 修订构建 `bit` 和示例，指定尚未创建的输出目录。下面的第一条命令包含编译器的完整路径和完整源码提交号。测量计时从预热结束开始，脚本把编译器、产物、输入文件和采样器的 SHA-256 写入首条记录。每次采样均落盘。记录中的 UTC 用于对齐外部事件，持续时间和延迟使用单调时钟。
+
+```sh
+python3 bench/countd/soak.py --exe "$PWD/build/bit" --source-revision "$(git rev-parse HEAD)" --output "$PWD/build/countd-48h"
+python3 bench/countd/soak_report.py build/countd-48h/samples.jsonl
+```
+
+运行中可用 `python3 bench/countd/soak_report.py build/countd-48h/samples.jsonl --progress` 只读查看进度。用 `--previous` 比对早先的快照，详见[日志和退出码](../../docs/design/countd-bounded-concurrency.md#如何核对正在采样的服务)。报告校验可在其他平台独立运行，执行 `python3 bench/countd/check_soak_report.py` 无需启动服务。
+
+每个采样窗口记录成功请求数、普通和慢客户端各自的 P50/P95、累计故障注入次数、并发与空闲两次的文件描述符数和 RSS。活跃连接数只统计被测进程实际持有、处于 ESTABLISHED 状态且属于本次监听端口的 IPv4 TCP 套接字。延迟从创建客户端连接前开始计算，包含等待四个连接就绪的时间。报告给出各窗口 P95 的中位数、最慢窗口及其 UTC；故障连接单独计数。对照首次就绪、预热后、首尾小时的空闲中位数及最终停机前的状态，原始窗口保留时间顺序。[现有采样器](../../scripts/toolchain.py) · [Linux procfs](https://www.kernel.org/doc/html/latest/filesystems/proc.html) · [k6 长时测量说明](https://grafana.com/docs/k6/latest/testing-guides/test-types/soak-testing/)
+
+在新目录加上 `--seconds 15 --wave-seconds 1 --sample-seconds 5` 可以快速复验连接计数、故障路径、资源采样、停机和重启。用 `soak_report.py LOG --short` 核对短测自身的持续时间。正式结果检查要求完整 48 小时及停机、重启记录，缺少其中任何一项都会报错。遇到异常，保留输出目录中的二进制、最后一个完整窗口及带时间的错误记录；用同一构建运行短测即可复验同组故障。

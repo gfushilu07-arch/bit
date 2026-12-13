@@ -107,6 +107,17 @@ jobs:
           compiler="build/${{ runner.os == 'Windows' && 'Debug/bit.exe' || 'bit' }}"
           python test/tlsecho_cli.py --exe "$compiler" --backend "${backend[0]}"
 
+      - name: Verify countd soak reports
+        run: python bench/countd/check_soak_report.py
+
+      - name: Exercise the countd soak sampler and stop accounting
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          python bench/countd/soak.py --exe build/bit --source-revision "${{ github.sha }}" \
+            --seconds 15 --wave-seconds 1 --sample-seconds 5 --output build/countd-soak-smoke
+          python bench/countd/soak_report.py build/countd-soak-smoke/samples.jsonl --short
+
       - name: Check runtime header drift
         if: runner.os == 'Linux'
         run: |
