@@ -2812,15 +2812,23 @@ inline void TypeCheck::ValidateThreadArgs(FnSpec *spec, vector<Val> &argvals, No
             if (changedreturnargs.try_emplace({spec, entry}, arg).second)
                 spec->returnargschanged = true;
         };
-        auto av = ClassArgRoots(pt, argvals[i]);
-        notechange(spec->classroots[spec->roots[i].cls], av);
         if (i < spec->views.size() && spec->views[i].cls >= 0)
             notechange(ViewClassOf(spec, i), argvals[i].held.AsRoots());
+        auto av = ClassArgRoots(pt, argvals[i]);
         if (av.None()) continue;   // Nowhere yet, or nothing: the next round knows.
+        auto entry = spec->classroots[spec->roots[i].cls];
         auto pr = spec->params[i]->ref.Root();
         auto it = pr ? threadedclasses.find(pr) : threadedclasses.end();
-        if (it == threadedclasses.end() || it->second.broken) continue;
         auto ar = av.Root();
+        if (av.Exact() && ar == pr && pr == entry) continue;
+        // Mutual recursion can pass the same storage through another
+        // parameter class. Only the exact, still-threaded chain proves
+        // identity. Its heirs below invalidate that proof on later rounds.
+        auto threaded = it != threadedclasses.end() && !it->second.broken;
+        auto same = threaded && !holder && UltimateRoot(pr) == UltimateRoot(ar) && ThreadedChain(ar);
+        if (!(same && av.Exact() && pr == entry && !it->second.bounded))
+            notechange(entry, av);
+        if (!threaded) continue;
         if (av.Exact() && ar == pr) continue;
         // A class read through a threaded one takes what is read through it
         // or rooted at it.
@@ -2830,7 +2838,7 @@ inline void TypeCheck::ValidateThreadArgs(FnSpec *spec, vector<Val> &argvals, No
                        " rooted differently from ",
                        spec->inprogress ? "the cycle's entry call"
                                         : cat("the first call of ", spec->sf->name));
-        if (rooted && UltimateRoot(pr) == UltimateRoot(ar) && ThreadedChain(ar)) {
+        if (rooted && same) {
             if (auto at = threadedclasses.find(ar); at != threadedclasses.end()) {
                 auto &heirs = at->second.heirs;
                 if (find(heirs.begin(), heirs.end(), pr) == heirs.end()) heirs.push_back(pr);

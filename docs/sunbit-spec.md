@@ -266,7 +266,7 @@ fn main() { var a: u8[2] = [65, 66]; print(first(a)); }
 
 这里输出 `A`。类型检查器沿退出的调用逐层把形参对应到实参，再检查目标函数自身的存储。所有分支的借用来源都必须活过目标调用。借用中间函数或目标函数的局部数组会报错，放进结构体或经 `exception::throw` 传递也一样。错误指向返回处，并在来源可定位时附上声明和作用域终点。可以让调用方提供缓冲区，或返回独立拥有的数据。
 
-递归调用继续传递同一存储的子切片时可以返回借用。如果递归调用换了存储，检查器无法证明该来源对每次调用都成立时会保守拒绝，并指出换源调用。即便入口传入字符串字面量，也不能据此认定每次递归都收到静态数据。直接返回字面量本身仍然有效。§7.8 的递归存储规则、`defer` 执行次序与 `linear` 消费要求保持不变。
+递归调用继续传递同一存储的子切片时可以返回借用。这也适用于两个函数互相递归，前提是每一层都能精确追溯到同一份存储。若[中途换成局部数组](../test/errors_tc/from_mutual_replaced.goose)，检查器无法证明该来源对每次调用都成立时会保守拒绝，并指出相关调用。即便入口传入字符串字面量，也不能据此认定每次递归都收到静态数据。直接返回字面量本身仍然有效。§7.8 的递归存储规则、`defer` 执行次序与 `linear` 消费要求保持不变。
 
 设计对照了 [rustc 1.90.0 的区域推断](https://github.com/rust-lang/rust/blob/1.90.0/compiler/rustc_borrowck/src/region_infer/mod.rs)、[Rust 团队的 NLL 回顾](https://blog.rust-lang.org/2022/08/05/nll-by-default/) 和 [Wu 等人关于借用检查的预印本](https://arxiv.org/abs/2611.06319)。Sunbit 已有实参来源、分支合流和递归复查机制，本次复用这些信息，避免引入另一套约束求解器。用 `bit run` 和 `bit build` 分别以 `-O0`、`-O2` 运行[对照程序](../test/lifetimes/named_return_roots.goose)，核对[预期输出](../test/expected/named_return_roots.out)。[局部借用](../test/errors_tc/from_holder_escape.goose)、[递归换源](../test/errors_tc/from_recursive_static.goose)应在类型检查时失败。[CLI 与 LSP 位置校验](../test/sunbit_cli.py)同时检查修正后的诊断刷新。
 

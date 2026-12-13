@@ -39,6 +39,19 @@ fn search(s: const u8[:]) -> const u8[:] {
     return "";
 }
 
+// Two distinct parameter classes relay the same caller-owned slice.
+recursive fn forward_one(s: const u8[:], n: i64) -> i64 {
+    if n == 0 { return s[0..1] from mutual_search; }
+    return forward_two(s, n - 1);
+}
+recursive fn forward_two(s: const u8[:], n: i64) -> i64 {
+    return forward_one(s[1..], n);
+}
+fn mutual_search(s: const u8[:]) -> const u8[:] {
+    forward_one(s, 1);
+    return "";
+}
+
 // A changing parameter cannot shorten a literal's lifetime.
 recursive fn step(s: const u8[:], n: i64) -> i64 {
     var scratch: u8[1] = [67];
@@ -79,6 +92,7 @@ fn main() {
     print(choose(a, b, true).data);
     print(choose(a, b, false).data);
     print(search(a));
+    print(mutual_search(a));
     print(literal_result());
     report(a);
     print(guarded(a));
