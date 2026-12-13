@@ -22,7 +22,7 @@ import toolchain as tc
 
 
 def reader_close_cases():
-    """Expected CRT open attempts, successful opens, closes and per-handle events."""
+    """Totals and events. !N is failed attempt N, +/-N identify successful open N."""
     def sequential(numbers):
         return [f"{sign}{n}" for n in numbers for sign in ("+", "-")]
 
@@ -32,7 +32,7 @@ def reader_close_cases():
     paused = ["+3", "+4", "-4", "-3"]  # Reader 3 is still live when probe 4 opens.
     paired = ["+9", "+10", "-10", "-9", "+11", "+12", "-11", "-12"]
     return [
-        ("stdlib/file_reader", [6, 5, 5], sequential(range(1, 6))),
+        ("stdlib/file_reader", [6, 5, 5], sequential(range(1, 6)) + ["!6"]),
         ("codegen/async_group_reader", [15, 15, 15],
          sequential((1,)) + [event for n in range(2, 16, 2)
                              for event in (f"+{n}", f"+{n+1}", f"-{n+1}", f"-{n}")]),
@@ -40,14 +40,14 @@ def reader_close_cases():
         # then the same three async paths and a full pair cancelled mid-wait.
         # Defers close each full pair in acquisition order.
         ("codegen/async_bundle_cleanup", [16, 14, 14],
-         sequential((1, 2, 3)) + ["+4", "+5", "-4", "-5", "+6", "+7", "-6", "-7"] +
-         sequential((8,)) + [event for n in (9, 11, 13)
+         sequential((1, 2)) + ["+3", "!4", "-3", "+4", "+5", "-4", "-5", "+6", "+7", "-6", "-7"] +
+         ["+8", "!10", "-8"] + [event for n in (9, 11, 13)
                              for event in (f"+{n}", f"+{n+1}", f"-{n}", f"-{n+1}")]),
         # Two writes, partial acquisition, then cold parameters (5,4).
         # After entry, defers run in reverse acquisition order. The child
         # probe closes first on both completion and cancellation of a group.
         ("codegen/async_bundle_handoff", [16, 15, 15],
-         sequential((1, 2, 3)) + ["+4", "+5", "-4", "-5"] +
+         sequential((1, 2)) + ["+3", "!4", "-3", "+4", "+5", "-4", "-5"] +
          unwind((6, 7)) + unwind((8, 9)) + unwind((10, 11, 12)) + unwind((13, 14, 15))),
         ("codegen/async_deadline_cleanup", [3, 3, 3], sequential(range(1, 4))),
         ("codegen/async_recursive_reader", [16, 16, 16],
