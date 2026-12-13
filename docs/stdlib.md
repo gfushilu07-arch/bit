@@ -587,9 +587,9 @@ The language's checks and limitations still apply:
 
 * Every throw must have a handler on every compile-time call path, including
   throws from a catch. An incompatible error type is a compile error.
-* References carried by a long-distance return must point to globals or
-  static data. Use owned `u8[]`, not a slice into a local string, and owned
-  fields in error records.
+* References in the error must outlive the handler's return target. Sunbit
+  checks each call the throw leaves, including references inside records.
+  For text built in a frame the throw leaves, use an owned `u8[]` copy.
 * Recursive code can throw to an outer handler. A `try` cannot itself be
   re-entered recursively: its non-fixed handler result would hold a data
   stack across the recursive call (§7.8).

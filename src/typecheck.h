@@ -51,8 +51,7 @@
 // body is checked through, so a cycle is checked in rounds: the first with
 // back edges that have no effects and results pointing nowhere yet, each
 // later one reading what the round before recorded, until nothing recorded
-// changes (CheckSpecBody). Remaining conservatisms marked TODO: long-distance
-// returns carry only global/static refs, and references rooted at a caller's
+// changes (CheckSpecBody). References rooted at a caller's
 // fixed-size local that a call back into the cycle replaces are still
 // pass-down-only inside a cycle.
 //
@@ -2596,6 +2595,11 @@ struct TypeCheck {
     };
     unordered_map<VarDef *, ThreadedClass> threadedclasses;
     size_t threadbounds = 0;   // Classes BoundThread bounded, for a cycle's rounds to settle.
+    // Long-distance returns map through a frame's entry arguments. Remember
+    // parameter classes a recursive call replaced, including the static class
+    // (null), so a later round cannot mistake that entry for every activation.
+    struct ChangedArgument { Line call; string_view name; };
+    map<pair<FnSpec *, VarDef *>, ChangedArgument> changedreturnargs;
     void ValidateThreadArgs(FnSpec *spec, vector<Val> &argvals, Node *callnode);
     bool PointsOutside(VarDef *pr, const Roots &v, vector<VarDef *> &through);
     void BoundThread(VarDef *cls, const string &why);

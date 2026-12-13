@@ -2799,13 +2799,27 @@ inline void TypeCheck::ValidatePoolArgs(FnSpec *spec, vector<Val> &argvals, Node
 // this call gives it.
 inline void TypeCheck::ValidateThreadArgs(FnSpec *spec, vector<Val> &argvals, Node *callnode) {
     for (size_t i = 0; i < spec->params.size() && i < argvals.size(); i++) {
+        auto pt = spec->argtypes[i];
+        auto holder = !IsRefOrSlice(pt);
+        if (holder && !HoldsPlainRef(pt)) continue;
+        // A back edge can reuse this body with different inputs. An ordinary
+        // result maps at each call, but a nonlocal result bypasses that step.
+        // A reference to a slice can change its contents independently of
+        // the slot. RetAltVal maps both classes, so check both here too.
+        auto notechange = [&](VarDef *entry, const Roots &actual) {
+            if (!actual.Any([&](const RootAlt &a) { return a.root != entry; })) return;
+            ChangedArgument arg { callnode->line, spec->params[i]->name };
+            if (changedreturnargs.try_emplace({spec, entry}, arg).second)
+                spec->returnargschanged = true;
+        };
+        auto av = ClassArgRoots(pt, argvals[i]);
+        notechange(spec->classroots[spec->roots[i].cls], av);
+        if (i < spec->views.size() && spec->views[i].cls >= 0)
+            notechange(ViewClassOf(spec, i), argvals[i].held.AsRoots());
+        if (av.None()) continue;   // Nowhere yet, or nothing: the next round knows.
         auto pr = spec->params[i]->ref.Root();
         auto it = pr ? threadedclasses.find(pr) : threadedclasses.end();
         if (it == threadedclasses.end() || it->second.broken) continue;
-        // A holder's class is what its references point at.
-        auto holder = !IsRefOrSlice(spec->argtypes[i]);
-        auto av = holder ? ContentsOf(argvals[i]) : argvals[i].AsRoots();
-        if (av.None()) continue;   // Nowhere yet, or nothing: the next round knows.
         auto ar = av.Root();
         if (av.Exact() && ar == pr) continue;
         // A class read through a threaded one takes what is read through it
@@ -3292,6 +3306,7 @@ inline void TypeCheck::StabilizeCycle(FnSpec *spec, vector<Val> *argvals, Line c
             fprintf(stderr, "round %d of %.*s begins (%d members)\n", spec->rounds + 1,
                     (int)spec->sf->name.size(), spec->sf->name.data(), (int)members.size());
         for (auto m : members) {
+            m->returnargschanged = false;
             m->prev = make_unique<FnRecord>(std::exchange(m->record, FnRecord {}));
             m->stale = m != spec;
         }
@@ -3304,7 +3319,8 @@ inline void TypeCheck::StabilizeCycle(FnSpec *spec, vector<Val> *argvals, Line c
                     (int)spec->sf->name.size(), spec->sf->name.data());
         auto settled = broken == 0 && bounds == threadbounds && !outer;
         for (auto m : members)
-            if (!m->stale) settled = settled && SameRecord(m->record, *m->prev, m);
+            if (!m->stale)
+                settled = settled && !m->returnargschanged && SameRecord(m->record, *m->prev, m);
         for (auto m : members) m->prev = nullptr;
         if (settled) break;
     }
@@ -3935,12 +3951,15 @@ inline void TypeCheck::RecordReturn(FnSpec *tspec, vector<Val> &vals, Node *at) 
             // Anything whose storage the callee's frame owns dies on return;
             // reference parameters' pointee roots are synthetic per-class
             // VarDefs (no ownerspec), so they pass and map at the call site.
-            if (root && root->ownerspec == tspec)
+            if (root && root->ownerspec == tspec) {
+                vector<Diagnostic::Related> notes;
+                if (frames.back().spec != tspec) StoreLifetimeNotes(notes, root, nullptr);
                 Error(at, cat("returning a reference rooted in ", root->name,
                               ", which dies with this function (§9.2)",
                               inferredearlier ? cat("; the result type ", TypeStr(rt),
                                                     " is inferred from an earlier return")
-                                              : string()));
+                                              : string()), std::move(notes));
+            }
             if (IsTemp(root))
                 Error(at, "returning a reference into a temporary");
         }
@@ -4100,7 +4119,7 @@ inline Val TypeCheck::CallResult(Call *c, FnSpec *spec, vector<Val> &argvals) {
     return lastcallrets[0];
 }
 
-// A return out of a function value's body leaves the calls between its frame
+// A long-distance return leaves the calls between its frame
 // and the target's, frame tf, and gives the target what returning out of
 // each in turn would: where it is rooted at a call's parameter classes, it
 // points where that call's arguments did, as the call's own result would
@@ -4127,11 +4146,28 @@ inline void TypeCheck::ReturnThroughCalls(Val &v, int tf, Return *r) {
             return r && find(s->classroots.begin(), s->classroots.end(), r) !=
                             s->classroots.end();
         };
-        for (auto &a : mapped.alts)
-            if (a.root && a.root->ownerspec == s)
+        for (auto &a : mapped.alts) {
+            if (a.root && a.root->ownerspec == s) {
+                vector<Diagnostic::Related> notes;
+                StoreLifetimeNotes(notes, a.root, nullptr);
                 Error(r, cat("returning a reference rooted in ", a.root->name,
                              ", which dies with the call of ", s->sf->name,
-                             " that this return leaves (§7.9)"));
+                             " that this return leaves (§7.9)"), std::move(notes));
+            }
+            // A literal is static in its own right, even if a parameter
+            // initially backed by static data changed on a back edge.
+            if (!s->incycle || v.strlit) continue;
+            for (auto root = a.root;; root = root->componentowner) {
+                auto changed = changedreturnargs.find({s, root});
+                if (changed != changedreturnargs.end()) {
+                    auto &arg = changed->second;
+                    Error(r, cat("cannot prove the lifetime of a reference returned through recursive ",
+                                 s->sf->name, " (§7.9)"),
+                          {{LocOf(arg.call), cat("this call changes the storage passed to ", arg.name)}});
+                }
+                if (!root || !root->componentowner) break;
+            }
+        }
         if (!mapped.Any(classof)) continue;
         Val out;
         auto first = true;
@@ -4270,25 +4306,10 @@ inline void TypeCheck::CheckReturn(Return *r) {
     if (vals.empty() && tspec->retsknown && !tspec->rets.empty())
         Error(r, cat("function ", frames[tf].sf->name, " must return value(s)"));
     if (!vals.empty() || !tspec->retsknown) {
-        // For long-distance returns, references, including those a returned
-        // value holds, must not be rooted in frames that unwind. One out of a
-        // function value's body is mapped through the calls it leaves; one
-        // written in a named function must conservatively be rooted at
-        // globals/static.
-        if (tf != (int)frames.size() - 1) {
-            for (auto &v : vals) {
-                if (frames.back().isfunval) {
-                    ReturnThroughCalls(v, tf, r);
-                    continue;
-                }
-                auto isrs = IsRefOrSlice(v.type);
-                if (!isrs && !HoldsPlainRef(v.type)) continue;
-                const Roots &roots = isrs ? v.AsRoots() : ContentsOf(v);
-                if (roots.Any([](const RootAlt &a) { return a.root && !a.root->isglobal; }))
-                    Error(r, "a long-distance return may only carry references to "
-                             "globals or static data");
-            }
-        }
+        // Named helpers and function values leave the same call path.
+        // Map before RecordReturn checks the target's own storage.
+        if (tf != (int)frames.size() - 1)
+            for (auto &v : vals) ReturnThroughCalls(v, tf, r);
         RecordReturn(tspec, vals, r);
     }
     // The return leaves every scope of its function, and of the calls

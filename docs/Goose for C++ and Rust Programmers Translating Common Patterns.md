@@ -752,7 +752,7 @@ fn load() { exception::throw(str("cannot load item ", 42)); }
 exception::try<u8[]>(load) { error => print(error); };
 ```
 
-The error type is fixed at the `try` (`u8[]` for owned text, an int, or your own struct/enum). A thrown error may only carry references to globals or static data, so copy text into an owned `u8[]`. There is no `finally`, and `abort`/`exit` are not catchable.
+The error type is fixed at the `try` (`u8[]` for owned text, an int, or your own struct/enum). Sunbit checks that borrowed text survives the calls the throw leaves. Copy text from a local buffer in those calls into an owned `u8[]`. There is no `finally`, and `abort`/`exit` are not catchable.
 
 ### Don't port `errno`-style or sentinel-heavy code
 

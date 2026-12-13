@@ -1,4 +1,4 @@
-// error: a long-distance return may only carry references to globals or static data
+// error: returning a reference rooted in local, which dies with the call of inner
 // A long-distance return of a holder may not carry references into the
 // frames it unwinds.
 struct Holder { value: i64& }

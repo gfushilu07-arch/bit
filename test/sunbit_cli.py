@@ -27,16 +27,48 @@ def check_borrow_locations(bit, cwd, run, client):
     /* 🦆 */ }
 }
 """
+    expected = [("borrowed storage 'line' declared", 6, "line"),
+                ("longer-lived destination 'parts' declared", 3, "parts"),
+                ("scope of 'line' ends", 10, "}")]
+    check_borrow_error(bit, source, run, client, body, "rooted at line", 9, expected)
+
+    source = (cwd / "return_from.goose").resolve()
+    body = """fn outer(s: const u8[:]) -> const u8[:] {
+    fn leave() {
+        /* 🦆 */ var scratch: u8[1] = [66];
+        /* 🦆 */ return scratch[..] from outer;
+    }
+    leave();
+    return s;
+}
+fn main() { print(outer("A")); }
+"""
+    expected = [("borrowed storage 'scratch' declared", 3, "scratch"),
+                ("scope of 'scratch' ends", 5, "}")]
+    cli, lsp = check_borrow_error(bit, source, run, client, body, "rooted in scratch", 4, expected)
+    prefix = body.splitlines()[3].split("return", 1)[0]
+    assert cli["col"] == len(prefix.encode()) + 1, cli
+    assert lsp["range"]["start"] == {"line": 3, "character": len(prefix.encode("utf-16-le")) // 2}, lsp
+    uri = uri_of(source)
+    client.send("textDocument/didChange", {
+        "textDocument": {"uri": uri, "version": 2},
+        "contentChanges": [{"text": body.replace("scratch[..]", "s[..]")}]}, request=False)
+    client.diagnostics_for(uri, lambda ds: not ds)
+
+    fixture = Path(__file__).resolve().parent / "errors_tc" / "from_recursive_replaced.goose"
+    check_borrow_error(bit, (cwd / fixture.name).resolve(), run, client, fixture.read_text(encoding="utf-8"),
+                       "returned through recursive walk", 4,
+                       [("this call changes the storage passed to s", 6, "walk")])
+
+
+def check_borrow_error(bit, source, run, client, body, message, error_line, expected):
     source.write_text(body, encoding="utf-8")
     cli, = json.loads(run([bit, "check", "--diagnostics", "json", source], status=1))
-    assert cli["line"] == 9 and "rooted at line" in cli["message"], cli
+    assert cli["line"] == error_line and message in cli["message"], cli
     uri = uri_of(source)
     client.send("textDocument/didOpen", {"textDocument": {
         "uri": uri, "languageId": "goose", "version": 1, "text": body}}, request=False)
     lsp, = client.diagnostics_for(uri, lambda ds: any(d["message"] == cli["message"] for d in ds))
-    expected = [("borrowed storage 'line' declared", 6, "line"),
-                ("longer-lived destination 'parts' declared", 3, "parts"),
-                ("scope of 'line' ends", 10, "}")]
     for i, (label, line, token) in enumerate(expected):
         note = cli["related"][i]
         prefix = body.splitlines()[line - 1].split(token, 1)[0]
@@ -47,6 +79,7 @@ def check_borrow_locations(bit, cwd, run, client):
         start = related["location"]["range"]["start"]
         assert related["location"]["uri"] == uri and related["message"].startswith(label), related
         assert start == {"line": line - 1, "character": len(prefix.encode("utf-16-le")) // 2}, related
+    return cli, lsp
 
 
 def check_diagnostic(bit, cwd, run):

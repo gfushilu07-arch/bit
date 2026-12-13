@@ -3556,12 +3556,10 @@ returning function's definition context (a nested function in scope, else
 the overload set) and is the innermost frame whose function is in that
 set. Every specialization in between records the target in `needs`, and
 every path by which a specialization was later reused (`neededges`) is
-re-validated against it (`ValidateNeeds`, `AddNeed`). A long-distance
-return from a named function may carry only references rooted at globals
-or static data. This is more conservative than the spec's "rooted at or
-above the target's frame" (TODO 0d).
+re-validated against it (`ValidateNeeds`, `AddNeed`).
 
-A return from a function value's body, plain or `from`, gives the target
+In Sunbit a named helper's `return … from` and a function value's nonlocal
+return both give the target
 what returning out of each call it leaves would give, in turn
 (`ReturnThroughCalls`). A value rooted at such a call's parameter classes
 points where that call's arguments did, mapped as the call's own result
@@ -3578,6 +3576,16 @@ cycle the target is in records its returns anew. The returns of one
 function may give different roots: `RecordReturn` keeps every distinct
 root (`RetRoot::alts`), with the writability ANDed, and every call maps
 and unites them (`CallResult`, §3.4).
+
+A recursive call reuses a body that was checked against its entry arguments.
+An ordinary return is mapped at each call site. A nonlocal return bypasses
+those sites. `ValidateThreadArgs` records which parameter classes or views
+received different storage on a back edge, including a class initially
+bound to static data. A newly recorded change requires another round of
+that cycle, since the return may precede the back edge. `ReturnThroughCalls`
+rejects a result depending on such a class and identifies the call that
+changed the storage. A string literal is independently static. The target's
+own locals are checked by `RecordReturn` after mapping.
 
 ### 3.13 Relative references and pools
 
@@ -7318,9 +7326,9 @@ This section lists the rules the current implementation applies beyond, or
 in place of, what the specification allows, and the shapes the C backend
 refuses outright:
 
-* A long-distance return from a named function may carry only references
-  rooted at globals or static data (TODO 0d); a long-distance return out of
-  a function value's body is mapped through the calls it leaves (§3.12).
+* Sunbit maps a long-distance return through the calls it leaves (§3.12).
+  A recursive class that changes storage is conservatively rejected as a
+  source, even when both storage locations might outlive the target.
 * Inside a recursive cycle, a reference rooted at a caller's fixed-size local
   is pass-down only unless the parameter it came through is threaded (§3.11):
   every call into the cycle passes it on or gives it storage outside the

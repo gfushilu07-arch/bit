@@ -1,4 +1,4 @@
-// error: a long-distance return may only carry references to globals or static data
+// error: returning a reference rooted in scratch, which dies with the call of fail
 import exception;
 fn fail() {
     var scratch: u8[>..] = [];

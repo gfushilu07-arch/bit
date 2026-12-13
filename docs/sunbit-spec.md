@@ -251,6 +251,25 @@ macOS arm64 的四模块 Debug baseline 共 19 组，**6,026 项通过，10 次�
 
 复核发现两种可以确定返回路径的情况。两个端点都从尾部计数时，它们使用同一个数组长度，`pool[^1..]` 因而恰有一个元素。将它扩到两个元素必定执行一次默认值。已知负长度则在分配前以长度错误终止，返回值检查现在认可这条终止路径。混用首尾端点且无法证明新增元素时，仍须覆盖正常返回。区间计算对照了 .NET 10 的端点转偏移实现，并沿用 §3.10、§5.4 的边界检查。40 组长度和区间通过静态检查比对，两种后端在三个优化级别分别验证了正常执行与预期终止。[尾部切片用例](../test/codegen/pool_default_flow.goose) · [负长度用例](../test/runtime/pool_default_negative_count.goose) · [.NET 10 Range](https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Private.CoreLib/src/System/Range.cs#L103-L113)
 
+## 具名函数跨层返回借用 · SUNB-57
+
+Sunbit 0.1 开发版放宽了 [Goose 052dc6ff §7.9 与附录 0d](https://github.com/aardappel/goose/blob/052dc6ff8d749decc0346ee1bb73dc2772385115/docs/goose_spec.md) 记录的实现限制。具名函数的 `return E from f` 可以返回调用方持有的切片、引用或含有这类借用的值。写法与函数值中的跨层返回一致，无需添加生命周期标注。
+
+```goose
+fn first(s: const u8[:]) -> const u8[:] {
+    fn found() { return s[0..1] from first; }
+    if s.len > 0 { found(); }
+    return s;
+}
+fn main() { var a: u8[2] = [65, 66]; print(first(a)); }
+```
+
+这里输出 `A`。类型检查器沿退出的调用逐层把形参对应到实参，再检查目标函数自身的存储。所有分支的借用来源都必须活过目标调用。借用中间函数或目标函数的局部数组会报错，放进结构体或经 `exception::throw` 传递也一样。错误指向返回处，并在来源可定位时附上声明和作用域终点。可以让调用方提供缓冲区，或返回独立拥有的数据。
+
+递归调用继续传递同一存储的子切片时可以返回借用。如果递归调用换了存储，检查器无法证明该来源对每次调用都成立时会保守拒绝，并指出换源调用。即便入口传入字符串字面量，也不能据此认定每次递归都收到静态数据。直接返回字面量本身仍然有效。§7.8 的递归存储规则、`defer` 执行次序与 `linear` 消费要求保持不变。
+
+设计对照了 [rustc 1.90.0 的区域推断](https://github.com/rust-lang/rust/blob/1.90.0/compiler/rustc_borrowck/src/region_infer/mod.rs)、[Rust 团队的 NLL 回顾](https://blog.rust-lang.org/2022/08/05/nll-by-default/) 和 [Wu 等人关于借用检查的预印本](https://arxiv.org/abs/2611.06319)。Sunbit 已有实参来源、分支合流和递归复查机制，本次复用这些信息，避免引入另一套约束求解器。用 `bit run` 和 `bit build` 分别以 `-O0`、`-O2` 运行[对照程序](../test/lifetimes/named_return_roots.goose)，核对[预期输出](../test/expected/named_return_roots.out)。[局部借用](../test/errors_tc/from_holder_escape.goose)、[递归换源](../test/errors_tc/from_recursive_static.goose)应在类型检查时失败。[CLI 与 LSP 位置校验](../test/sunbit_cli.py)同时检查修正后的诊断刷新。
+
 ## M2 · 借用视图的存储诊断
 
 2026-12-01。首项 M2 变更选取 §9.2 的直接存储错误。`logq` 在 `query_line` 内读取当行的 JSON 字段，返回匹配数。若要在外层容器中保存字段视图，被借用的字节必须至少活到该容器离开作用域。对应的最小反例把内层数组 `l` 的切片写入外层 `parts[0]`。在候选版 `c234588a` 上，开发者从赋值处得知 `l` 的寿命太短，还要自行找到目的地和内层块的边界。这个例子可以直接验收诊断。对另一个候选题“每块重新打开文件”，现有测量记录了整次查询的时间和峰值内存，尚需单独测出打开文件的开销。[应用](../examples/logq/query.goose) · [最小反例](../test/errors_tc/slice_element_inner_local.goose) · [M1 测量记录](superpowers/plans/2026-11-30-sunbit-preview.md)

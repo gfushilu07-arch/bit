@@ -2595,6 +2595,7 @@ struct FnSpec {
     // bindings', and it is in Ast::exemplarspecs, not fnspecs.
     SFunction *exemplar = nullptr;
     bool incycle = false;          // Part of a recursive cycle (§7.8).
+    bool returnargschanged = false;  // New storage on a back edge this round (§7.9).
     // The cycle member this one was merged under; following the links ends
     // at the outermost member on the call path that found the cycle, which
     // is still in progress exactly while the cycle can grow (TypeCheck::
@@ -2630,8 +2631,8 @@ struct FnSpec {
     // The body stored a value rooted at one of its parameters' classes into
     // a variable outside its activation, or bound a reference variable there
     // to one, which its call mapped onto that call's arguments in place
-    // (TypeCheck::ApplyCalleeStores), or a function value's body checked in
-    // it returned a reference out of it into the record of a function outside
+    // (TypeCheck::ApplyCalleeStores), or a long-distance return passed
+    // a reference through it into the record of a function outside
     // it, mapped the same way (TypeCheck::ReturnThroughCalls): no other call
     // reuses the check.
     bool storesout = false;
