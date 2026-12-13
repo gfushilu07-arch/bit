@@ -136,7 +136,7 @@ jobs:
           python test/project_deps_cli.py --exe "$compiler"
           python test/project_upgrade.py --exe "$compiler"
           python test/project_edit.py --exe "$compiler"
-          python test/project_vendored.py --exe "$compiler"
+          python test/project_vendored.py --exe "$compiler" --delivery
           python test/project_vendor.py --exe "$compiler"
           python test/project_lsp.py --exe "$compiler"
           python test/project_lock.py --exe "$compiler"

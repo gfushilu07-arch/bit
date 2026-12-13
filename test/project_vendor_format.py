@@ -180,6 +180,7 @@ def exercise(bit, work):
         case = work / f"format{version}"
         shutil.copytree(app, case, ignore=shutil.ignore_patterns(".bit.lock.guard"))
         vendor = case / "vendor"
+        inputs = {p: p.read_bytes() for p in case.rglob("*") if p.is_file()}
         run(env, work, bit, "vendor", "--locked", "--offline", "--project", case / "bit.project")
         assert (case / "bit.project").read_bytes() == config.encode()
         source_count, proofs = verify(vendor, lock, nodes)
@@ -195,6 +196,7 @@ def exercise(bit, work):
         discard(reference)
         assert all(repos.as_uri().encode() not in f.read_bytes() for f in vendor.rglob("*") if f.is_file())
         discard(replica)
+        assert all(p.read_bytes() == data for p, data in inputs.items())
         assert (app / "bit.lock").read_bytes() == (case / "bit.lock").read_bytes() == lock
         reports[version] = dict(lock_sha256=hashlib.sha256(lock).hexdigest(), lock_bytes=len(lock), packages=nodes,
                                 output=output.decode(), tests=tests, sources=source_count, proofs=proofs,

@@ -10,6 +10,7 @@ import tempfile
 from unittest.mock import patch
 
 from project_vendor_format import check_boundaries, discard, exercise, locked_sources, verify
+from project_vendor_delivery import delivery
 from project_snapshot import git, hide_git, isolated, package, project, run
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from lsp_protocol import Client, uri_of
@@ -238,12 +239,19 @@ def consume(bit, work):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, type=Path)
+    parser.add_argument("--delivery", action="store_true", help="exercise independent copies and failure recovery")
+    parser.add_argument("--other-volume", type=Path, help="require delivery onto this other filesystem")
+    parser.add_argument("--restore-to", type=Path, help="recover lost POSIX modes through a tar on the other volume")
+    parser.add_argument("--previous-exe", type=Path, help="recheck the original locks with this older bit")
     args = parser.parse_args()
     bit = args.exe.resolve()
     check_boundaries()
     work = Path(tempfile.mkdtemp(prefix="sb53-")).resolve()
     try:
         exercise(bit, work)
+        if args.delivery or args.other_volume or args.restore_to or args.previous_exe:
+            delivery(bit, work, args.other_volume, args.restore_to,
+                     args.previous_exe.resolve() if args.previous_exe else None)
         consume(bit, work)
         mirrors(bit, work / "mirrors")
     finally:

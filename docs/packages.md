@@ -483,6 +483,38 @@ Notify the server through `workspace/didChangeWatchedFiles` when replacing
 files in the export, including metadata under `objects/`.
 See the [format and offline verification example](design/sunbit-vendor.md).
 
+#### Moving a project to another drive
+
+Copy the project sources, tests, manifest, original lock and the whole
+export. Keep the relative layout of **path dependencies** outside the
+project, too. Those files are not pinned by the export. Bring the matching
+`bit` toolchain and standard library separately. Native builds also require
+a C compiler, headers and linker. Install any system libraries needed to
+build or run the program on the receiving machine.
+
+Run `bit check --vendored` before building. If the message mentions
+`execute bits differ`, compare the file modes on both drives. Some WSL
+mounts expose every file as executable. In that case, carry a tar archive
+on the other drive and extract it on a filesystem that preserves POSIX
+modes. For a self-contained project called `app`, run these commands in
+its parent directory using a fresh archive name.
+
+```sh
+tar -cf /mnt/d/app-sources.tar app
+dest=$(mktemp -d)
+tar -xf /mnt/d/app-sources.tar -C "$dest"
+bit check --project "$dest/app/bit.project" --vendored
+```
+
+If a transfer loses files or changes their contents, keep the failed
+copy separate and copy a verified export again. Do not edit the lock or
+the records under `objects/` to match the damaged files. For rollback,
+keep the previous toolchain, standard library and ordinary package cache
+together. Use `bit run --locked --offline` with that toolchain on the
+original project. The previous `snapshot-10d9ee0` candidate can read
+the original locks for formats 1 through 3. It cannot read a vendor
+directory. See the [cross-volume checks](design/sunbit-vendor.md#sunb-54-跨盘交付与回退).
+
 ### Inspecting locked dependencies
 
 Run `bit deps` in a project to list the packages selected in its lock. Each

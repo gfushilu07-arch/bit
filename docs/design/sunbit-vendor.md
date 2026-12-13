@@ -119,6 +119,39 @@ macOS arm64、Windows x64 和 Ubuntu 22 WSL x64 各自生成两份工程，注�
 
 移开源仓库和原缓存，使用找不到 Git 的 PATH、禁用 Git 传输并指向新缓存。三个原件均通过离线验证，未产生 Git Trace2 事件或创建包缓存。另行验证了错误锁、未知版本、对象增删、文件改名、嵌套子模块改写及源码与对象同时改写。此处测得的是离线完整性验证。直接从导出件编译和跨盘验收分别由 SUNB-53 与 [SUNB-54](https://multica.ai/sunbit/issues/01a26a5b-43e8-78bd-ad47-177b718e3e5c) 覆盖。
 
+## SUNB-54 跨盘交付与回退
+
+2026-12-13 · [SUNB-54](https://multica.ai/sunbit/issues/01a26a5b-43e8-78bd-ad47-177b718e3e5c) · [逐项测量](../../bench/vendor_delivery_results.json) · [交付脚本](../../test/project_vendor_delivery.py)
+
+三种环境使用相同的编译器源码 `6e7388a4e9f231fcb77d8f0d5006773fa7bf3f66`。macOS 使用 Apple clang 21.0.0 Release，版本字符串的 dirty 来自工作区其他改动。Windows 使用 MSVC 19.44.35224 Debug，Ubuntu 22 WSL 使用 GCC 11.4.0 Debug。回退使用已核对[各平台归档摘要](sunbit-v1-review.md#snapshot-10d9ee0-四平台验收)的 `snapshot-10d9ee0` 和原配标准库。
+
+独立 Git 工程使用两层子模块，锁格式 1。注册表工程使用 `extra@1.4.0` 和仅测试可用的 `helper`，锁格式 3。还保留后者增加测试依赖之前的格式 2 用于回退。每次在当地重新建仓，因此本地 URL 和锁摘要会变化。交付前后按字节比对原锁、清单和源码。
+
+| 环境与工程 | 直接复制 ms | 普通缓存运行 ms | 导出件运行 ms | 导出件检查 ms | Git 启动数，普通 / 导出 | 导出件字节，逻辑 / 分配 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| macOS arm64 · Git | 5.95 | 702.13 | 16.07 | 9.27 | 7 / 0 | 1184 / 49152 |
+| macOS arm64 · 注册表 | 7.76 | 48.95 | 18.26 | 10.85 | 4 / 0 | 714 / 28672 |
+| Windows x64 · Git | 25.54 | 3061.55 | 29.69 | 50.48 | 7 / 0 | 1184 / 1224 |
+| Windows x64 · 注册表 | 16.30 | 203.47 | 27.79 | 23.50 | 4 / 0 | 714 / 744 |
+| Ubuntu WSL x64 · Git | 290.53 | 83.06 | 7.66 | 4.69 | 7 / 0 | 1184 / 49152 |
+| Ubuntu WSL x64 · 注册表 | 389.39 | 13.56 | 7.82 | 4.78 | 4 / 0 | 714 / 28672 |
+
+**这些是小工程的单次验收记录。** 耗时包括启动进程，未清空操作系统文件缓存。运行列比较 `bit run --locked --offline` 与 `bit run --vendored`。用单独一次普通 `check` 验证 Git Trace2 能捕获直接启动，再在 PATH 无 Git、禁用 Git 传输、包缓存全新的条件下运行接收端全套操作。分配量按系统报告的文件分配大小统计，不含目录和文件系统元数据。
+
+macOS 从外接 APFS 卷复制到内置 APFS 卷，测试进程及子进程禁网。Windows 从 E 盘复制到 D 盘。两者都直接在含中文和空格的接收目录内验证。WSL 从 ext4 复制到 `/mnt/d` 时，普通源码的模式从 `0644` 变成 `0777`，两个副本均被拒绝。表中 WSL 的复制列是失败副本的直接复制耗时。随后在 D 盘写入 tar，解到 `/dev/shm`，分别耗时 29.11 和 29.03 ms，运行和检查列取自恢复后的工程。临时内存文件系统仅用于验收，持久交付可解到保留文件模式的 ext4 目录。
+
+两个工程的 JIT 和原生程序均输出 `1`，两种测试后端均为 `1 passed, 0 failed`。消费端拒绝缺件、多余项、时间戳复原的等长改写、嵌套子模块改写、源码和校验对象同时变化、POSIX 符号链接与执行位变化，以及 Windows 目录联接。逐项恢复后复查，并重新使用原始导出件。三种原锁均可在旧工具链用普通缓存离线运行和执行 JIT 测试。[导出回归](../../test/project_vendor.py)另行验证并发发布、强杀中断、重试及原件保留。
+
+### 重放交付验收
+
+```sh
+python3 test/project_vendor.py --exe build/bit
+python3 test/project_vendored.py --exe build/bit --delivery
+python3 test/project_vendored.py --exe build/bit --other-volume /path/to/other/volume --previous-exe /path/to/previous/bit
+```
+
+[CI](../../.github/workflows/ci.yml) 运行前两条，使用独立临时目录。第三条要求接收目录与系统临时目录位于不同文件系统。Windows 指定两个工具链的 `bit.exe` 路径。仅当目标盘会丢失执行位时，附加 `--restore-to` 指定另一个保留模式的 POSIX 文件系统。脚本先要求直接副本报错，再核对归档恢复结果。跨盘、旧版本和下载件验收分别记录，源码 CI 通过不代表候选包已经验收。
+
 ## 设计对照
 
 - [Git 2.52.0 对象实现](https://github.com/git/git/blob/v2.52.0/object-file.c)与[树读取逻辑](https://github.com/git/git/blob/v2.52.0/tree-walk.c#L14-L54)提供对象编码依据。生成样例时复用 [SUNB-45 对象读取](../../bench/snapshot.py)，由 Git 提供实际对象。接收端只需解析受限的对象类型。

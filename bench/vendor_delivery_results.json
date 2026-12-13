@@ -1,0 +1,141 @@
+{
+  "issue": "SUNB-54",
+  "date": "2026-12-13",
+  "compiler_revision": "6e7388a4e9f231fcb77d8f0d5006773fa7bf3f66",
+  "platforms": {
+    "macos-arm64": {
+      "toolchain": "Apple clang 21.0.0, Release",
+      "route": "external APFS -> system APFS",
+      "cases": {
+        "1": {
+          "allocated_bytes": 49152,
+          "cached_git_calls": 7,
+          "cached_run_ms": 702.126,
+          "check_ms": 9.267,
+          "copy_ms": 5.951,
+          "git_calls": 0,
+          "lock_sha256": "41dd2ea5caa5935a15ecb555ca167f430664c143fb4af278b88c1f776f15271b",
+          "rollback": true,
+          "run_ms": 16.074,
+          "vendor_bytes": 1184
+        },
+        "2": {
+          "cached_run_ms": 51.972,
+          "lock_sha256": "7b577267efe4e56edc32da6f30e4ef7371260a3b7ca3f330101d5335e68bef2a",
+          "rollback": true
+        },
+        "3": {
+          "allocated_bytes": 28672,
+          "cached_git_calls": 4,
+          "cached_run_ms": 48.952,
+          "check_ms": 10.851,
+          "copy_ms": 7.757,
+          "git_calls": 0,
+          "lock_sha256": "1d418938c23c9f252adfc1becb9b026a5da5cce093a48b5fe86f25d65ab1eb84",
+          "rollback": true,
+          "run_ms": 18.259,
+          "vendor_bytes": 714
+        }
+      },
+      "compiler": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build v2026.4-421-g6e7388a4-dirty, runtime e3fc11ebab45)",
+      "devices": [
+        16777240,
+        16777232
+      ],
+      "machine": "arm64",
+      "previous": "Sunbit snapshot-10d9ee0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-10d9ee0, runtime 77750b5c081f)",
+      "system": "Darwin"
+    },
+    "windows-x64": {
+      "toolchain": "MSVC 19.44.35224, Debug",
+      "route": "E: -> D:",
+      "cases": {
+        "1": {
+          "allocated_bytes": 1224,
+          "cached_git_calls": 7,
+          "cached_run_ms": 3061.548,
+          "check_ms": 50.483,
+          "copy_ms": 25.541,
+          "git_calls": 0,
+          "lock_sha256": "509c732e5cdb4ebf13cd2eaa8a91f352f377df2cc6e7ebce1751ce9791ce5f52",
+          "rollback": true,
+          "run_ms": 29.688,
+          "vendor_bytes": 1184
+        },
+        "2": {
+          "cached_run_ms": 233.603,
+          "lock_sha256": "ec01192d2fe1f9cab7c0f32c41fb1182fd172cb591ce979392dc8dd5fead50ab",
+          "rollback": true
+        },
+        "3": {
+          "allocated_bytes": 744,
+          "cached_git_calls": 4,
+          "cached_run_ms": 203.465,
+          "check_ms": 23.502,
+          "copy_ms": 16.297,
+          "git_calls": 0,
+          "lock_sha256": "6d3bc0a3cc8ef17e2159183d68a2a9ead363eaf91033c4418f273df3323cbbab",
+          "rollback": true,
+          "run_ms": 27.792,
+          "vendor_bytes": 714
+        }
+      },
+      "compiler": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build 6e7388a4, runtime e3fc11ebab45)",
+      "devices": [
+        1022901175368946483,
+        17453876351699243721
+      ],
+      "machine": "AMD64",
+      "previous": "Sunbit snapshot-10d9ee0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-10d9ee0, runtime 77750b5c081f)",
+      "system": "Windows"
+    },
+    "wsl-ubuntu22-x64": {
+      "toolchain": "GCC 11.4.0, Debug",
+      "route": "ext4 -> /mnt/d (mode mismatch) -> tar via /mnt/d -> /dev/shm",
+      "cases": {
+        "1": {
+          "allocated_bytes": 49152,
+          "archive_bytes": 51200,
+          "cached_git_calls": 7,
+          "cached_run_ms": 83.062,
+          "check_ms": 4.687,
+          "copy_ms": 290.528,
+          "git_calls": 0,
+          "lock_sha256": "e287fa45184b16a5a10a0df0906ea1518e5f2a4d2295a82d8012c937ac449273",
+          "restore_ms": 29.108,
+          "rollback": true,
+          "run_ms": 7.656,
+          "vendor_bytes": 1184
+        },
+        "2": {
+          "cached_run_ms": 13.643,
+          "lock_sha256": "b09576d5ca400969d8314edf29f4f0fdfc2045be838ceefb796e21530a0665df",
+          "rollback": true
+        },
+        "3": {
+          "allocated_bytes": 28672,
+          "archive_bytes": 40960,
+          "cached_git_calls": 4,
+          "cached_run_ms": 13.561,
+          "check_ms": 4.777,
+          "copy_ms": 389.39,
+          "git_calls": 0,
+          "lock_sha256": "bc0e21f39a896393dc826f72c0c117337f5242c14ec91da0732b2d64e6258845",
+          "restore_ms": 29.031,
+          "rollback": true,
+          "run_ms": 7.815,
+          "vendor_bytes": 714
+        }
+      },
+      "compiler": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build 6e7388a4, runtime e3fc11ebab45)",
+      "devices": [
+        2096,
+        72,
+        65
+      ],
+      "machine": "x86_64",
+      "previous": "Sunbit snapshot-10d9ee0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-10d9ee0, runtime 77750b5c081f)",
+      "system": "Linux"
+    }
+  }
+}
