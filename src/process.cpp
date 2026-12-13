@@ -125,11 +125,21 @@ ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,
         result.timed_out = true;
         return result;
     }
-    if (argv.empty() || !forward || fflush(forward)) {
-        result.output = "cannot start managed process: missing command or output stream";
+    if (argv.empty()) {
+        result.output = "cannot start managed process: missing command";
         return result;
     }
+    // The child writes directly, so its failed writes won't set ferror
+    // in the driver. Reject an unusable sink before publishing a result.
+    if (!forward || fflush(forward) || ferror(forward))
+        throw CompileError { "cannot write managed process diagnostics" };
 #ifdef _WIN32
+    auto fd = _fileno(forward);
+    auto source = fd < 0 ? INVALID_HANDLE_VALUE : reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+    DWORD written;
+    if (source == INVALID_HANDLE_VALUE ||
+        (GetFileType(source) == FILE_TYPE_DISK && !WriteFile(source, "", 0, &written, nullptr)))
+        throw CompileError { "cannot write managed process diagnostics" };
     auto failed = [&](DWORD error) {
         result.output = cat("cannot start ", argv[0], " (Windows error ", error, ")");
         return result;
@@ -160,7 +170,6 @@ ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,
     Handle input(in, CloseHandle);
     HANDLE out;
     auto self = GetCurrentProcess();
-    auto source = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(forward)));
     if (!DuplicateHandle(self, source, self, &out, 0, TRUE, DUPLICATE_SAME_ACCESS))
         return failed(GetLastError());
     Handle output(out, CloseHandle);
@@ -203,6 +212,9 @@ ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,
         if (GetExitCodeProcess(child.get(), &code)) result.code = (int)code;
     }
 #else
+    auto flags = fcntl(fileno(forward), F_GETFL);
+    if (flags < 0 || (flags & O_ACCMODE) == O_RDONLY)
+        throw CompileError { "cannot write managed process diagnostics" };
     vector<char *> args;
     for (const auto &arg : argv) args.push_back(const_cast<char *>(arg.c_str()));
     args.push_back(nullptr);

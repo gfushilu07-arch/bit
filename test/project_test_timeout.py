@@ -93,6 +93,12 @@ def check(bit, work):
     listing = json.loads(suite("--list", "--json=2", code=0).stdout)
     assert listing == dict(format=2, mode="list", tests=[dict(path=p) for p in (slow, fail, ok)])
     for backend, limit in [("--jit", 2000), ("--native", 6000)]:
+        # A directly inherited read-only stderr cannot deliver the child's
+        # output. A successful report here would silently lose diagnostics.
+        with lock.open("rb") as ro:
+            r = subprocess.run([*base, backend, "--timeout-ms", str(limit), "--json=2", ok],
+                               cwd=work, env=env, stdout=subprocess.PIPE, stderr=ro, timeout=30)
+            assert r.returncode == 1 and not r.stdout, r
         # Warm compiler and runtime caches before measuring. The same source
         # returns immediately until armed.
         warm = suite(backend, "--json", slow, code=0)
