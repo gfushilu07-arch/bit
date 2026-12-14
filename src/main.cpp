@@ -83,7 +83,7 @@ const char *SunbitVersion();
 const char *GooseBaseline();
 
 string DirOf(const string &path) {
-    auto pos = path.find_last_of("/\\");
+    auto pos = path.find_last_of(HostSeparators);
     return pos == string::npos ? "" : path.substr(0, pos + 1);
 }
 
@@ -95,7 +95,7 @@ static bool FileExists(const string &path) {
     return f != nullptr;
 }
 
-// A path split on either separator, with "." and cancelled "x/.." dropped. A
+// A path split on native separators, with "." and cancelled "x/.." dropped. A
 // path with a leading separator keeps a leading empty component ("/a" ->
 // {"", "a"}), so two rooted paths share it and a rooted and a relative one
 // never do; "" and "./" are the relative {}.
@@ -104,7 +104,7 @@ static vector<string> PathParts(const string &path) {
     string cur;
     for (size_t i = 0; i <= path.size(); i++) {
         auto c = i < path.size() ? path[i] : '/';
-        if (c != '/' && c != '\\') { cur += c; continue; }
+        if (HostSeparators.find(c) == string_view::npos) { cur += c; continue; }
         if (i == 0 && i < path.size()) parts.push_back(cur);
         else if (cur == "." || cur.empty()) {}
         else if (cur == ".." && !parts.empty() && parts.back() != "..") parts.pop_back();
@@ -1788,13 +1788,13 @@ static int RunInit(int argc, char **argv) {
     created.reserve(5);
     bool created_dir = false;
     try {
-        // The driver normalizes the supplied path before it opens a manifest,
-        // including components which the filesystem would resolve as symlinks.
+        // Keep generated project names portable, including the spelling
+        // supplied before resolving any symlinks.
         if (dir.generic_u8string().find(u8'\\') != u8string::npos)
             throw CompileError { "project path contains a literal backslash" };
         created_dir = filesystem::create_directory(dir);
         auto root = filesystem::canonical(dir);
-        // The project resolver treats backslashes as separators on every host.
+        // Apply the same initialization rule to the resolved target.
         if (root.generic_u8string().find(u8'\\') != u8string::npos)
             throw CompileError { "project path contains a literal backslash" };
         auto basename = root.filename().u8string();

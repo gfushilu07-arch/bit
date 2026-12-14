@@ -145,6 +145,20 @@ def check(bit, work):
         return root, path, config
 
     check_init(bit, work, env)
+    # The directory is a host path. The manifest entry is a portable
+    # project path. Both spellings of the entry must reuse the same lock.
+    host = work / ("mixed paths" if os.name == "nt" else r"host\directory")
+    (host / "app").mkdir(parents=True)
+    (host / "app/main.goose").write_text("fn main() {}\n")
+    portable = host / "bit.project"
+    body = manifest("portable").replace("main.goose", "app/main.goose")
+    portable.write_text(body)
+    run("lock", "--offline", "--project", portable)
+    locked = (host / "bit.lock").read_bytes()
+    assert json.loads(locked)["project"]["entry"] == "app/main.goose"
+    portable.write_text(body.replace("app/main.goose", r"app\\main.goose"))
+    run("check", "--locked", "--offline", "--project", portable)
+    assert (host / "bit.lock").read_bytes() == locked
     _, logq, _ = example("logq")
     records = work / "input.jsonl"
     records.write_bytes(b'{"level":"ok"}\n{"level":"ok"}\n')

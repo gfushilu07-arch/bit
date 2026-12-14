@@ -13,6 +13,7 @@
 - [quat](#quat)
 - [math](#math)
 - [file](#file)
+- [path](#path)
 - [os](#os)
 - [ffi](#ffi)
 - [net — numeric IP addresses](#numeric-ip-addresses)
@@ -465,6 +466,7 @@ fn each_word<F>(s: u8[:])                                  // F(word)
 fn join<T>(out: u8[>..]&, parts: T[:], sep: u8[:])         // T any u8 array/slice type
 fn format_replaced(out: u8[>..]&, s: u8[:], old: u8[:], with: u8[:])
 fn each_utf8<F>(s: u8[:])                                  // F(codepoint); malformed bytes give 0xFFFD
+fn utf8::valid(s: const u8[:]) -> bool                     // strict validation, accepts encoded U+FFFD
 fn push_utf8(out: u8[>..]&, cp: i64)                       // 0xFFFD's bytes for cp outside 0..0x10FFFF
 fn ascii::is_digit(c: u8) -> bool                          // '0'-'9'
 fn ascii::is_alpha(c: u8) -> bool                          // 'a'-'z', 'A'-'Z'
@@ -1238,6 +1240,55 @@ Use `file::error_kind(error.code)` for synchronous errors. Unknown codes
 and 0 map to `ErrorKind.Other`. See the [reader tests](../test/stdlib/file_read_checked.goose)
 and [sumcheck](../examples/sumcheck/main.goose).
 
+## path
+
+`import path;` provides lexical operations. The default style comes from
+the running program. Pass `path::Style.Posix` or `path::Style.Windows` as
+the first argument to use a specific syntax on any host. For example,
+[projtest](../examples/projtest/main.goose) uses native joins to open files
+and POSIX joins for the relative names in its JSON report.
+
+```goose
+import path;
+
+fn main() {
+    let relative, ok = path::join(path::Style.Posix, "app", "bit.project");
+    assert(ok && relative == "app/bit.project");
+    let name, named = path::file_name(relative);
+    let dir, found = path::parent(relative);
+    assert(named && name == "bit.project" && found && dir == "app");
+}
+```
+
+- `join(base, suffix)` returns an owned `u8[>..]` and success flag. A
+  nonempty suffix must be relative and have no drive, even for an empty
+  base. Keep existing separators. Insert a single native separator only
+  when needed, including no separator after a bare Windows drive prefix.
+  Either input may be empty. Two empty inputs succeed with an empty result.
+- `file_name(s)` and `parent(s)` return a borrowed `const u8[:]` and a
+  success flag. `split(style, s)` yields both views, parent first, then the
+  flag. Trailing separators are ignored. A lone component has a valid
+  empty parent. Empty paths, roots and bare drive prefixes have no parts.
+  Use `str(name)` for an independent copy.
+- POSIX treats only `/` as a separator and preserves non-UTF-8 bytes.
+  Windows accepts UTF-8, either separator, drive-relative paths and UNC
+  roots with a server and share. It rejects incomplete UNC prefixes,
+  device namespaces and colons outside the drive prefix. Both styles
+  reject NUL. Failure returns empty bytes and `false`.
+
+| Expression | POSIX result | Windows result |
+| --- | --- | --- |
+| `join("C:", "file")` | `C:/file` | `C:file` |
+| `join("a", "/b")` | failure | failure |
+| `file_name("a\\b/")` | `a\b` | `b` |
+| `parent("x/../")` | `x` | `x` |
+| `parent("//host/share")` | `//host` | no parent |
+
+These functions preserve literal `.` and `..` components. They never open
+files or resolve links. A successful join says nothing about whether a
+file exists, fits a system length limit, or resides inside the base directory.
+See the [design and regression cases](design/sunbit-path.md).
+
 ## os
 
 A small interface to `src/runtime/runtime_os.h`:
@@ -1301,10 +1352,9 @@ that grows again gets fresh zeroed pages. macOS trimming covers the full
 unused reservation so ordinary growth needs no runtime tracking or signal
 handling. `false` means at least one OS request failed.
 
-Paths are UTF-8 on every platform; on Windows the runtime converts them to
-UTF-16 for the system's wide APIs. Environment values and the program's
-arguments are UTF-8 too. On Windows the arguments pass through the ANSI
-code page first, so they keep only the characters that code page has. A
+POSIX paths preserve the supplied bytes. On Windows the runtime converts
+UTF-8 paths to UTF-16 for the system's wide APIs, and converts the wide
+command line to UTF-8 for Sunbit programs. A
 path is refused, and the call returns `false`, if it is longer than 4095
 bytes, contains a NUL byte, or (on Windows) is not valid UTF-8, because a
 path that was cut short or decoded another way could name a different

@@ -43,6 +43,8 @@ def fixtures(work):
         entries[b"dangling"] = b"l"
         os.mkfifo(mixed / "pipe")
         entries[b"pipe"] = b"o"
+        (mixed / "a\\b").write_bytes(b"payload")
+        entries[b"a\\b"] = b"f"
         raw = b"byte-\xff"
         try:
             with open(os.fsencode(mixed) + b"/" + raw, "wb") as out:
@@ -76,7 +78,7 @@ def main():
             subprocess.run([bit, "build", level, SOURCE, "-o", native], check=True, env=env, cwd=work)
             for cmd in ([native], [bit, "run", level, SOURCE, "--"]):
                 for path, code, expected in cases:
-                    p = subprocess.run([*cmd, path], cwd=work, capture_output=True, env=env, timeout=30)
+                    p = subprocess.run([*cmd, path, os.name], cwd=work, capture_output=True, env=env, timeout=30)
                     if (p.returncode, p.stdout, p.stderr) != (code, expected, b""):
                         raise AssertionError((cmd, path, p.returncode, p.stdout, p.stderr, expected))
             print(f"{level} directory names, kinds, nested scans and failures passed on JIT and native")

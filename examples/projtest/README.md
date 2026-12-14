@@ -1,5 +1,7 @@
 # projtest
 
+当前源码需要带 [`path` 标准库](../../docs/stdlib.md#path) 的 `bit` 和配套运行时。调用系统时使用本机路径语法，报告里的工程层级统一以 `/` 分隔。POSIX 目录名中的反斜杠是名称的一部分。原有工程无需更新 `bit.lock`。
+
 `projtest ROOT ABSOLUTE_BIT [--timeout-ms N]` 在源码目录中寻找 `bit.project`，使用指定的 `bit` 逐个执行锁定、离线的工程测试。构建这个工具需要提供 `each_dir_entry` 和 `process::run_managed` 的 Sunbit 工具链。
 
 ```sh

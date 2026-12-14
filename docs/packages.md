@@ -35,9 +35,10 @@ a README are allowed. If any of the three target names is occupied, including
 by a directory or a dangling symlink, the command exits with status 1 and
 preserves the existing contents. Both initializers also refuse a pending edit
 (`.bit.edit.pending`). Resolve the original edit before reusing its directory.
-Sunbit treats backslashes as path separators on
-all platforms, so a Unix directory name containing a literal backslash cannot host
-a generated project.
+`bit init` still refuses a literal backslash in a Unix target directory.
+For an existing project, the source driver preserves literal backslashes
+in the POSIX directory passed to `--project`. Inside a manifest, both slash
+spellings remain separators. The lock uses `/` on every target.
 
 ### Use an unpacked candidate for a new project
 

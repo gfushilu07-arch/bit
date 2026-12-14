@@ -16,10 +16,20 @@ struct PackageSource {
     string url, ref;    // A git source: what git clones, and the tag, branch or commit.
 };
 
-inline string ForwardSlashes(string path) {
+// Manifest entries and rerunnable test selectors accept both spellings on
+// every host. A native POSIX path may instead contain a literal backslash.
+inline string ProjectSlashes(string path) {
     for (auto &c : path) if (c == '\\') c = '/';
     return path;
 }
+
+#ifdef _WIN32
+inline constexpr string_view HostSeparators = "/\\";
+inline string ForwardSlashes(string path) { return ProjectSlashes(std::move(path)); }
+#else
+inline constexpr string_view HostSeparators = "/";
+inline string ForwardSlashes(string path) { return path; }
+#endif
 
 // `dir` absolute, with forward slashes and one trailing slash.
 inline string PackageDir(const string &dir) {

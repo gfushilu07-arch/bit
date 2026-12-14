@@ -1727,6 +1727,16 @@ fn format_replaced(out: u8[>..]&, s: u8[:], old: u8[:], with: u8[:]) {
 // them: a lead byte and the continuation bytes that fit it, up to the first
 // that does not, which then starts the next sequence.
 fn each_utf8<F>(s: u8[:]) {
+    utf8::scan(s, false, F);
+}
+
+// Accept a literal U+FFFD, but reject malformed encodings without building
+// a second copy of the text.
+fn utf8::valid(s: const u8[:]) -> bool {
+    return scan(s, true) {};
+}
+
+fn utf8::scan<F>(s: const u8[:], strict: bool) -> bool {
     var i = 0;
     while i < s.len {
         let b = s[i] as i64;
@@ -1764,9 +1774,12 @@ fn each_utf8<F>(s: u8[:]) {
             hi = 0xBF;
             k += 1;
         }
-        if k == n { F(cp); } else { F(0xFFFD); }
+        if k == n { F(cp); }
+        else if strict { return false; }
+        else { F(0xFFFD); }
         i += k;
     }
+    return true;
 }
 
 // The UTF-8 bytes of a code point; 0xFFFD's for one below zero or past

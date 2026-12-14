@@ -2,12 +2,7 @@ import os;
 import json;
 import base64;
 import process;
-
-fn join_path(dir: const u8[:], name: const u8[:]) -> u8[>..] {
-    if dir.len == 0 { return str(name); }
-    if dir[dir.len - 1] == '/' { return str(dir, name); }
-    return str(dir, "/", name);
-}
+import path;
 
 // Collect paths before invoking any tests. Appending a directory to the end of
 // this queue visits siblings in each_dir_entry order without recursive calls.
@@ -19,20 +14,26 @@ fn find_projects(root: const u8[:], manifests: u8[>..]&) -> bool {
         var end = at;
         while dirs[end] != 0 { end += 1; }
         let dir = dirs[at..end];
-        let directory = join_path(root, dir);
+        let directory, valid = path::join(root, dir);
+        if !valid {
+            write_stderr(str("projtest: invalid directory path ", root, "\n"));
+            return false;
+        }
         let scanned = each_dir_entry(directory) {
-            match it.kind {
-                File => {
-                    if it.name == "bit.project" {
-                        manifests.append(join_path(dir, it.name));
-                        manifests.push(0);
-                    }
-                },
-                Directory => {
-                    dirs.append(join_path(dir, it.name));
+            // Report and queue names use slash-separated bytes on all hosts.
+            let folder = it.kind == DirEntryKind.Directory;
+            if folder || (it.kind == DirEntryKind.File && it.name == "bit.project") {
+                let child, joined = path::join(path::Style.Posix, dir, it.name);
+                if !joined {
+                    write_stderr(str("projtest: invalid entry in ", directory, "\n"));
+                    ok = false;
+                } else if folder {
+                    dirs.append(child);
                     dirs.push(0);
-                },
-                _ => {},
+                } else {
+                    manifests.append(child);
+                    manifests.push(0);
+                }
             }
         };
         if !scanned {
@@ -42,17 +43,6 @@ fn find_projects(root: const u8[:], manifests: u8[>..]&) -> bool {
         at = end + 1;
     }
     return ok;
-}
-
-fn utf8_text(s: const u8[:]) -> bool {
-    for b in s {
-        if b >= 128 {
-            var encoded: u8[>..] = [];
-            each_utf8(s) { push_utf8(encoded, it); };
-            return encoded == s;
-        }
-    }
-    return true;
 }
 
 // Match bit test's rerunnable tests/NAME_test.goose paths in either encoding.
@@ -82,7 +72,7 @@ fn valid_test_path(item: json::Node&) -> bool {
     let path = required_member(item, "path");
     guard path else { return false; }
     match path.val {
-        Str text => { return !json::member(item, "path_bytes") && test_path(text.s) && utf8_text(text.s); },
+        Str text => { return !json::member(item, "path_bytes") && test_path(text.s) && utf8::valid(text.s); },
         Null => {},
         _ => { return false; },
     }
@@ -100,13 +90,13 @@ fn valid_test_path(item: json::Node&) -> bool {
         bytes.push(b as u8);
         entry .= entry.next;
     }
-    return test_path(bytes) && !utf8_text(bytes);
+    return test_path(bytes) && !utf8::valid(bytes);
 }
 
 fn valid_report(bytes: u8[:], code: i64) -> bool {
-    if !utf8_text(bytes) { return false; }
-    var nodes: json::Node[>..] = [];
-    var decoded: u8[>..] = [];
+    if !utf8::valid(bytes) { return false; }
+    var nodes:   json::Node[>..] = [];
+    var decoded: u8[>..]         = [];
     let root, message = json::parse(bytes, nodes, decoded);
     if !root { return false; }
     let version, v = json::as_i64(required_member(root, "format"));
@@ -147,9 +137,8 @@ fn status_name(status: process::Status) -> const u8[:] {
     }
 }
 
-fn run_project(root: const u8[:], bit: const u8[:], path: const u8[:],
+fn run_project(manifest: const u8[:], bit: const u8[:], path: const u8[:],
                timeout_ms: i64, out: u8[:], err: u8[:]) -> bool {
-    let manifest = join_path(root, path);
     var command: (const u8[:])[>..] = ["test", "--locked", "--offline", "--json", "--project"];
     command.push(manifest);
     let result = process::run_managed(bit, command, "", timeout_ms, out, err);
@@ -158,7 +147,7 @@ fn run_project(root: const u8[:], bit: const u8[:], path: const u8[:],
     let valid = status == "exited" && valid_report(report, result.code);
     var header: u8[>..] = [];
     header.append("{\"project\":");
-    if utf8_text(path) { json::format_string(header, path); }
+    if utf8::valid(path) { json::format_string(header, path); }
     else {
         header.append("null,\"project_base64\":\"");
         base64::encode(header, path);
@@ -200,11 +189,20 @@ fn main() {
     err.resize(1024 * 1024, 0);
     write_stdout("[");
     var at = 0;
+    var first = true;
     for c, i in paths {
         if c == 0 {
-            if at != 0 { write_stdout(",\n"); }
-            if !run_project(argv[1], argv[2], paths[at..i], timeout_ms, out, err) { ok = false; }
+            let relative = paths[at..i];
             at = i + 1;
+            let manifest, joined = path::join(argv[1], relative);
+            if !joined {
+                write_stderr(str("projtest: invalid manifest path ", relative, "\n"));
+                ok = false;
+                continue;
+            }
+            if !first { write_stdout(",\n"); }
+            first = false;
+            if !run_project(manifest, argv[2], relative, timeout_ms, out, err) { ok = false; }
         }
     }
     write_stdout("]\n");

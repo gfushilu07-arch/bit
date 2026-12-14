@@ -19,7 +19,16 @@
 #endif
 #endif
 
-/* Paths are UTF-8 on every platform, and reach the C APIs NUL-terminated in
+/* The running program selects path syntax, including for emitted C. */
+GS_API uint8_t gs_os_windows_paths(void) {
+#ifdef _WIN32
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+/* Paths are bytes on POSIX and UTF-8 on Windows. They reach the C APIs NUL-terminated in
    a buffer of GS_OS_PATH_MAX characters. A path that would not fit, that
    holds a NUL byte (where C would end it) or, on Windows, that is not UTF-8
    is refused: cut short or read another way, it could name another file. */

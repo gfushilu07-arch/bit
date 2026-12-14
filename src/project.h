@@ -126,7 +126,7 @@ inline ProjectManifest ReadProject(const string &path, const SourceProvider &sou
         return value.s;
     };
     auto relative = [&](const BuildValue &value, const string &key) {
-        auto name = ForwardSlashes(text(value, key));
+        auto name = ProjectSlashes(text(value, key));
         if (IsAbsoluteSource(name)) throw problem(value, cat(key, " requires a relative path"));
         return name;
     };

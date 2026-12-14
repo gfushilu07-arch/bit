@@ -128,7 +128,7 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         else if (OptimizationFlagLevel(arg) >= 0 || arg == "--debug" || arg == "-g" ||
                  arg == "--debug-info" || arg == "--stats") compiler_options.push_back(arg);
         else if (!arg.starts_with("-")) {
-            auto path = ForwardSlashes(arg);
+            auto path = ProjectSlashes(arg);
             string_view entry = path;
             if (entry.starts_with("./")) entry.remove_prefix(2);
             constexpr string_view prefix = "tests/";

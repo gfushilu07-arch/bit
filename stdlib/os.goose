@@ -11,7 +11,7 @@ import std;
 // temporary. False means an OS request failed.
 extern fn trim_memory() -> bool = "gs_trim_memory";
 
-// Files. Paths are UTF-8 everywhere, Windows included.
+// Files. Paths are bytes on POSIX and UTF-8 on Windows.
 extern fn read_file(path: const u8[:], out: u8[>..]&) -> bool = "gs_os_read_file";    // appends the whole file
 // Appends up to max bytes starting at a byte offset. Returns -1 on error.
 extern fn read_file(path: const u8[:], offset: i64, max: i64, out: u8[>..]&) -> i64 = "gs_os_read_file_range";

@@ -82,6 +82,12 @@ def check(bit, work):
     assert std("channel", "bounded")[0]["returns"] == ["linear Sender<T>", "linear Receiver<T>"]
     assert len(std("net", "net::connect")) == 2
     assert len(std("file", "Reader")) == 1
+    joins = std("path", "join")
+    assert len(joins) == 2 and all(i["returns"] == ["u8[>..]", "bool"] for i in joins)
+    assert all(i["returns"] == ["const u8[:]", "bool"] for i in std("path", "parent"))
+    example, = (s for item in joins for s in item["examples"])
+    (work / "path_example.goose").write_bytes(example.encode())
+    assert command("run", "path_example.goose").splitlines() == [b"app/bit.project"]
     for module, hidden in (("file", "native_open"), ("file", "finish_open"), ("file", "Reader.token"),
                            ("task", "enter"), ("channel", "message_width"), ("net", "backend"),
                            ("io", "backend")):

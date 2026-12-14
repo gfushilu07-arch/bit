@@ -212,6 +212,17 @@ def main():
                 missing = run([*cmd, work / "missing", bit], work, env, 1)
                 if json.loads(missing.stdout) != [] or b"enumerate" not in missing.stderr:
                     raise AssertionError(missing)
+            # Exercise a real drive and mixed separators on Windows. A
+            # backslash is part of a single directory name on POSIX.
+            extra = root / ("中文 路径" if os.name == "nt" else "name\\with space")
+            shutil.copytree(root / "nested/empty", extra)
+            locks[extra / "bit.lock"] = (extra / "bit.lock").read_bytes()
+            spelling = str(root.parent) + "/projects" + ("\\" if os.name == "nt" else "/")
+            expected = direct[:2] + [dict(direct[2], project=extra.name + "/bit.project")] + direct[2:]
+            for cmd in commands:
+                r = run([*cmd, spelling, bit], work, env, 1)
+                if json.loads(r.stdout) != expected:
+                    raise AssertionError((r.stdout, r.stderr, expected))
         finally:
             if os.name == "nt":
                 link.rmdir()

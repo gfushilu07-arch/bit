@@ -4736,6 +4736,7 @@ GS_API uint8_t gs_os_append_file(sl_u8 path, sl_u8 data);
 GS_API uint8_t gs_os_file_exists(sl_u8 path);
 GS_API uint8_t gs_os_remove_file(sl_u8 path);
 GS_API uint8_t gs_os_rename_file(sl_u8 from, sl_u8 to);
+GS_API uint8_t gs_os_windows_paths(void);
 GS_API uint8_t gs_os_make_dir(sl_u8 path);
 GS_API uint8_t gs_os_is_dir(sl_u8 path);
 GS_API uint8_t gs_os_remove_dir(sl_u8 path);
@@ -4763,9 +4764,9 @@ GS_API uint8_t gs_os_random_bytes(sl_u8 out);
    data stacks. Defined with the region registry it walks (runtime_impl.h),
    but declared here like the other os primitives, so that no prototype is
    emitted for it. For generated code only, whose callers write back their
-   cached tops first; C called from Goose must not call it. 0 means an OS
 )GSRT"
-R"GSRT(   request failed; a top outside its region panics. */
+R"GSRT(   cached tops first; C called from Goose must not call it. 0 means an OS
+   request failed; a top outside its region panics. */
 GS_API uint8_t gs_trim_memory(void);
 /* The shortest digits of a finite double, by magnitude: the ones print
    writes (runtime_impl.h's gs_float_digits), into dig, which holds at least
@@ -4814,7 +4815,17 @@ R"GSRT(#include <time.h>
 #endif
 
 )GSRT"
-R"GSRT(/* Paths are UTF-8 on every platform, and reach the C APIs NUL-terminated in
+R"GSRT(/* The running program selects path syntax, including for emitted C. */
+GS_API uint8_t gs_os_windows_paths(void) {
+#ifdef _WIN32
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+)GSRT"
+R"GSRT(/* Paths are bytes on POSIX and UTF-8 on Windows. They reach the C APIs NUL-terminated in
    a buffer of GS_OS_PATH_MAX characters. A path that would not fit, that
    holds a NUL byte (where C would end it) or, on Windows, that is not UTF-8
    is refused: cut short or read another way, it could name another file. */
