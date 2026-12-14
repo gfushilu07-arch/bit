@@ -43,6 +43,7 @@ def exercise(bit, work, server, fmt):
     (index / "registry.json").write_text('{"format":1}\n')
     (index / "publishers").mkdir()
     first = grant(a)
+    git(index, "branch", "archive/refs/heads/main", first)
     git(author, "config", "user.signingKey", a)
     git(author, "config", "user.name", "Local Author")
     git(author, "config", "user.email", "local@example.invalid")

@@ -19,10 +19,19 @@ struct RegistrySnapshot {
         } catch (const CompileError &e) {
             throw CompileError { cat("cannot confirm registry main at ", rule.from, ": ", e.msg) };
         }
-        auto &line = result.output;
-        auto oid = line.substr(0, line.find('\t'));
-        if (!result.started || result.code || GitObjectFormat(oid).empty() ||
-            (line != oid + "\trefs/heads/main\n" && line != oid + "\trefs/heads/main\r\n"))
+        // ls-remote matches patterns at any slash boundary, so an archive
+        // branch ending in /refs/heads/main can appear alongside main.
+        string oid;
+        std::istringstream lines(result.output);
+        for (string line; std::getline(lines, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            auto tab = line.find('\t');
+            if (tab == string::npos || line.substr(tab + 1) != "refs/heads/main") continue;
+            if (!oid.empty() || GitObjectFormat(line.substr(0, tab)).empty())
+                throw CompileError { cat("cannot confirm registry main at ", rule.from, ": ambiguous or invalid ref") };
+            oid = line.substr(0, tab);
+        }
+        if (!result.started || result.code || oid.empty())
             throw CompileError { cat("cannot confirm registry main at ", rule.from,
                                      ". Check access to refs/heads/main or use an existing lock") };
         return oid;
@@ -31,7 +40,11 @@ struct RegistrySnapshot {
     void Validate() const {
         auto type = RunGit(ProjectGit(), { "--no-replace-objects", "-C", dir, "cat-file", "-t", commit });
         if (type != "commit\n" && type != "commit\r\n") throw CompileError { "registry ref must name a commit" };
-        auto header = Record("registry.json", { "format" });
+        string header_blob;
+        Files({ "registry.json" }, [&](const string &path, const string &blob) {
+            if (path == "registry.json") header_blob = blob;
+        });
+        auto header = Record("registry.json", header_blob, { "format" });
         if (header.Get("format")->exact_digit != 1)
             throw CompileError { "unsupported registry index format" };
     }
@@ -74,21 +87,31 @@ struct RegistrySnapshot {
         return snapshot;
     }
 
-    string Entry(const string &path) const {
-        auto row = RunGit(ProjectGit(), { "--no-replace-objects", "-C", dir, "ls-tree", "-z", commit, "--", path });
-        if (row.empty()) return {};
-        auto tab = row.find('\t');
-        if ((!row.starts_with("100644 blob ") && !row.starts_with("100755 blob ")) || tab == string::npos ||
-            row.substr(tab + 1) != path + '\0')
-            throw CompileError { cat("expected an ordinary registry file: ", path) };
-        auto oid = row.substr(12, tab - 12);
-        if (GitObjectFormat(oid) != GitObjectFormat(commit))
-            throw CompileError { cat("invalid registry entry: ", path) };
-        return oid;
+    // Read both trees from the same immutable snapshot. Git lists direct
+    // children for trailing-slash paths and single files for exact paths.
+    void Files(const vector<string> &paths, const function<void(const string &, const string &)> &visit) const {
+        vector<string> args { "--no-replace-objects", "-C", dir, "ls-tree", "-z", commit, "--" };
+        args.insert(args.end(), paths.begin(), paths.end());
+        auto listing = RunGit(ProjectGit(), args);
+        string_view rows = listing;
+        while (!rows.empty()) {
+            auto end = rows.find('\0');
+            if (end == string_view::npos) throw CompileError { "incomplete registry tree listing" };
+            auto row = rows.substr(0, end);
+            rows.remove_prefix(end + 1);
+            auto tab = row.find('\t');
+            if (tab == string_view::npos) throw CompileError { "invalid registry tree entry" };
+            auto path = string(row.substr(tab + 1));
+            if ((!row.starts_with("100644 blob ") && !row.starts_with("100755 blob ")) || tab < 12)
+                throw CompileError { cat("expected an ordinary registry file: ", path) };
+            auto blob = row.substr(12, tab - 12);
+            if (GitObjectFormat(blob) != GitObjectFormat(commit))
+                throw CompileError { cat("invalid registry entry: ", path) };
+            visit(path, string(blob));
+        }
     }
 
-    Json Record(const string &path, const set<string> &keys) const {
-        auto blob = Entry(path);
+    Json Record(const string &path, const string &blob, const set<string> &keys) const {
         if (blob.empty()) throw CompileError { cat("missing registry entry ", path, " at ", commit) };
         auto body = RunGit(ProjectGit(), { "--no-replace-objects", "-C", dir, "cat-file", "blob", blob });
         if (body.find('\0') != string::npos) throw CompileError { cat("NUL in registry entry ", path) };
@@ -100,48 +123,36 @@ struct RegistrySnapshot {
         return record;
     }
 
-    string SelectVersion(const string &name, const string &requirement) const {
-        if (ReleaseVersion(requirement)) return requirement;
+    PackageSource Select(const string &name, const string &requirement, string &selected) const {
+        const bool exact = ReleaseVersion(requirement);
         auto packages = cat("packages/", name, "/"), yanked = cat("yanked/", name, "/");
-        auto rows = RunGit(ProjectGit(), { "--no-replace-objects", "-C", dir, "ls-tree", "-z",
-                                           commit, "--", packages, yanked });
-        vector<string> versions;
+        auto file = exact ? requirement + ".json" : string();
+        vector<pair<string, string>> versions;
         unordered_set<string> withdrawn;
-        for (size_t start = 0; start < rows.size();) {
-            auto end = rows.find('\0', start);
-            if (end == string::npos) throw CompileError { "incomplete registry tree listing" };
-            string_view row(rows.data() + start, end - start);
-            start = end + 1;
-            auto tab = row.find('\t');
-            if (tab == string_view::npos) throw CompileError { "invalid registry tree entry" };
-            auto path = row.substr(tab + 1);
+        Files({ packages + file, yanked + file }, [&](const string &path, const string &blob) {
             bool withdrawal = path.starts_with(yanked);
-            if ((!withdrawal && !path.starts_with(packages)) || !path.ends_with(".json")) continue;
+            if ((!withdrawal && !path.starts_with(packages)) || !path.ends_with(".json")) return;
             auto prefix = withdrawal ? yanked.size() : packages.size();
-            auto version = string(path.substr(prefix, path.size() - prefix - 5));
-            if (!ReleaseVersion(version) || !MatchesRelease(requirement, version)) continue;
-            if (withdrawal) {
-                if (!row.starts_with("100644 blob ") && !row.starts_with("100755 blob "))
-                    throw CompileError { cat("expected an ordinary registry file: ", path) };
-                withdrawn.insert(std::move(version));
-            } else versions.push_back(std::move(version));
-        }
-        string best;
-        for (auto &version : versions)
-            if (!withdrawn.contains(version) && (best.empty() || CompareReleaseVersions(version, best) > 0))
+            auto version = path.substr(prefix, path.size() - prefix - 5);
+            if (!ReleaseVersion(version) || !MatchesRelease(requirement, version)) return;
+            if (withdrawal) withdrawn.insert(std::move(version));
+            else versions.emplace_back(std::move(version), blob);
+        });
+        if (exact && withdrawn.contains(requirement))
+            throw CompileError { cat("registry release ", name, "@", requirement, " was withdrawn at ", commit) };
+        string best, id;
+        for (auto &[version, blob] : versions)
+            if (!withdrawn.contains(version) && (best.empty() || CompareReleaseVersions(version, best) > 0)) {
                 best = std::move(version);
-        if (!best.empty()) return best;
-        throw CompileError { cat("no active release of ", name, " satisfies ", requirement, " at ", commit) };
-    }
-
-    PackageSource Release(const string &name, const string &version) const {
-        auto suffix = cat(name, "/", version, ".json");
-        if (!Entry("yanked/" + suffix).empty())
-            throw CompileError { cat("registry release ", name, "@", version, " was withdrawn at ", commit) };
-        auto path = "packages/" + suffix;
-        auto record = Record(path, { "name", "version", "url", "objectFormat", "commit" });
+                id = std::move(blob);
+            }
+        if (best.empty() && !exact)
+            throw CompileError { cat("no active release of ", name, " satisfies ", requirement, " at ", commit) };
+        selected = exact ? requirement : best;
+        auto path = cat(packages, selected, ".json");
+        auto record = Record(path, id, { "name", "version", "url", "objectFormat", "commit" });
         auto url = record.Str("url"), oid = record.Str("commit");
-        if (record.Str("name") != name || record.Str("version") != version ||
+        if (record.Str("name") != name || record.Str("version") != selected ||
             !RegistryUrl(url) || GitObjectFormat(oid).empty() || GitObjectFormat(oid) != record.Str("objectFormat"))
             throw CompileError { cat("invalid release identity in ", path) };
         return GitPackageSource(url, oid);

@@ -144,6 +144,7 @@ def check(bit, work, server, fmt):
     commit(ahead)
     # Neither a default branch nor a tag named main can choose the snapshot.
     git(index, "branch", "old", previous)
+    git(index, "branch", "archive/refs/heads/main", previous)
     git(index, "tag", "main", previous)
     git(index, "symbolic-ref", "HEAD", "refs/heads/old")
     (app / "main.goose").write_text("import dep;\nfn main() { assert(dep::answer() == 42); }\n")
@@ -161,7 +162,7 @@ def check(bit, work, server, fmt):
     route("lag.git", "ahead.git")
     cli("lock", "--offline", error=b"offline")
     assert not server.visits
-    # Leave only a tag named main and a valid but unrelated default branch.
+    # A suffix match, tag and unrelated default branch cannot stand in for main.
     git(index, "update-ref", "-d", "refs/heads/main", current)
     cli("lock", error=b"cannot confirm registry main")
     assert order() == ["index.git"]
@@ -173,9 +174,12 @@ def check(bit, work, server, fmt):
     selected(current, "1.4.1")
     assert order() == ["index.git", "lag.git", "ahead.git", "origin.git", "helper.git"], server.visits
     events = map(json.loads, trace.read_bytes().splitlines())
-    queries = [e["argv"] for e in events if e["event"] == "start" and "/" not in e["sid"]
-               and "ls-remote" in e["argv"] and "--get-url" not in e["argv"]]
+    commands = [e["argv"] for e in events if e["event"] == "start" and "/" not in e["sid"]]
+    queries = [c for c in commands if "ls-remote" in c and "--get-url" not in c]
     assert len(queries) == 1 and queries[0][-2:] == [url, "refs/heads/main"], queries
+    # One tree read per release covers both published and withdrawn versions.
+    reads = [c for c in commands if "ls-tree" in c and current in c and "registry.json" not in c]
+    assert [c[-2:] for c in reads] == [["packages/dep/", "yanked/dep/"], ["packages/helper/", "yanked/helper/"]]
     dest, = cache.glob("pkg/locked/*/*/index/" + current)
     assert git(dest, "rev-parse", "--is-bare-repository") == "true"
     assert git(dest, "rev-parse", "refs/bit/index") == current

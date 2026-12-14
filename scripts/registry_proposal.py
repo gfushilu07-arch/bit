@@ -39,10 +39,12 @@ def remote(repo, url, *args):
 
 
 def tip(repo, url):
-    row = remote(repo, url, "ls-remote", "--refs", "--", url, MAIN).decode().strip().split()
-    if (len(row) != 2 or row[1] != MAIN or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", row[0])):
+    # Git also returns suffix matches such as archive/refs/heads/main.
+    lines = remote(repo, url, "ls-remote", "--refs", "--", url, MAIN).splitlines()
+    matches = [oid for oid, _, ref in (row.partition(b"\t") for row in lines) if ref == MAIN.encode()]
+    if len(matches) != 1 or not re.fullmatch(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?", matches[0]):
         raise ValueError("expected a public index with refs/heads/main")
-    return row[0]
+    return matches[0].decode("ascii")
 
 
 def fetch(repo, url, oid, index=False, depth=1):

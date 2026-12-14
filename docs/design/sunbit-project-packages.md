@@ -98,6 +98,12 @@ Git 2.51 的 [insteadOf](https://github.com/git/git/blob/v2.51.0/Documentation/c
 
 在 macOS arm64 上分别使用 Git 2.52.0 和 Apple Git 2.54.0 运行 `python3 -I test/registry_index.py --exe build/bit`。SHA-1 和 SHA-256 均在主站默认分支与同名标签指向旧提交时选中正确版本，跳过落后副本并忽略领先副本新增的版本。SHA-1 另测两个工程并发冷取，两个进程各确认一次，共用一次索引传输。撤回后原锁只取源码，断网测试和 LSP 定义跳转通过。升级复验覆盖 JIT 与原生测试，失败均比较清单与锁的原始字节。
 
+#### 主分支同名后缀和选版成本复审
+
+2026-12-14 复审 `4e2cd0eb`。[Git 2.52.0 的引用匹配](https://github.com/git/git/blob/v2.52.0/Documentation/git-ls-remote.adoc)允许从任一斜线后的部分开始匹配。实际在 Git 协议 v0、v2 下，查询 `refs/heads/main` 都会额外列出 `refs/heads/archive/refs/heads/main`。原来的单行假设让 `bit lock` 和 `bit publish --dry-run` 都失败。现在解析器、作者和维护工具只接受唯一一条完整引用名相等且对象号有效的记录。移除真正的主分支后，同名后缀和标签均不能替代它。
+
+使用 [Git 2.52.0 的 ls-tree](https://github.com/git/git/blob/v2.52.0/Documentation/git-ls-tree.adoc) 在一个提交上同时读取发布和撤回路径。精确请求指定两个文件，范围请求指定两个目录。保留选中记录的对象号，直接读取该对象。macOS arm64 上对同一份含 25 个版本的本地索引运行热缓存 `bit lock --update dep`，用 Git Trace2 统计顶层 Git 进程。精确版本 `1.0.24` 从 11 次降到 10 次，范围 `^1.0.0` 从 12 次降到 10 次。两次更新前后的锁逐字节一致。回环回归还验证应用与测试两个包各一次目录读取。
+
 ### 已锁源码和递归子模块
 
 2026-12-14 · [SUNB-75](https://multica.ai/sunbit/issues/01a26eb5-4d50-71ff-848e-24c3124f7c94) · [使用说明](../packages.md#projects-with-git-submodules)

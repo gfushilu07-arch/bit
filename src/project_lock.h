@@ -465,8 +465,7 @@ struct ProjectResolution {
         auto index = indexes.find(node.registry);
         if (index == indexes.end())
             index = indexes.emplace(node.registry, RegistrySnapshot::Fetch(node.registry)).first;
-        node.version = index->second.SelectVersion(name, declaration.version);
-        auto source = index->second.Release(name, node.version);
+        auto source = index->second.Select(name, declaration.version, node.version);
         if (old != previous.packages.end() && old->second.registry == node.registry && old->second.version == node.version &&
             (source.url != old->second.url || source.ref != old->second.commit))
             throw CompileError { cat("registry changed the immutable release ", name, "@", node.version) };
