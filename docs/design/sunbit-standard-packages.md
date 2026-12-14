@@ -38,3 +38,29 @@
 ### 取舍依据
 
 [Rust 1.90 的 std::net](https://github.com/rust-lang/rust/blob/1.90.0/library/std/src/net/mod.rs) 提供套接字原语。[Go 1.25 crypto/tls](https://github.com/golang/go/blob/go1.25.0/src/crypto/tls/conn.go) 将 TLS 随语言分发，连接状态归属单个 Conn。Sunbit 借鉴每连接独立状态，现阶段让依赖 Mbed TLS 的客户端随包迭代。这样无需为普通 CLI 引入额外后端。[PEP 594](https://peps.python.org/pep-0594/) 记录标准库长期维护与移除的成本。[Go 团队的模块兼容性说明](https://go.dev/blog/module-compatibility)讨论导出接口变化如何影响已有调用方。[跨十个生态的依赖放大研究](https://arxiv.org/abs/2512.14739)为预印本，支持同时清点直接与间接依赖，不能代替 Sunbit 自身的测量。
+
+## 标准模块的公开接口与升级
+
+2026-12-14 · [SUNB-84](https://multica.ai/sunbit/issues/01a272ee-3c38-7eee-984b-ecd8cbce8c6c)
+
+`bit doc --std` 按编译器内的公开名称表（源码仓库 `src/stdlib_api.h`）选择限定名、字段和枚举分支。同一函数名保留所有可见重载。查 `slice_pool` 可以看到 `items`，查不到管理空闲段的 `nodes`、`tree` 和 `slice_pool_internal`。查询未收录的模块或隐藏符号返回 1，标准输出为空。工程、依赖和源码导入规则沿用原行为。旧脚本若用 `bit doc` 清点所有实现声明，应改为直接分析源码。应用解码 JSON 字符串请使用 `json::reader`、`json::read_string` 和 `json::finish`，避免依赖内部的 `decode_string`。
+
+[逐模块目录](../stdlib-modules.tsv)记录每份 `stdlib/<模块名>.goose` 的直接原生依赖、公开声明条数和签名摘要。目标为 Linux x64、Windows x64、macOS arm64 和 x64。所有模块共用 Sunbit 运行时，JIT 使用同包的 TinyCC，原生构建使用本机 C 工具链。目录中的 `source` 表示模块自身不声明原生函数，仍可间接使用其他模块。比如 `slice_pool` 依赖 `slice_pool_internal` 的运行时分配器，`time` 和 `stream` 依赖 `task`。`libm` 表示主机数学函数，`libuv` 表示随工具链交付的异步后端。`ffi` 的外部调用仍由绑定方负责。普通工程无需安装 SQLite、Mbed TLS 或图形后端。
+
+### 从 snapshot-039c79b 升级
+
+[上一候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)没有 `bit doc`。用当前查询器读取它的原配源码，固定首次核准的 759 条声明摘要。新版包含 26 个公开模块、1 个内部模块和 810 条公开声明。下表计入重载、字段、枚举分支和分支字段。两版共有的接口没有检测到声明删除或签名变化。
+
+| 模块 | 增量 | 升级与回退 |
+| --- | ---: | --- |
+| `path` | 11 | 新增词法路径操作。旧候选在解析导入时即报缺少模块。回退时保留原项目的路径处理。 |
+| `file` | 9 | 要区分零预算、EOF 和读取错误时用 `read_into_checked`，已有 `read_into` 继续可用。 |
+| `net` | 28 | 定长帧可改用 `read_exact`、`write_all` 和对应结果类型。旧版仍需使用分段读写循环。 |
+| `process` | 2 | 需要受管子进程时显式选择 `run_managed`。保留旧版 `run` 调用时应核对退出与清理要求。 |
+| `std` | 1 | `utf8::valid` 提供严格校验。回退时保留旧校验逻辑。 |
+
+本地 macOS arm64 使用 SHA-256 为 `33d5be6d20b9efa6f676bad23b78804a54cd4bde32c7d80c25b883e34782e82f` 的旧归档。共用工程保留旧锁，分别在新旧工具链离线检查，以 JIT 和原生的 `-O0`、`-O2` 输出 `core ok`。新接口工程用新版生成锁，旧版报 `cannot find the module path`，新版输出 `current ok`。升级时配套替换编译器、标准库和运行时，回退时恢复旧源码与原锁。[复验命令](../testing.md)也用于 B09，四平台是否通过以对应候选的实际报告为准。
+
+### 对照方法
+
+参考 [Go 1.25.0 的 API 比较器](https://github.com/golang/go/blob/go1.25.0/src/cmd/api/main_test.go)按目标核对公开条目，以及 [cargo-semver-checks 0.40.0](https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.40.0/README.md)比较基线与候选的做法。这里复用 `bit doc --json` 和 Python 标准库，按模块比较声明种类、限定名和签名，保留相同名称的每一条重载，忽略注释和位置。默认表达式、推断返回类型、ABI 和行为变化无法完全由该摘要判断。[Go 团队的兼容性实践](https://go.dev/blog/module-compatibility)解释了新增接口和修改旧接口对调用方的不同影响。[CratesBump 预印本](https://arxiv.org/abs/2611.23664)研究版本增量和代码变化。本项目采用原锁和相同样例实测，版本号只用于标明比较对象。

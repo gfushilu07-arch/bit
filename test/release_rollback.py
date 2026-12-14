@@ -1,4 +1,5 @@
 """Check rollback identities and cross-runner fixtures before extraction."""
+from collections import Counter
 import hashlib
 from pathlib import Path
 import subprocess
@@ -11,6 +12,7 @@ from release_project import archive_name, check_assets
 from release_reliability import check_report_json, require_previous_reader
 from release_target import RELEASE_TARGETS
 from release_vendor import HANDOFF, unpack
+from stdlib_contract import changes, fingerprint
 
 
 def check_manifest(root):
@@ -114,7 +116,23 @@ def check_report_contract(root):
     require_previous_reader("snapshot-039c79b", root)
 
 
+def check_standard_changes():
+    first = ("fn", "f", "fn f(n: i64)")
+    second = ("fn", "f", "fn f(n: bool)")
+    third = ("fn", "f", "fn f(n: u8)")
+    before = {"m": Counter([first, second]), "gone": Counter()}
+    after = {"m": Counter([third, first]), "new": Counter()}
+    diff = list(changes(before, after))
+    if diff != ["removed module gone", "added module new",
+                "- m fn f | fn f(n: bool)", "+ m fn f | fn f(n: u8)"]:
+        raise AssertionError(diff)
+    if (fingerprint([first, second]) != fingerprint([second, first])
+            or fingerprint([first]) == fingerprint([first, first])):
+        raise AssertionError("signature fingerprints must preserve overloads, not order")
+
+
 def main():
+    check_standard_changes()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         check_report_contract(root)

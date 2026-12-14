@@ -411,6 +411,14 @@ Private runtime drivers and opaque resource fields are omitted. A C export
 is an extra property of a function. Ordinary Sunbit declarations do not
 need `export` to appear here.
 
+For `--std`, only the reviewed public names in the compiler's standard
+library catalog appear. For example, `bit doc --std json read_string`
+shows the public reader, while `decode_string` and `slice_pool_internal`
+are implementation details. Query `slice_pool` for the public pool API.
+An internal module or hidden name fails with status 1 and no report.
+This filter affects documentation only. Project and dependency queries
+continue to show source declarations, including helpers with those names.
+
 **JSON format 1** has `format`, `scope` (`project`, `package` or `std`),
 `package` and `items`. Items are sorted by relative `file`, then by the
 identifier's one-based `line` and UTF-8 byte `column`. Each includes `kind`,

@@ -80,7 +80,7 @@ bit build --locked --offline -o app
 
 `bit init --lib [--name NAME] [DIRECTORY]` 生成格式 1 的清单与锁、同名库源码和一个独立测试。库用 `bit check` 和 `bit test`，应用用自己的入口运行或构建。导入库时沿用现有的包名、源码目录和依赖规则，消费方不会继承库的测试依赖。此命令尚未通过四平台候选验收。[建库示例](packages.md#create-and-consume-a-library) · [选型与兼容性](design/sunbit-project-packages.md#独立库与消费工程)
 
-源码版 [`bit doc`](command_line.md#bit-doc) 可离线查询当前工程、应用锁里的可达依赖或单个标准库模块。命令按声明输出签名、注释和示例，支持格式 1 JSON。项目查询沿用原锁和 `--vendored` 校验。该命令尚未进入已验收的四平台下载件。
+源码版 [`bit doc`](command_line.md#bit-doc) 可离线查询当前工程、应用锁里的可达依赖或单个标准库模块。命令按声明输出签名、注释和示例，支持格式 1 JSON。项目查询沿用原锁和 `--vendored` 校验。`--std` 仅展示[审定的标准库公开接口](design/sunbit-standard-packages.md#标准模块的公开接口与升级)，该筛选不改变编译器的访问检查。该命令尚未进入已验收的四平台下载件。
 
 源码版 [`path` 标准库](stdlib.md#path) 提供主机路径和显式 POSIX、Windows 两种语法。拼接返回独立数组，文件名和父目录借用输入。POSIX 上传给 `--project` 的本机目录保留反斜杠和非 UTF-8 字节。清单内部和单文件重跑选择器继续接受两种分隔符，工程锁与 `projtest` 报告使用 `/` 表示层级。现有工程不需要更新原锁。新版 `projtest` 需要配套的标准库和运行时。[边界与验收](design/sunbit-path.md)
 

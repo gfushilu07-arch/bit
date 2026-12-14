@@ -134,6 +134,7 @@ jobs:
           python test/project_cli.py --exe "$compiler"
           python test/project_library.py --exe "$compiler"
           python test/project_doc.py --exe "$compiler"
+          python -O test/stdlib_contract.py --exe "$compiler" --stdlib stdlib
           python test/project_test_cli.py --exe "$compiler"
           python test/package_lifecycle.py --exe "$compiler"
           python test/project_test_debug.py --exe "$compiler"

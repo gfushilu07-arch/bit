@@ -69,6 +69,9 @@ def check(bit, work):
     for name in ("FILE", "File", "NeT", "TASK"):
         assert not run(env, work, bit, "doc", "--std", name, "--json", error=b"no standard module")
 
+    assert not run(env, work, bit, "doc", "--std", "slice_pool_internal", "--json",
+                   error=b"no public standard module")
+
     def std(module, symbol):
         doc = json.loads(command("doc", "--std", module, symbol, "--json"))
         assert (doc["format"], doc["scope"], doc["package"]) == (1, "std", module)
@@ -86,6 +89,9 @@ def check(bit, work):
         assert len(variants) == 2 and all(v["params"][0]["type"] == "const Socket&" for v in variants)
         assert sorted(len(v["generics"]) for v in variants) == [0, 1]
     assert len(std("file", "Reader")) == 1
+    assert [i["name"] for i in std("std", "valid")] == ["utf8::valid"]
+    assert [i["name"] for i in std("slice_pool", "slice_pool")] == ["slice_pool", "slice_pool.items"]
+    assert std("regex", "Captures.slots")[0]["kind"] == "field"
     joins = std("path", "join")
     assert len(joins) == 2 and all(i["returns"] == ["u8[>..]", "bool"] for i in joins)
     assert all(i["returns"] == ["const u8[:]", "bool"] for i in std("path", "parent"))
@@ -95,7 +101,11 @@ def check(bit, work):
     for module, hidden in (("file", "native_open"), ("file", "finish_open"), ("file", "Reader.token"),
                            ("task", "enter"), ("channel", "message_width"), ("net", "backend"),
                            ("net", "reading_exact"), ("net", "writing_all"), ("net", "collect_into"),
-                           ("io", "backend")):
+                           ("io", "backend"), ("io", "Payload"), ("task", "Wait.IO"),
+                           ("std", "float_text::bits_of"), ("std", "utf8::scan"), ("std", "sort_heap"),
+                           ("json", "decode_string"), ("regex", "Regex.prog"), ("slice_pool", "slice_pool.tree"),
+                           ("slot_pool", "slot_pool_detail::free_slot"), ("os", "os_dir_entry_bytes"),
+                           ("process", "capture_managed_bytes"), ("net", "Hostname"), ("path", "windows_paths")):
         assert not run(env, work, bit, "doc", "--std", module, hidden, "--json", error=b"no visible declaration")
 
     command("init", "--lib", "--name", "calc", lib)

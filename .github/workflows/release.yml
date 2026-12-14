@@ -307,6 +307,9 @@ jobs:
             /test/codegen/async_bundle_cleanup.goose
             /test/expected/async_bundle_cleanup.out
             /test/release_project.py
+            /test/stdlib_contract.py
+            /test/stdlib_contract/
+            /docs/stdlib-modules.tsv
             /test/release_reliability.py
             /test/projtest_cli.py
             /test/project_test_timeout.py
@@ -385,10 +388,16 @@ jobs:
             extra+=(--previous-archive "rollback/$ROLLBACK_ARCHIVE" --countd-baseline previous/examples/countd)
           fi
           python test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
-            --vendor-sha256 "$VENDOR_SHA256" --require-reliability \
+            --stdlib-report stdlib-report.txt --vendor-sha256 "$VENDOR_SHA256" --require-reliability \
             --require-threaded-jit --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
             --upgrade-from previous/examples "${extra[@]}"
         shell: bash
+      - name: Record standard module and migration checks
+        if: always() && hashFiles('stdlib-report.txt') != ''
+        shell: bash
+        run: |
+          printf '### Standard library\n\n' >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/    /' stdlib-report.txt >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: Publish

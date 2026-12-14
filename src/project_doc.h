@@ -1,6 +1,7 @@
 // Read-only interface queries. Work on source declarations before alias
 // substitution, specialization or code generation, just like --dump-docs.
 #pragma once
+#include "stdlib_api.h"
 
 namespace goose {
 
@@ -66,6 +67,7 @@ struct InterfaceDoc {
 
     void Collect(Ast &ast, int pkg, const string &root) {
         IdentifyHostStructs(ast);
+        const auto *api = module.empty() ? nullptr : &StandardDocNames(module);
         struct Source { TextIndex index; string file; };
         map<int, Source> sources;
         for (auto d : ast.topdecls) {
@@ -81,7 +83,7 @@ struct InterfaceDoc {
             auto add = [&](string_view kind, string_view name, string_view leaf,
                            string signature, string_view doc, const vector<GenericParam> *generics = nullptr,
                            const SFunction *fn = nullptr) {
-                if (!Matches(name)) return;
+                if ((api && !api->contains(name)) || !Matches(name)) return;
                 if (fn) signature = FnHeader(fn);
                 // Point at the same identifier token as LSP definition,
                 // with the compiler's one-based UTF-8 byte columns.

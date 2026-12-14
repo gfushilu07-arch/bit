@@ -89,8 +89,30 @@ python3 test/release_project.py --assets dist --platform "$TARGET" --version "$V
   --previous-archive "$PREVIOUS" --upgrade-from previous/examples \
   --countd-baseline previous/examples/countd --require-threaded-jit \
   --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
-  --require-reliability
+  --require-reliability --stdlib-report stdlib-report.txt
 ```
+
+The standard library gate also runs on its own. From the source checkout,
+use the first command for CI or the second to compare an unpacked candidate
+with the accepted `snapshot-039c79b` archive. Set `BIT` to the unpacked
+`bit` or `bit.exe`. Use the matching platform for both executables.
+
+```sh
+python3 test/stdlib_contract.py --exe build/bit --stdlib stdlib
+python3 test/stdlib_contract.py --exe "$BIT" --platform "$TARGET" \
+  --previous-archive "$PREVIOUS" --report stdlib-report.txt
+```
+
+The gate copies only the compiler, `stdlib` and `tcclib` to a clean location.
+It checks source membership and the public signature counts and digests in
+[stdlib-modules.tsv](stdlib-modules.tsv), then exercises locked
+offline projects with and without the new interfaces. The report identifies
+the failing program, phase and optimization level. For a deliberate API
+change, inspect the old/new signature lines and update the affected catalog
+rows and migration notes together. The signatures omit default expressions
+and inferred return types. Keep program tests for those behaviors.
+Historical release replays can omit `--stdlib-report` when the candidate
+predates `bit doc`.
 
 For SUNB-63, use the accepted `snapshot-039c79b` archive as `PREVIOUS`.
 Set `compare_previous` on the manual workflow to include the actual rollback.
