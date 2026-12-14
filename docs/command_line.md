@@ -393,7 +393,7 @@ In a project with an exported Git dependency, add `--vendored` or
 | --- | --- |
 | `bit doc [SYMBOL]` | The current project, relative to the directory of `bit.project`. Use `--project FILE` to select another manifest. |
 | `bit doc --package NAME [SYMBOL]` | One reachable dependency in the application lock, relative to its package directory. |
-| `bit doc --std MODULE [SYMBOL]` | One standard module such as `file`, relative to the standard library. No project is needed. |
+| `bit doc --std MODULE [SYMBOL]` | One standard module such as `file`, relative to the standard library. Match the filename's case exactly on every platform. No project is needed. |
 
 Project queries always use `--locked --offline`. They verify the application
 graph like `bit check`, without writing the manifest or lock. Test-only
@@ -417,7 +417,9 @@ identifier's one-based `line` and UTF-8 byte `column`. Each includes `kind`,
 qualified `name`, `signature`, `doc` (empty when undocumented) and `examples`.
 Write consecutive `//` lines above a declaration. Complete, unindented
 triple-backtick blocks tagged `sunbit` or `goose` in the Markdown are
-also returned as source strings. Queries never execute them.
+also returned as source strings. The closing backtick fence may be longer.
+Examples shown inside another fenced block are skipped. Queries never
+execute snippets.
 
 Functions, structs and enums carry `generics` with a name and any declared
 bound. Function `params` include `name`, `type` (null if untyped), `var` and

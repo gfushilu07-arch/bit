@@ -34,6 +34,20 @@ EXTRA = """namespace other;
 /* 中文 */ fn answer() -> i64 { return 0; }
 fn file::finish_open() -> i64 { return 3; }
 fn ::answer() -> i64 { return 1; }
+// ~~~text
+// ```sunbit
+// Not a runnable example.
+// ```
+// ~~~
+// ````text
+// ```
+// ````
+// ```goose
+// fn main() { print(7); }
+// `````
+// ```sunbit
+// Missing the end.
+fn fenced() {}
 fn main() {}
 """
 
@@ -52,6 +66,8 @@ def check(bit, work):
                  ["--std", "std", "--package", "lib"], ["--package", "x", "--package", "x"], ["a", "b"]):
         assert not run(env, work, bit, "doc", *args, error=b"bit doc:")
     assert not run(env, work, bit, "doc", "--std", "missing", "--json", error=b"no standard module")
+    for name in ("FILE", "File", "NeT", "TASK"):
+        assert not run(env, work, bit, "doc", "--std", name, "--json", error=b"no standard module")
 
     def std(module, symbol):
         doc = json.loads(command("doc", "--std", module, symbol, "--json"))
@@ -111,6 +127,7 @@ def check(bit, work):
     assert query("Count")[0]["signature"] == "type calc::Count = i64"
     assert query("PI")[0]["kind"] == "const"
     assert query("file::finish_open")[0]["file"] == "extra.goose"
+    assert query("fenced")[0]["examples"] == ["fn main() { print(7); }\n"]
     assert not run(offline, lib, bit, "doc", "ignored", "--json", error=b"no visible declaration")
     text = command("doc", "--project", lib / "bit.project", "calc::answer").decode()
     assert first["signature"] in text and "答案 🌲" in text and "other::answer" not in text

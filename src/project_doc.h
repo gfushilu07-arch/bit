@@ -82,6 +82,7 @@ struct InterfaceDoc {
                            string signature, string_view doc, const vector<GenericParam> *generics = nullptr,
                            const SFunction *fn = nullptr) {
                 if (!Matches(name)) return;
+                if (fn) signature = FnHeader(fn);
                 // Point at the same identifier token as LSP definition,
                 // with the compiler's one-based UTF-8 byte columns.
                 auto offset = ast.OffsetOfView(idx, leaf);
@@ -99,8 +100,8 @@ struct InterfaceDoc {
             };
             if (auto fd = Is<FnDecl>(d)) {
                 auto f = fd->sf;
-                if (Visible(ast, *f) && Matches(f->qname))
-                    add("fn", f->qname, f->name, FnHeader(f), f->doc, &f->generics, f);
+                if (Visible(ast, *f))
+                    add("fn", f->qname, f->name, {}, f->doc, &f->generics, f);
             } else if (auto sd = Is<StructDecl>(d)) {
                 auto st = sd->st;
                 add("struct", st->qname, st->name, DeclDetail(st), st->doc, &st->generics);
@@ -138,19 +139,30 @@ struct InterfaceDoc {
     // source strings. Reading an interface never runs a snippet.
     static void Examples(JsonOut &out, const string &doc) {
         out.BeginArray();
-        if (doc.empty()) { out.EndArray(); return; }
-        istringstream lines(doc);
-        bool fenced = false, example = false;
-        string line, code;
-        while (getline(lines, line)) {
-            if (!fenced && line.starts_with("```")) {
-                fenced = true;
-                example = line == "```sunbit" || line == "```goose";
-            } else if (fenced && line == "```") {
-                if (example) out.Str(code);
-                code.clear();
-                fenced = example = false;
-            } else if (example) Append(code, line, "\n");
+        // Track other Markdown fences too. An example in a literal
+        // illustration is not a second, independent code block.
+        string_view text(doc), fence;
+        size_t start = string_view::npos;
+        for (size_t pos = 0; pos < text.size();) {
+            auto end = text.find('\n', pos);
+            auto line = text.substr(pos, end - pos);
+            auto next = end == string_view::npos ? text.size() : end + 1;
+            auto indent = line.find_first_not_of(' ');
+            if (indent <= 3 && (line[indent] == '`' || line[indent] == '~')) {
+                line.remove_prefix(indent);
+                auto mark = line.substr(0, line.find_first_not_of(line.front()));
+                auto info = line.substr(mark.size());
+                if (fence.empty() && mark.size() >= 3 &&
+                    (mark.front() != '`' || info.find('`') == string_view::npos)) {
+                    fence = mark;
+                    if (!indent && mark == "```" && (info == "sunbit" || info == "goose")) start = next;
+                } else if (!fence.empty() && mark.starts_with(fence) && info.find_first_not_of(" \t") == string_view::npos) {
+                    if (start != string_view::npos) out.Str(text.substr(start, pos - start));
+                    start = string_view::npos;
+                    fence = {};
+                }
+            }
+            pos = next;
         }
         out.EndArray();
     }
@@ -241,6 +253,13 @@ struct InterfaceDoc {
             for (auto &dir : dirs) {
                 auto path = cat(dir, module, ".goose");
                 if (!PathExists(path)) continue;
+                // The compiler recognizes host modules by their exact stems.
+                // A case-insensitive open of FILE.goose would misclassify file.goose.
+                auto filename = module + ".goose";
+                bool exact = false;
+                for (const auto &entry : filesystem::directory_iterator(dir))
+                    if (entry.path().filename() == filename && entry.is_regular_file()) { exact = true; break; }
+                if (!exact) continue;
                 ParseProgram(*ast, path, dirs, DirOf(exe));
                 if (!ast->errors.empty()) return 1;
                 root = dir;

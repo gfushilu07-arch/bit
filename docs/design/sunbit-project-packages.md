@@ -30,6 +30,8 @@
 
 用 `python3 test/project_doc.py --exe build/bit` 对照锁定的本地路径、Git 和导出目录。逐字节比较报告，验证文档示例、语言服务位置、同名声明、重载、缺失缓存、已修改的导出文件和原锁不变。旧的 `--dump-docs` 由 `test/doc_comments.py` 独立验证。
 
+复审时在 macOS 的大小写不敏感卷复现了 `--std FILE` 误列 `file::native_open` 的问题。参考 [Go 1.25 的导入路径大小写检查](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/load/pkg.go)，标准模块查询在打开前核对目录条目的实际拼写。这样交给编译器的名字与判定标准模块身份的文件名一致。[CommonMark 0.31.2 的围栏规则](https://spec.commonmark.org/0.31.2/#fenced-code-blocks)要求结束符与开始符同类且长度足够。提取器记录外层围栏，只返回完整、无缩进、由三个反引号和语言名开头的源码示例。
+
 ## 历史设计
 
 2026-12-08 的清单格式 3 增加测试依赖与兼容版本选择。公共索引的发布与撤回可由服务器按包验证 SSH 签名。[最新设计、使用方法与验证](sunbit-host-bundles-and-package-scopes.md)
