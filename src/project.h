@@ -13,6 +13,7 @@ struct ProjectManifest {
     string path, name, entry, contents;
     map<string, ProjectPackage> packages;
     set<string> test_packages;
+    map<string, string> registries;
 };
 
 // The manifest and a generated library entry must use the same spelling
@@ -136,7 +137,7 @@ inline ProjectManifest ReadProject(const string &path, const SourceProvider &sou
     if (format.i == 1) file.CheckKeys({ "format", "name", "entry", "paths", "git" });
     else if (format.i == 2) file.CheckKeys({ "format", "name", "entry", "paths", "git", "registries", "releases" });
     else file.CheckKeys({ "format", "name", "entry", "paths", "git", "registries", "releases", "test_packages" });
-    map<string, string> registries;
+    auto &registries = project.registries;
     if (auto rows = file.Get("registries")) {
         if (rows->kind != BuildValue::LIST) throw problem(*rows, "registries must be a list");
         for (auto &row : rows->list) {

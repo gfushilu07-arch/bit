@@ -49,15 +49,40 @@ struct RegistrySnapshot {
             throw CompileError { "unsupported registry index format" };
     }
 
+    // Only read-only discovery can use this hint. Selection always goes
+    // through Fetch, including when the requested snapshot is already local.
+    static RegistrySnapshot Cached(const string &url) {
+        auto key = ProjectRepoKey(url, false);
+        auto base = cat(CacheDir(), "/pkg/", key, "/index/");
+        auto oid = key.empty() ? nullopt : ReadFileSnapshot(base + "last-confirmed");
+        if (!oid || GitObjectFormat(*oid).empty() || !PathExists(base + *oid))
+            throw CompileError { cat("no confirmed index cached for ", url,
+                                     ". Run the query online without --offline first") };
+        RegistrySnapshot snapshot { base + *oid, *oid };
+        snapshot.Validate();
+        return snapshot;
+    }
+
     static RegistrySnapshot Fetch(const string &url) {
         if (package_nofetch)
             throw CompileError { cat("cannot select a release from ", url, " while offline") };
-        auto rule = MirrorFor("index", url);
-        auto oid = rule ? ConfirmMain(*rule) : ResolveGitCommit(GitPackageSource(url, "HEAD"), true);
         auto base = cat(CacheDir(), "/pkg/", ProjectRepoKey(url, true), "/index");
         std::error_code ec;
         filesystem::create_directories(base, ec);
         if (ec) throw CompileError { cat("cannot create registry cache ", base, ": ", ec.message()) };
+        // Serialize confirmations per origin so an older, slower transfer
+        // cannot overwrite the offline hint for a later confirmation.
+        FileLock refresh(base + "/refresh.lock", "waiting for registry confirmation");
+        auto rule = MirrorFor("index", url);
+        auto oid = rule ? ConfirmMain(*rule) : ResolveGitCommit(GitPackageSource(url, "HEAD"), true);
+        auto snapshot = Materialize(base, url, oid, rule);
+        if (!WriteFileIfChanged(base + "/last-confirmed", oid))
+            fprintf(stderr, "warning: could not remember index for offline queries\n");
+        return snapshot;
+    }
+
+    static RegistrySnapshot Materialize(const string &base, const string &url, const string &oid,
+                                        const RegistryMirror *rule) {
         auto dest = cat(base, "/", oid);
         FileLock lock(dest + ".lock", "waiting for the registry index");
         RegistrySnapshot snapshot { dest, oid };
@@ -89,8 +114,11 @@ struct RegistrySnapshot {
 
     // Read both trees from the same immutable snapshot. Git lists direct
     // children for trailing-slash paths and single files for exact paths.
-    void Files(const vector<string> &paths, const function<void(const string &, const string &)> &visit) const {
-        vector<string> args { "--no-replace-objects", "-C", dir, "ls-tree", "-z", commit, "--" };
+    void Files(const vector<string> &paths, const function<void(const string &, const string &)> &visit,
+               bool recursive = false) const {
+        vector<string> args { "--no-replace-objects", "-C", dir, "ls-tree", "-z" };
+        if (recursive) args.push_back("-r");
+        args.insert(args.end(), { commit, "--" });
         args.insert(args.end(), paths.begin(), paths.end());
         auto listing = RunGit(ProjectGit(), args);
         string_view rows = listing;
@@ -114,6 +142,10 @@ struct RegistrySnapshot {
     Json Record(const string &path, const string &blob, const set<string> &keys) const {
         if (blob.empty()) throw CompileError { cat("missing registry entry ", path, " at ", commit) };
         auto body = RunGit(ProjectGit(), { "--no-replace-objects", "-C", dir, "cat-file", "blob", blob });
+        return Decode(path, body, keys);
+    }
+
+    static Json Decode(const string &path, const string &body, const set<string> &keys) {
         if (body.find('\0') != string::npos) throw CompileError { cat("NUL in registry entry ", path) };
         auto record = ParseJson(body);
         set<string> found;
@@ -151,8 +183,12 @@ struct RegistrySnapshot {
         selected = exact ? requirement : best;
         auto path = cat(packages, selected, ".json");
         auto record = Record(path, id, { "name", "version", "url", "objectFormat", "commit" });
+        return Source(path, record, name, selected);
+    }
+
+    static PackageSource Source(const string &path, const Json &record, const string &name, const string &version) {
         auto url = record.Str("url"), oid = record.Str("commit");
-        if (record.Str("name") != name || record.Str("version") != selected ||
+        if (record.Str("name") != name || record.Str("version") != version ||
             !RegistryUrl(url) || GitObjectFormat(oid).empty() || GitObjectFormat(oid) != record.Str("objectFormat"))
             throw CompileError { cat("invalid release identity in ", path) };
         return GitPackageSource(url, oid);

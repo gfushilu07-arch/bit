@@ -186,6 +186,17 @@ def check(bit, work, server, fmt):
     assert not list(cache.rglob("*.tmp"))
     saved = lock.read_bytes()
     server.visits.clear()
+    # The resolver can prime discovery. Only the original index is queried
+    # online, even though the replica advertises a newer version.
+    def discover(*args):
+        return json.loads(cli("search", "dep", "--registry", "team", "--json", *args))
+    cached = discover("--offline")
+    assert not server.visits and cached["indexCommit"] == current
+    found = discover()
+    assert found["results"][0]["version"] == "1.4.1"
+    assert found == dict(cached, freshness="online") and order() == ["index.git"]
+    assert lock.read_bytes() == saved
+    server.visits.clear()
     cli("lock", "--update", "dep")
     assert order() == ["index.git"] and lock.read_bytes() == saved
     server.offline.add("index.git")
@@ -266,6 +277,8 @@ def check(bit, work, server, fmt):
     verify_after_withdrawal()
     route("stale.git", allow=False)
     cli("lock", "--update", "dep", error=b"confirmed snapshot")
+    cli("info", "dep", "--registry", "team", error=b"confirmed snapshot")
+    assert discover("--offline")["indexCommit"] == withdrawn
     assert not server.visits
     assert "no new selections" in cli("registry", "mirror", "list")
     server.offline.update(("index.git", "stale.git"))

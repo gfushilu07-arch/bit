@@ -340,6 +340,77 @@ source files differ or extra files are present. An online `bit fetch` can
 publish a clean checkout alongside the old one. The editor only reads the
 cache and refreshes the project after a saved lock change.
 
+### Finding packages in one Git index
+
+Use a source-built `bit`. Choose one index with `--index URL` or an alias
+from a manifest with `--registry ALIAS`. There is no default registry.
+The driver fetches index metadata and matches names locally. Neither command
+fetches package sources, runs package builds, reads the lock or edits a project.
+For API declarations and examples in a locked project, use `bit doc`.
+
+Try both lookup methods from the Sunbit checkout with a disposable local
+index. The setup step also creates two already locked sample applications.
+
+```sh
+demo=$(mktemp -d)
+export PATH="$PWD/build:$PATH"
+export SUNBIT_HOME="$demo/home"
+unset SUNBIT_CACHE_DIR
+python3 scripts/setup_pack_projects.py --registry --exe build/bit --out "$demo/projects"
+index=$(python3 -c 'import pathlib,sys;print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$demo/projects/index")
+bit search pack --index "$index"
+bit info packindex --registry team --project "$demo/projects/packstat/bit.project" --offline
+bit info packindex --index "$index" --version 1.0.0
+```
+
+Use the printed `bit add` command in a new application that needs the package.
+The explicit URL form uses the alias `index`. Change it if that name already
+identifies another source. A named registry preserves its alias and optional
+`--project` argument. Check the URL and compatibility before adding the exact
+version. Add `import packindex;` and run `bit lock` in the application.
+If the import already exists, `bit add` resolves it immediately. The resolver
+checks withdrawals again at selection time. A stale recommendation cannot
+install a replacement version.
+
+Search accepts a nonempty fragment of lowercase ASCII letters, digits and
+underscores. Exact names come first, then prefixes, then other substrings.
+Ties use alphabetical order. Each package shows its highest available stable
+version, or its highest withdrawn version if none remain. Details list
+versions in descending numeric order. Use `--version` for one exact version.
+Withdrawn versions are visible for historical reference. The suggested
+command uses the highest available version in the displayed details.
+`--limit N` accepts 1 through 100. Defaults are 10 packages and 100 versions.
+An empty search succeeds. Missing details and invalid input exit with code 1.
+
+Online requests follow the [same confirmation rules](#confirming-a-mirrored-index)
+as new selections. With `--offline`, the driver reads the last locally
+confirmed index for this URL in the selected cache. This view may miss
+recent withdrawals. If none is available, repeat without `--offline`.
+Changing the cache directory can require another online lookup.
+
+#### Reading package metadata from an agent or script
+
+Use the local index above. JSON format 1 includes the canonical registry,
+index commit, freshness (`online` or `offline-possibly-stale`), truncation
+flag and results. Each result contains `name`, `version`, `withdrawn`, `url`,
+`objectFormat` and `commit`. The `add` field is an argument array for an
+available detail result, otherwise null. Inspect the arguments before
+running them in your target project. The example only prints the proposal.
+
+```sh
+python3 - "$index" <<'PY'
+import json, subprocess, sys
+url = sys.argv[1]
+doc = json.loads(subprocess.check_output([
+    "bit", "info", "packindex", "--version", "1.0.0", "--index", url, "--json"
+]))
+assert doc["format"] == 1 and doc["registry"] == url and doc["freshness"] == "online"
+row, = doc["results"]
+if not row["withdrawn"] and doc["add"]:
+    print(row["url"], row["commit"], doc["add"])
+PY
+```
+
 ### Proposing a public Git release or withdrawal
 
 Ask an index maintainer to grant your SSH public key for the package in

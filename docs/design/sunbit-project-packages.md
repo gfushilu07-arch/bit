@@ -104,6 +104,22 @@ Git 2.51 的 [insteadOf](https://github.com/git/git/blob/v2.51.0/Documentation/c
 
 使用 [Git 2.52.0 的 ls-tree](https://github.com/git/git/blob/v2.52.0/Documentation/git-ls-tree.adoc) 在一个提交上同时读取发布和撤回路径。精确请求指定两个文件，范围请求指定两个目录。保留选中记录的对象号，直接读取该对象。macOS arm64 上对同一份含 25 个版本的本地索引运行热缓存 `bit lock --update dep`，用 Git Trace2 统计顶层 Git 进程。精确版本 `1.0.24` 从 11 次降到 10 次，范围 `^1.0.0` 从 12 次降到 10 次。两次更新前后的锁逐字节一致。回环回归还验证应用与测试两个包各一次目录读取。
 
+### 在一个索引内查包
+
+2026-12-14 · [SUNB-79](https://multica.ai/sunbit/issues/01a26eb7-641d-71d5-b2aa-75a48498230b) · [终端与 AI 使用示例](../packages.md#finding-packages-in-one-git-index) · [查询回归](../../test/registry_discovery.py)
+
+`bit search` 和 `bit info` 只接受一个显式索引 URL 或清单里的一个别名。别名解析使用现有清单校验，不要求入口文件或锁可用。没有默认站点。查询词只在本机匹配。两个命令都不读取包源码、运行构建或改动清单与锁。未知版本的兼容性由应用测试判断。
+
+| 设计对照 | Sunbit 的选择 |
+| --- | --- |
+| [Cargo 0.91.0 search](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/commands/cargo-search.md) 默认返回 10 项，最多 100 项。[同版索引](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/reference/registry-index.md)单独记录撤回。 | 搜索沿用这两个数量限制。详情默认最多 100 个版本，单个历史版本可以精确查询。撤回版本没有添加命令。 |
+| [Go 1.25.0 list](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/list/list.go)提供结构化版本列表。[crates.io 团队 2026 年 7 月记录](https://blog.rust-lang.org/2026/07/13/crates-io-development-update/)讨论了避免每次请求重复计算的问题。 | 文本和 JSON 共用有序结果。复用已经确认的 Git 对象，不引入数据库或搜索服务。Git 索引没有描述字段，结果只展示实际记录。 |
+| [Git 2.52.0 ls-tree](https://github.com/git/git/blob/v2.52.0/Documentation/git-ls-tree.adoc)支持递归列目录和零字节分隔。[cat-file --batch](https://github.com/git/git/blob/v2.52.0/Documentation/git-cat-file.adoc)按对象回应类型、字节数和内容。 | 搜索一次遍历 `packages` 和 `yanked`，详情将路径限定到包名或版本。按数字分段比较版本。确定展示范围后，复用同一 Git 进程按需读取并校验记录。每条记录上限 1 MiB。输出数量受限，全索引搜索仍需读取所有记录的路径。 |
+
+每个规范 URL 的缓存目录中，`last-confirmed` 只记录最近一次确认并通过索引格式检查的提交号。按 URL 串行确认并原子更新文件。离线读取只接受完整提交号，在对应裸库再次核对提交、格式和展示记录，标记为 `offline-possibly-stale`。从旧工具链升级后首次查询可能需要先联网。查包不会为安装固定任何选择。[锁文件研究 v3](https://arxiv.org/abs/2505.04834v3)讨论了依赖解析与锁定的关系。这里按现有规则，在实际解析新依赖时重新检查撤回。未导入的声明仍然不取源码。
+
+在 macOS arm64、Git 2.52.0 上运行 `python3 -I test/registry_discovery.py --exe build/bit`。同一热索引有 125 个匹配名称，返回 1 项和 100 项均记录 6 次顶层 Git 调用。各含一次目录遍历和一次批量读取。两份独立工程分别用文本命令和 JSON 参数添加精确版本、导入、锁定，离线 JIT 和原生测试通过。再测查询后撤回，应用已有导入时 `bit add` 失败，先声明后导入时 `bit lock` 失败。两次失败均保留命令执行前的清单和锁。镜像、仅镜像和两种 Git 对象格式的线上路径由[本机 HTTPS 回归](../../test/registry_index.py)覆盖。
+
 ### 已锁源码和递归子模块
 
 2026-12-14 · [SUNB-75](https://multica.ai/sunbit/issues/01a26eb5-4d50-71ff-848e-24c3124f7c94) · [使用说明](../packages.md#projects-with-git-submodules)

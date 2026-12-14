@@ -60,6 +60,7 @@
 #include "project_mirror.h"
 #include "project_git.h"
 #include "project_registry.h"
+#include "project_discovery.h"
 #include "project_proposal.h"
 #include "project_lock.h"
 #include "project_deps.h"
@@ -1066,6 +1067,21 @@ nothing.
 
 Options:
 )", projectoption, COMPILEOPTIONS);
+    if (sunbit_driver && (topic == "search" || topic == "info")) {
+        bool info = topic == "info";
+        return cat(info ? "usage: bit info NAME [--version V]" : "usage: bit search QUERY",
+                   " (--index URL | --registry ALIAS) [--project FILE] [--limit N] [--json] [--offline]\n\n",
+                   info ? "Show releases and an exact bit add command for an available version.\n"
+                        : "Find packages by exact name, prefix or substring in one Git index.\n",
+                   "Reads metadata only. A listed version does not establish compatibility.\n"
+                   "  --index URL          Query this explicit Git index URL.\n"
+                   "  --registry ALIAS     Use an index declared by this project.\n"
+                   "  --project FILE       Manifest for --registry (default: bit.project).\n",
+                   info ? "  --version V          Inspect an exact MAJOR.MINOR.PATCH release.\n" : "",
+                   "  --limit N            Maximum results, 1..100 (default: ", info ? "100" : "10", ").\n"
+                   "  --json               Output format 1, with bit add arguments when available.\n"
+                   "  --offline            Use the last confirmed local index. It may be stale.\n");
+    }
     if (sunbit_driver && (topic == "publish" || topic == "yank")) {
         bool publish = topic == "publish";
         return cat("usage: bit ", topic, " NAME --index URL --version V ",
@@ -1412,6 +1428,8 @@ static string DriverText(string text) {
                                                   "  upgrade    Preview and verify a dependency update.\n"
                                                   "  cache      Show or set the shared cache directory.\n"
                                                   "  registry   Manage user Git mirror settings.\n"
+                                                  "  search     Find packages in one Git index.\n"
+                                                  "  info       Inspect a package's releases and sources.\n"
                                                   "  publish    Prepare a signed Git release proposal.\n"
                                                   "  yank       Prepare a signed withdrawal proposal.\n" : "");
     substitute("@cacheenv@", sunbit_driver ? "  SUNBIT_CACHE_DIR  Override the saved cache directory with an absolute path.\n" : "");
@@ -1553,7 +1571,8 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
 // The commands, in the order the help lists them.
 static vector<string> DriverVerbs() {
     vector<string> verbs { "run", "build", "check", "fetch" };
-    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "doc", "vendor", "upgrade", "add", "remove", "cache", "registry", "publish", "yank" });
+    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "doc", "vendor", "upgrade",
+                                                 "add", "remove", "cache", "registry", "search", "info", "publish", "yank" });
     verbs.insert(verbs.end(), { "format", "toolchain", "version", "lsp", "completion", "help" });
     return verbs;
 }
@@ -2022,6 +2041,8 @@ int Main(int argc, char **argv) {
             printf("goose %s (runtime %s)\n", CompilerVersion(), RuntimeVersion().c_str());
         return 0;
     }
+    if (verb == "search" || verb == "info")
+        return RunRegistryQuery(verb, vector<string>(argv + firstarg, argv + argc));
     if (verb == "publish" || verb == "yank")
         return RunProposal(exe, verb, vector<string>(argv + firstarg, argv + argc));
     if (verb == "registry") return RunRegistry(vector<string>(argv + firstarg, argv + argc));
