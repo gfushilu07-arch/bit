@@ -687,6 +687,12 @@ the lock. Registries without a matching rule keep their current behavior.
   Existing locked fetches need only the source. After `bit fetch --locked`,
   use `bit check --locked --offline` to work without either index.
 
+Index operators can [audit replicas and restore the signed index](design/sunbit-registry-recovery.md#官方索引的同步切换和恢复)
+with `scripts/registry_replicas.py` and `scripts/verify_registry_restore.py --index-only`.
+The local report suggests a route only for matching replicas. It never
+changes your settings. Check source availability separately using
+`bit fetch --locked` in a fresh cache.
+
 #### Projects with Git submodules
 
 Each submodule needs a separate source rule. For instance, if

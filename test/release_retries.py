@@ -68,9 +68,15 @@ def main():
                 rel = Path("examples", name, filename)
                 assert (staged / rel).read_bytes() == (ROOT / rel).read_bytes(), rel
         for name in ("setup_pack_projects.py", "check_registry.py", "registry_proposal.py", "registry-review.yml",
-                     "accept_registry.py", "public_registry_pre_receive.py", "verify_registry_restore.py"):
+                     "accept_registry.py", "public_registry_pre_receive.py", "verify_registry_restore.py",
+                     "registry_replicas.py"):
             rel = Path("scripts", name)
             assert (staged / rel).read_bytes() == (ROOT / rel).read_bytes(), rel
+
+        # Resolve imports with the packaged scripts alone, outside the source tree.
+        for name in ("registry_replicas.py", "verify_registry_restore.py"):
+            subprocess.run([sys.executable, "-I", staged / "scripts" / name, "--help"],
+                           cwd=staged, capture_output=True, timeout=20, check=True)
 
         # Use the installed layout and an existing directory at the final
         # destination to exercise a failed replacement on both Windows and POSIX.

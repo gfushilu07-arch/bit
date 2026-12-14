@@ -1,17 +1,42 @@
-"""Check a restored bare public index and its local source mirrors without fetching."""
+"""Verify a restored public index offline. By default also verify all local source mirrors."""
 import argparse
 import os
 from pathlib import Path
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_registry import check, git, snapshot
+from check_registry import NAME, check, git, public_sources, publisher_policy, snapshot
+
+
+def isolate():
+    # Do not inherit a caller's repository, alternate object stores or network transports.
+    for key in list(os.environ):
+        if key.upper().startswith("GIT_"):
+            del os.environ[key]
+    os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="",
+                      GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+
+
+def checkpoint_options(parser, required):
+    parser.add_argument("--confirmed-at", type=int, required=required, help="external main confirmation, Unix seconds")
+    parser.add_argument("--max-age", type=int, required=required, help="operator's confirmation lifetime in seconds")
+
+
+def check_age(confirmed, lifetime):
+    if confirmed is None or lifetime is None or lifetime <= 0:
+        raise ValueError("supply --confirmed-at and positive --max-age for index-only verification")
+    if not confirmed <= int(time.time()) < confirmed + lifetime:
+        raise ValueError("expired or future index confirmation")
 
 
 def inspect_mirror(repo):
-    if git(repo, "rev-parse", "--is-bare-repository").strip() != b"true":
+    actual = git(repo, "rev-parse", "--absolute-git-dir").rstrip(b"\r\n")
+    if (git(repo, "rev-parse", "--is-bare-repository").strip() != b"true"
+            or Path(os.fsdecode(actual)).resolve() != repo.resolve()):
         raise ValueError(f"expected a restored bare repository: {repo}")
     if (git(repo, "rev-parse", "--is-shallow-repository").strip() != b"false"
+            or (repo / "info/grafts").exists()
             or (repo / "objects/info/alternates").exists()
             or any((repo / "objects/pack").glob("*.promisor"))):
         raise ValueError(f"restore must have its own complete object database: {repo}")
@@ -19,24 +44,55 @@ def inspect_mirror(repo):
     return git(repo, "rev-parse", "--show-object-format").decode().strip()
 
 
-def verify(index, root, head, sources):
-    inspect_mirror(index)
-    tip = git(index, "rev-parse", "--verify", "refs/heads/main").decode().strip()
-    if git(index, "symbolic-ref", "HEAD").strip() != b"refs/heads/main" or tip != head:
+def require_main(index, head):
+    tip = git(index, "show-ref", "--verify", "--hash", "refs/heads/main").decode().strip()
+    if git(index, "symbolic-ref", "--no-recurse", "HEAD").strip() != b"refs/heads/main" or tip != head:
         raise ValueError(f"expected HEAD on main at recorded checkpoint {head}, found main at {tip}")
+
+
+def verify_index(index, root, head, *, metadata_only):
+    fmt = inspect_mirror(index)
+    require_main(index, head)
 
     # Compare full IDs with the external recovery record. A valid, older
     # branch could otherwise silently undo a withdrawal or an admin change.
-    history = git(index, "rev-list", "--first-parent", "--reverse", tip).decode().splitlines()
+    history = git(index, "rev-list", "--first-parent", "--reverse", head).decode().splitlines()
     if not history or history[0] != root:
         raise ValueError(f"history does not start at trusted root {root}")
-    if not git(index, "cat-file", "blob", f"{root}:publishers/_registry.allowed").strip():
+    if not publisher_policy(index, root, "_registry").strip():
         raise ValueError("empty initial administrator policy")
+    if metadata_only:
+        # Public submissions can only change policies, releases and withdrawals.
+        # Apply the same scope to the independently provisioned starting tree.
+        for path in git(index, "ls-tree", "-r", "-z", "--name-only", root).split(b"\0"):
+            if not path or path == b"registry.json" or path.startswith((b"packages/", b"yanked/")):
+                continue
+            if path.startswith(b"publishers/") and path.endswith(b".allowed"):
+                name = path[len(b"publishers/"):-len(b".allowed")].decode("ascii")
+                if name == "_registry" or (NAME.fullmatch(name) and publisher_policy(index, root, name).strip()):
+                    continue
+            raise ValueError(f"non-index path in trusted root: {path!r}")
     for base, successor in zip(history, history[1:]):
         # The receive hook checks one transition using the previous policy.
         check(index, successor, base, public=True)
 
-    releases, withdrawals = snapshot(index, tip)
+    releases, withdrawals = snapshot(index, head)
+    if metadata_only:
+        public_sources(releases)
+    require_main(index, head)
+    return fmt, history, releases, withdrawals
+
+
+def verify(index, root, head, sources, *, index_only=False, confirmed=None, lifetime=None):
+    if index_only:
+        check_age(confirmed, lifetime)
+    _, history, releases, withdrawals = verify_index(index, root, head, metadata_only=index_only)
+    summary = (f"Verified main {head} from {root}, {len(history) - 1} signed changes, "
+               f"{len(releases)} releases ({len(withdrawals)} withdrawn)")
+    if index_only:
+        check_age(confirmed, lifetime)
+        print(f"{summary}, index only, sources NOT verified")
+        return
     formats = {}
     verified = set()
     for (name, version), (url, fmt, oid) in sorted(releases.items()):
@@ -59,8 +115,7 @@ def verify(index, root, head, sources):
         except ValueError as error:
             raise ValueError(f"{name}@{version}: missing or unretained source {oid} in {repo}: {error}") from error
         verified.add((repo, oid))
-    print(f"Verified main {tip} from {root}, {len(history) - 1} signed changes, "
-          f"{len(releases)} releases ({len(withdrawals)} withdrawn), {len(verified)} source commits")
+    print(f"{summary}, {len(verified)} source commits")
 
 
 if __name__ == "__main__":
@@ -70,17 +125,19 @@ if __name__ == "__main__":
     parser.add_argument("--head", required=True, help="last acknowledged main commit at backup time")
     parser.add_argument("--source", nargs=2, action="append", default=[], metavar=("URL", "BARE_REPO"),
                         help="repeat for each exact source URL in the index")
+    parser.add_argument("--index-only", action="store_true", help="check metadata only, requires a fresh external checkpoint")
+    checkpoint_options(parser, required=False)
     args = parser.parse_args()
+    if args.index_only and args.source:
+        parser.error("--index-only cannot be combined with --source")
+    if not args.index_only and (args.confirmed_at is not None or args.max_age is not None):
+        parser.error("--confirmed-at and --max-age require --index-only")
     mirrors = {url: Path(path) for url, path in args.source}
     if len(mirrors) != len(args.source):
         parser.error("duplicate source URL")
-    # Do not inherit a caller's repository, alternate object stores or network transports.
-    for key in list(os.environ):
-        if key.upper().startswith("GIT_"):
-            del os.environ[key]
-    os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="",
-                      GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+    isolate()
     try:
-        verify(args.index, args.root, args.head, mirrors)
+        verify(args.index, args.root, args.head, mirrors, index_only=args.index_only,
+               confirmed=args.confirmed_at, lifetime=args.max_age)
     except (ValueError, OSError) as error:
         sys.exit(f"registry restore: {error}")
