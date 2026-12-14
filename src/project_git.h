@@ -88,9 +88,9 @@ inline bool OrdinaryGitIndex(string_view entries, size_t oid_size, bool &check_m
             GitObjectFormat(row.substr(9, oid_size)).empty() || row.substr(9 + oid_size, 3) != " 0\t")
             return false;
         auto mode = row.substr(2, 6);
+        // Only a gitlink pins a child. An empty .gitmodules can outlive it.
         if (mode == "160000") check_modules = true;
         else if (mode != "100644" && mode != "100755" && mode != "120000") return false;
-        if (row.substr(9 + oid_size + 3) == ".gitmodules") check_modules = true;
     }
     return true;
 }
@@ -140,8 +140,8 @@ inline bool CleanGitCheckout(const string &git, const string &dir, const Package
 // Git provides no portable structured error for an arbitrary fetch. Match
 // only complete, known failures for this endpoint or this exact object.
 // Extra diagnostics, translations and ambiguous failures all stop here.
-inline bool MirrorUnavailable(string output, const string &url, const string &oid) {
-    while (!output.empty() && (output.back() == '\r' || output.back() == '\n')) output.pop_back();
+inline bool MirrorUnavailable(string_view output, const string &url, const string &oid) {
+    while (!output.empty() && (output.back() == '\r' || output.back() == '\n')) output.remove_suffix(1);
     auto host = url.substr(8, url.find_first_of("/:", 8) - 8);
     return output == cat("fatal: remote error: upload-pack: not our ref ", oid) ||
            output == cat("fatal: unable to access '", url, "/': Could not resolve host: ", host);
@@ -218,7 +218,15 @@ inline string LockedGitRoot(const PackageSource &s, const string &name, const st
             dest = base + suffix;
         }
     }
-    if (!clean) {
+    auto require_entry = [&](const string &dir) {
+        auto entry = cat(dir, "/", name, ".goose");
+        std::error_code error;
+        if (!filesystem::is_regular_file(filesystem::path(entry), error))
+            throw CompileError { cat("missing package entry for ", name, " at ", oid) };
+    };
+    if (clean) {
+        require_entry(dest);
+    } else {
         if (package_nofetch)
             throw CompileError { missing };
         auto tmp = dest + ".tmp";
@@ -236,6 +244,7 @@ inline string LockedGitRoot(const PackageSource &s, const string &name, const st
             }
             if (!CleanGitCheckout(git, tmp, s, oid, mirror.has_value()))
                 throw CompileError { cat("checkout does not match locked commit ", oid) };
+            require_entry(tmp);
             if (auto err = RenamePath(tmp, dest)) throw CompileError { err.message() };
         } catch (CompileError &e) {
             RemoveTree(tmp);
@@ -243,7 +252,6 @@ inline string LockedGitRoot(const PackageSource &s, const string &name, const st
         }
     }
     cachekey = key + suffix;
-    if (!PathExists(cat(dest, "/", name, ".goose"))) throw CompileError { cat("missing package entry for ", name) };
     return PackageDir(dest);
 }
 

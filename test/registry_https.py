@@ -187,6 +187,30 @@ def check(bit, work):
                 visits.clear()
                 run(bit, "lock", error=b"submodule" if feature == "submodule" else b"filter")
                 assert lock.read_bytes() == saved and set(visits) == {"copy.git"}, visits
+            # A failed package entry check must not publish the checkout.
+            git("reset", "-q", "--hard", oid)
+            git("mv", "dep.goose", "other.goose")
+            for case in ("missing", "directory"):
+                if case == "directory":
+                    (copy / "dep.goose").mkdir()
+                    (copy / "dep.goose/extra").write_bytes(b"no entry here")
+                    git("add", "dep.goose")
+                git("commit", "-qm", case)
+                missing = git("rev-parse", "HEAD")
+                manifest.write_text(original.replace(oid, missing))
+                run(bit, "lock", error=b"missing package entry")
+                assert lock.read_bytes() == saved
+                assert not any(p.is_dir() for p in (work / "home/pkg/locked").glob(f"*/*/sha1/{missing}*"))
+
+            # The last submodule can be deleted while the metadata file remains.
+            git("reset", "-q", "--hard", oid)
+            (copy / ".gitmodules").write_text("# no active gitlinks\n")
+            git("add", ".gitmodules")
+            git("commit", "-qm", "no gitlinks")
+            manifest.write_text(original.replace(oid, git("rev-parse", "HEAD")))
+            run(bit, "lock")
+            run(bit, "check", "--locked", "--offline")
+            print("Cache: invalid entries refused before publication, metadata without gitlinks accepted")
             print("HTTPS: verified copy, redirects and 403 stopped, missing commit retried in order, warm cache offline")
         finally:
             server.shutdown()

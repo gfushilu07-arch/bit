@@ -70,6 +70,8 @@ Git 2.51 的 [insteadOf](https://github.com/git/git/blob/v2.51.0/Documentation/c
 
 用 [设置回归](../../test/registry_settings.py) 验证两进程写入、缓存换盘、中文目录、畸形设置和原锁重用。[HTTPS 回归](../../test/registry_https.py) 使用临时证书、回环服务和 Git 自带的 `http-backend`，记录实际路径和顺序，覆盖仅镜像、显式回源、同名标签、HTTP 302、403、旧协议和热缓存。公网部署及完整子模块支持不在本次验证范围。
 
+复审发现缺少入口的版本在报错前已进入正式缓存，删除最后一个子模块后遗留的 `.gitmodules` 也会导致正常镜像被误拒。现行实现要求发布前存在普通文件形式的包入口，命中旧缓存时也会复查。按 [Git 2.51 子模块对象模型](https://github.com/git/git/blob/v2.51.0/Documentation/gitsubmodules.adoc)，是否存在子模块由索引中模式为 `160000` 的 gitlink 决定。HTTPS 回归分别检查缺失入口、同名目录和仅保留元数据三种情形。
+
 ### 参考与取舍
 
 [Cargo 0.91.0 的替代源约束](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/reference/source-replacement.md)要求替代源内容等价。[SwiftPM SE-0219](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0219-package-manager-dependency-mirroring.md)已在 Swift 5.0 实现按依赖设置镜像。Sunbit 把传输选择留给用户，锁继续记录规范来源。[Go 团队的模块镜像实践](https://go.dev/blog/module-mirror-launch)说明保留历史源码和校验内容的用途，本轮复用 Git 对象及独立副本，无需额外代理服务。[Gibb 等的依赖解析模型 v5](https://arxiv.org/abs/2602.18602v5)和 [Gamage 等的锁文件研究 v3](https://arxiv.org/abs/2505.04834v3)为预印本。这里分别检验选版、锁的字节复现和应用自身行为，不以版本范围推断程序兼容性。
