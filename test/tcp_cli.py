@@ -87,7 +87,11 @@ def check_native_driver(exe, base, cc, extra=(), *, stop_owner=False):
                 env.pop("SUNBIT_TEST_WRITE_UNKNOWN", None)
                 if unknown:
                     env["SUNBIT_TEST_WRITE_UNKNOWN"] = "1"
-                expected = f"{line}\nclosed\nCancelled {{ 1 }}\n{line}\nclosed\nCompleted {{ 7 }}\n"
+                all_line = "failure -55 0 Progress.Unknown" if unknown else "interrupted 2 1"
+                expected = "Completed { true }\n"
+                for progress in (line + "\n", all_line + "\n", ""):
+                    expected += (f"{progress}closed\nCancelled {{ 1 }}\n"
+                                 f"{progress}closed\nCompleted {{ 7 }}\n")
                 code, out, err = tc.run_capture([app], env=env, timeout=10)
                 if code or out != expected or err:
                     raise RuntimeError(f"committed TCP write at -O{level}: exit {code}\n{out}{err}")
@@ -112,7 +116,8 @@ if __name__ == "__main__":
             version = check_native_driver(args.exe, Path(tmp), tc.test_cc(os.environ.get("GOOSE_CC")),
                                           stop_owner=args.check_stop_owner)
             print(f"Verified libuv {version} from the packaged static library")
-            for fixture in ("async_io/tcp_backlog", "async_io/tcp_deadline", "codegen/async_failure_report"):
+            for fixture in ("async_io/tcp_backlog", "async_io/tcp_deadline", "async_io/tcp_exact",
+                            "codegen/async_failure_report"):
                 original = repo / "test" / (fixture + ".goose")
                 entry = Path(shutil.copy2(original, Path(tmp) / original.name))
                 name = entry.stem

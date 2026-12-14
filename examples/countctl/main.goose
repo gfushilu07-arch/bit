@@ -39,30 +39,39 @@ async fn exchange(peer: linear net::Socket) -> i64 {
     var sent: i64 = 0;
     while sent < payload.len {
         let end = min(sent + 4096, payload.len);
-        match await net::write_some(peer, payload[sent..end]) {
-            Written n => {
-                if n.count <= 0 || n.count > end - sent { return error("invalid write progress"); }
-                sent += n.count;
+        match await net::write_all(peer, payload[sent..end]) {
+            Written n => { sent += n.count; },
+            WriteError e => {
+                write_stderr(str("countctl: write failed (", e.code, "), confirmed ", sent + e.confirmed, " bytes\n"));
+                match e.progress {
+                    Unknown => { write_stderr("countctl: final write progress unknown\n"); },
+                    Known => {},
+                }
+                return -1;
             },
-            WriteError e => { write_stderr(str("countctl: write failed (", e.code, ")\n")); return -1; },
+            NoProgress => { return error("write made no progress"); },
+            InvalidSize => { return error("invalid write size"); },
+            Interrupted => { return -1; },
         }
     }
     if await net::shutdown_write(peer) < 0 { return error("cannot finish request"); }
-    var bytes: u8[4] = [0; 4];
-    var used:  i64   = 0;
-    loop {
-        match await net::read_some(peer, 5 - used) {
-            Data part => {
-                if part.len > 4 - used { return error("extra bytes in reply"); }
-                for i in part.len { bytes[used + i] = part.bytes[i]; }
-                used += part.len;
-            },
-            Eof => { break; },
-            ReadError e => { write_stderr(str("countctl: read failed (", e.code, ")\n")); return -1; },
-        }
+    let reply = await net::read_exact<u8[4]>(peer);
+    match reply.status {
+        Complete => {},
+        Eof => { return error("incomplete reply: no bytes"); },
+        Truncated => { return error("incomplete reply: truncated count"); },
+        ReadError e => { write_stderr(str("countctl: read failed (", e.code, ")\n")); return -1; },
+        InvalidSize => { return error("invalid reply size"); },
     }
-    if used != 4 { return error("incomplete reply"); }
-    let value = binary::u32be(bytes, 0);
+    // A complete count alone does not terminate the reply.
+    let tail = await net::read_exact<u8[1]>(peer);
+    match tail.status {
+        Complete => { return error("extra bytes in reply"); },
+        Eof => {},
+        ReadError e => { write_stderr(str("countctl: read failed (", e.code, ")\n")); return -1; },
+        _ => { return error("invalid EOF check"); },
+    }
+    let value = binary::u32be(reply.bytes, 0);
     if value == 4294967295 { return error("server rejected the file"); }
     if value != sent { return error("server returned a different byte count"); }
     return value;
@@ -110,6 +119,10 @@ fn main() {
             if !flush_stdout_checked() { exit(1); }
         },
         Failed e => { write_stderr(str("countctl: task failed (", e.code, ")\n")); exit(1); },
-        Cancelled => { error("request timed out"); exit(1); },
+        Cancelled c => {
+            if c.reason == task::DEADLINE { error("request timed out"); }
+            else { error("request cancelled"); }
+            exit(1);
+        },
     }
 }

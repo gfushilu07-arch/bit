@@ -9,6 +9,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -76,6 +77,30 @@ def exercise(command, cwd, env):
             raise AssertionError((command, proc.returncode, out, err))
 
 
+def check_physical_closes(bit, project, root, env, include):
+    """Measure one listener plus each accepted connection, excluding the OS backlog."""
+    from countd_stop import dispatch
+    sys.path.insert(0, str(PROJECT.parents[1] / "scripts"))
+    import toolchain as tc
+
+    cc = tc.test_cc(os.environ.get("GOOSE_CC"))
+    program = root / "counted.c"
+    probe = root / ("counted" + tc.EXE_SUFFIX)
+    driver = Path(__file__).resolve().parent / "runtime/fixtures/tcp_close_counts.c"
+    subprocess.run([bit, "-O2", "--standalone", "--offline", "-o", program, project / "main.goose"], cwd=root,
+                   env=env, check=True, timeout=120)
+    inc = "/I" if cc.style == "msvc" else "-I"
+    ok, log = cc.compile([program, driver], probe, opt=2, extra=[inc + str(include.resolve())],
+                         libs=tc.async_driver_link(bit, cc))
+    if not ok:
+        raise RuntimeError(log)
+    dispatch("concurrent", [probe], root, standalone_environment())
+    counts = (root / "tcp-counts.txt").read_text(encoding="ascii").splitlines()
+    if counts != ["6 6 6", "45 45 45"]:
+        raise AssertionError(f"TCP opens, closes and callbacks: {counts}")
+    print(f"countd TCP opens, closes and callbacks: {counts}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
@@ -83,6 +108,7 @@ def main():
     parser.add_argument("--target", choices=RELEASE_TARGETS, help="verify the architecture of each native output")
     parser.add_argument("--check-concurrency", action="store_true", help="require bounded concurrent acceptance")
     parser.add_argument("--check-stop", action="store_true", help="require graceful OS stop, cleanup and handler release")
+    parser.add_argument("--uv-include", type=Path, help="also count physical TCP closes with the matching libuv headers")
     parser.add_argument("--observe-stop", action="store_true", help="report native POSIX SIGTERM behavior")
     args = parser.parse_args()
     bit = args.exe.resolve()
@@ -131,6 +157,8 @@ def main():
             dispatch("lifecycle", [probe], root, native_env)
             dispatch("lifecycle", [bit, "run", "--offline", "-O2", fixture], root, env)
             print("Native and JIT: repeated signals, cancellation and restored process dispositions verified")
+        if args.uv_include:
+            check_physical_closes(bit, project, root, env, args.uv_include)
         if args.observe_stop and os.name == "posix":
             with server([binary], root, native_env) as (proc, _):
                 proc.send_signal(signal.SIGTERM)

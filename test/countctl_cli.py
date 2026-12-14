@@ -125,12 +125,17 @@ def suite(cmd, env, work, service):
     wire_case(cmd, env, work, source, data, [expected], hostname="localhost")
     for reply, error in [
         ([expected[:1], expected[1:3], expected[3:]], None),
+        ([bytes([byte]) for byte in expected], None),
+        ([], b"incomplete reply"),
         ([expected[:3]], b"incomplete reply"),
+        ([expected + b"x"], b"extra bytes"),
+        ([expected + expected], b"extra bytes"),
         ([expected, b"x"], b"extra bytes"),
         ([b"\xff" * 4], b"server rejected"),
         ([bytes(4)], b"different byte count"),
     ]:
         wire_case(cmd, env, work, source, data, reply, error)
+    wire_case(cmd, env, work, source, data, [expected[:2]], b"request timed out", hold_open=True)
     for hostname in (None, "localhost"):
         wire_case(cmd, env, work, source, data, [expected], b"request timed out",
                   hold_open=True, hostname=hostname)

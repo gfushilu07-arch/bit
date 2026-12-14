@@ -81,6 +81,10 @@ def check(bit, work):
     assert read["params"][-1]["optional"] and read["returns"] == ["i64"]
     assert std("channel", "bounded")[0]["returns"] == ["linear Sender<T>", "linear Receiver<T>"]
     assert len(std("net", "net::connect")) == 2
+    for operation in ("read_exact", "write_all"):
+        variants = std("net", operation)
+        assert len(variants) == 2 and all(v["params"][0]["type"] == "const Socket&" for v in variants)
+        assert sorted(len(v["generics"]) for v in variants) == [0, 1]
     assert len(std("file", "Reader")) == 1
     joins = std("path", "join")
     assert len(joins) == 2 and all(i["returns"] == ["u8[>..]", "bool"] for i in joins)
@@ -90,6 +94,7 @@ def check(bit, work):
     assert command("run", "path_example.goose").splitlines() == [b"app/bit.project"]
     for module, hidden in (("file", "native_open"), ("file", "finish_open"), ("file", "Reader.token"),
                            ("task", "enter"), ("channel", "message_width"), ("net", "backend"),
+                           ("net", "reading_exact"), ("net", "writing_all"), ("net", "collect_into"),
                            ("io", "backend")):
         assert not run(env, work, bit, "doc", "--std", module, hidden, "--json", error=b"no visible declaration")
 

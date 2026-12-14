@@ -203,6 +203,10 @@ async fn reading(domain: u64, id: u64, max: i64) -> io::ReadResult {
 }
 fn read_some(socket: const Socket&, max: i64 = 4096) { return reading(socket.domain, socket.ticket, max); }
 
+fn copy_bytes(dst: u8[:], src: const u8[:]) {
+    for i in src.len { dst[i] = src[i]; }
+}
+
 struct Payload { bytes: u8[4096] = [0; 4096], size: i64 }
 async fn writing(domain: u64, id: u64, payload: Payload) -> WriteResult {
     start_socket(backend(), WRITE, domain, id, payload.bytes, payload.size);
@@ -215,7 +219,7 @@ async fn writing(domain: u64, id: u64, payload: Payload) -> WriteResult {
 }
 fn write_some(socket: const Socket&, bytes: const u8[:]) {
     var copy = Payload { size: bytes.len };
-    if bytes.len <= 4096 { for i in bytes.len { copy.bytes[i] = bytes[i]; } }
+    if bytes.len <= copy.bytes.len { copy_bytes(copy.bytes, bytes); }
     return writing(socket.domain, socket.ticket, copy);
 }
 
@@ -226,3 +230,98 @@ async fn shutting_down(domain: u64, id: u64) -> i64 {
     return finish(unknown);
 }
 fn shutdown_write(socket: const Socket&) { return shutting_down(socket.domain, socket.ticket); }
+
+// The first count bytes are valid even after truncation or a read error.
+enum ExactStatus { Complete, Eof, Truncated, ReadError { code: i64 }, InvalidSize }
+struct ExactRead<B> { bytes: B, count: i64 = 0, status: ExactStatus = ExactStatus.Complete }
+
+// The ABI writes into a whole 4096-byte block. Keep this scratch array
+// local to collection so it never becomes a field of a suspended frame.
+fn collect_into(dst: u8[:]) -> i64 {
+    var block_bytes: u8[4096] = [0; 4096];
+    let n = collect(block_bytes);
+    if n > 0 { copy_bytes(dst, block_bytes[..n]); }
+    return n;
+}
+
+async fn reading_exact<B>(domain: u64, id: u64, size: i64) -> ExactRead<B> {
+    var result = ExactRead<B> { bytes: default<B>() };
+    if size < 0 || size > result.bytes.len {
+        result.status = ExactStatus.InvalidSize;
+        return result;
+    }
+    while result.count < size {
+        start_socket(backend(), READ, domain, id, "", min(4096, size - result.count));
+        await task::io_wait();
+        let n = collect_into(result.bytes[result.count..size]);
+        if n < 0 {
+            result.status = ExactStatus.ReadError { code: n };
+            break;
+        }
+        if n == 0 {
+            result.status = if result.count == 0 { ExactStatus.Eof } else { ExactStatus.Truncated };
+            break;
+        }
+        result.count += n;
+    }
+    return result;
+}
+
+// Fill a fixed byte array without consuming bytes from the next frame.
+// Supply u8[N] for B. A shorter size can be specified at run time.
+fn read_exact<B>(socket: const Socket&, size: i64 = default<B>().len) {
+    return reading_exact<B>(socket.domain, socket.ticket, size);
+}
+
+// Read exactly size bytes into a 4096-byte result.
+fn read_exact(socket: const Socket&, size: i64) {
+    return reading_exact<u8[4096]>(socket.domain, socket.ticket, size);
+}
+
+enum WriteAllResult {
+    Written { count: i64 },
+    WriteError { code: i64, confirmed: i64, progress: Progress },
+    NoProgress { count: i64 },
+    Interrupted { count: i64, reason: i64 },
+    InvalidSize,
+}
+
+// Keep the last committed write visible until the owner's await takes
+// the result. A partial completion is acknowledged here only if continuing.
+async fn writing_all<B>(domain: u64, id: u64, data: B, size: i64) -> WriteAllResult {
+    if size > data.len { return WriteAllResult.InvalidSize; }
+    var sent: i64 = 0;
+    while sent < size {
+        let request = min(4096, size - sent);
+        start_socket(backend(), WRITE, domain, id, data[sent..], request);
+        await task::io_wait();
+        var unknown: u8 = 0;
+        let n = finish(unknown);
+        if n < 0 {
+            var progress: Progress = Progress.Unknown;
+            if unknown == 0 { progress = Progress.Known { count: sent }; }
+            return WriteAllResult.WriteError { code: n, confirmed: sent, progress: progress };
+        }
+        if n == 0 || n > request { return WriteAllResult.NoProgress { count: sent }; }
+        sent += n;
+        if sent < size {
+            let reason = task::cancel_reason();
+            if reason != 0 { return WriteAllResult.Interrupted { count: sent, reason: reason }; }
+            write_delivered();
+        }
+    }
+    return WriteAllResult.Written { count: sent };
+}
+
+// Copy the input before suspension. B is the chosen fixed u8[N] capacity.
+// Only a confirmed partial write advances the offset for another submission.
+fn write_all<B>(socket: const Socket&, bytes: const u8[:]) {
+    var data = default<B>();
+    if bytes.len <= data.len { copy_bytes(data, bytes); }
+    return writing_all(socket.domain, socket.ticket, data, bytes.len);
+}
+
+// Write one slice of at most 4096 bytes, retrying known short writes.
+fn write_all(socket: const Socket&, bytes: const u8[:]) {
+    return write_all<u8[4096]>(socket, bytes);
+}

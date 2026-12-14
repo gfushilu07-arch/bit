@@ -84,6 +84,7 @@ inline void TypeCheck::CheckResourceUses() {
             if (application && (IOFunction(sf, "open_reader") || IOFunction(sf, "create_new")) && use != AwaitOperand)
                 Error(n, cat(sf->qname, " must be awaited to receive its owned result"));
             bool netborrow = NetFunction(sf, "accept") || NetFunction(sf, "read_some") ||
+                             NetFunction(sf, "read_exact") || NetFunction(sf, "write_all") ||
                              NetFunction(sf, "write_some") || NetFunction(sf, "shutdown_write");
             if (application && (netborrow || NetFunction(sf, "listen") || NetFunction(sf, "connect")) && use != AwaitOperand)
                 Error(n, "a network operation must be awaited by its owner");

@@ -426,7 +426,8 @@ struct CoroutineLowering {
             done->stmts.push_back(Write(l, target, result));
         }
         auto childfn = childtype->struc->st->coroframe->sf;
-        if (tc.NetFunction(childfn, "writing") || tc.IOFunction(childfn, "writing")) {
+        if (tc.NetFunction(childfn, "writing") || tc.NetFunction(childfn, "writing_all") ||
+            tc.IOFunction(childfn, "writing")) {
             auto delivered = ast.New<Call>(l, Id(l, tc.IOFunction(childfn) ? "io::write_delivered" : "net::write_delivered"));
             delivered->scopeop = true;
             done->stmts.push_back(delivered);

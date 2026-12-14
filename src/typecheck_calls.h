@@ -419,7 +419,8 @@ inline void TypeCheck::AddParamDefaults(Call *c, MatchInfo &best, vector<Node *>
 // standard modules have private drivers, never a user namespace of that name.
 inline bool PublicNetCall(string_view name) {
     static const set<string_view> api = { "listen", "accept", "connect", "local_addr", "close", "read_some",
-                                          "write_some", "shutdown_write", "ipv4", "ipv6", "loopback", "parse_ip" };
+                                          "write_some", "read_exact", "write_all", "shutdown_write",
+                                          "ipv4", "ipv6", "loopback", "parse_ip" };
     return api.contains(name);
 }
 inline bool PublicIOCall(string_view name) {

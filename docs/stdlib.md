@@ -1597,6 +1597,54 @@ to a `u32` interface index. Its default is zero. Hostnames, interface
 names, whitespace, URI brackets and appended IPv4 ports fail parsing.
 Parsing performs no DNS lookup or socket I/O.
 
+## TCP frame transfers
+
+Import `net`. Register `defer net::close(take peer);` before waiting on
+a `linear net::Socket`. Its owner must directly await each operation.
+
+```goose
+let reply = await net::read_exact<u8[4]>(peer);
+match reply.status {
+    Complete => { print(reply.bytes); },
+    Eof => { print("empty stream"); },
+    Truncated => { print("short frame ", reply.count); },
+    ReadError e => { print("read error ", e.code, " after ", reply.count); },
+    InvalidSize => { print("invalid frame size"); },
+}
+```
+
+`read_exact(peer, n)` returns an `ExactRead<u8[4096]>` after the await.
+`read_exact<u8[N]>(peer)` fills exactly N bytes. A second argument can
+select a smaller count. Only `bytes[..count]` is valid, including on
+truncation and errors. EOF before the first requested byte yields `Eof`.
+EOF after a prefix yields `Truncated`. A read never requests beyond
+the current frame. A protocol that requires EOF must check it separately.
+
+`write_all(peer, bytes)` copies up to 4096 bytes before suspension.
+`write_all<u8[N]>(peer, bytes)` selects a different capacity. Both
+return `WriteAllResult` after the await.
+
+| Variant | Meaning |
+| --- | --- |
+| `Written` | The local transport accepted all `count` bytes. Peer receipt is a separate protocol concern. |
+| `WriteError` | `code` is the raw error. `confirmed` bytes were accepted. `progress` is either the exact total `Known(count)` or `Unknown` if the last submission may have sent more. Never replay an uncertain suffix automatically. |
+| `NoProgress` | A nonempty request returned zero or an invalid count. The loop stopped at the last confirmed `count`. |
+| `Interrupted` | Cancellation met a committed short write. Observe `count` and `reason` synchronously. Cancellation continues at the next checkpoint. |
+| `InvalidSize` | The slice exceeds the chosen capacity. No write was submitted. |
+
+Both operations succeed immediately for zero bytes. Negative or oversized
+read lengths return `InvalidSize` without reading. Each host request is at
+most 4096 bytes, even for larger arrays. Choose a bounded frame size or send
+a stream in blocks. A larger N also increases task storage. `read_some`
+and `write_some` remain available for a single operation.
+
+A deadline covers the enclosing async scope. A cancelled wait propagates
+`task::Outcome.Cancelled` with reason `task::REQUESTED` or `task::DEADLINE`.
+A committed write can first deliver the last known result, including an
+error with unknown progress. Connection errors still use `OpenError`.
+See [countctl](../examples/countctl/main.goose) and the
+[design and verification notes](design/sunbit-tcp-transfers.md).
+
 ## Connecting to a hostname
 
 `await net::connect(name, port)` takes a byte slice and a `u16` port. It

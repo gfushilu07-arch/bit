@@ -140,7 +140,11 @@ jobs:
           python test/project_test_timeout.py --exe "$compiler"
           python test/candidate_bytecount.py --exe "$compiler"
           python bench/countd/check_sampler.py
-          python test/countd_service.py --exe "$compiler" --check-stop --check-concurrency
+          countd_flags=(--check-stop --check-concurrency)
+          if [ "$RUNNER_OS" = macOS ]; then
+            countd_flags+=(--uv-include build/_deps/sunbit_libuv-src/include)
+          fi
+          python test/countd_service.py --exe "$compiler" "${countd_flags[@]}"
           python test/countctl_cli.py --exe "$compiler"
           python test/dir_entries.py --exe "$compiler"
           python test/process_capture.py --exe "$compiler"

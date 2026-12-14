@@ -118,6 +118,8 @@ Sunbit C1 支持顶层手动协程。声明 `coro fn f(...) yields Y -> R`，调
 
 可用 `net::listen`、`accept` 和 `connect` 在所属执行器中领取 `linear net::Listener` 或 `linear net::Socket`。在等待前登记 `defer net::close(take peer);`，读、写与半关闭直接 await。写的成功结果带有实际字节数，已提交的写遇到取消时先交付进度，随后在下个检查点传播取消。[TCP 接口及验收](design/sunbit-coroutines.md#c4-的-tcp-接口)
 
+源码版支持由套接字持有者直接等待 `net::read_exact<u8[4]>(peer)` 与 `net::write_all(peer, bytes)`。定长读保留有效前缀，区分空流与中途截断。完整写只在已知短写时发送剩余字节，进度未知时报告已确认前缀。默认容量为 4096 字节，显式指定固定数组类型可跨多个宿主请求。旧的单次读写仍可用。新接口和新版 `countctl` 需要配套的源码版编译器与标准库，工程锁格式保持不变。[标准库接口](stdlib.md#tcp-frame-transfers) · [设计与验证](design/sunbit-tcp-transfers.md)
+
 系统服务可在真实执行器中用 `io::enable_stop()` 订阅运维停止通知，再 `await io::wait_stop()`。POSIX 支持 SIGINT/SIGTERM，Windows 支持控制台 Ctrl+C/Ctrl+Break。执行器退出时撤销订阅。四平台下载件从 `snapshot-cad2e06` 起通过此接口的停机与清理验收。[来源掩码、取消规则和宿主边界](design/sunbit-stop-notifications.md)。
 
 
