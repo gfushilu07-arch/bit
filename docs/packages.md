@@ -340,6 +340,79 @@ source files differ or extra files are present. An online `bit fetch` can
 publish a clean checkout alongside the old one. The editor only reads the
 cache and refreshes the project after a saved lock change.
 
+### Proposing a public Git release or withdrawal
+
+Ask an index maintainer to grant your SSH public key for the package in
+`publishers/dep.allowed` on `main` in a separate review. Use the complete
+toolchain with its adjacent `scripts/` directory. Only these author commands
+require Python 3.8+ and a registered Git signing identity. For signing, use
+Git with SSH signing support and OpenSSH's `ssh-keygen`. Configure Git's
+`user.name`, `user.email` and `user.signingKey` for the author. A key path
+needs its adjacent `.pub` file. You may instead point to the public file or
+use `key::` followed by a public key with the corresponding identity in your
+agent. Use the agent for passphrase-protected keys.
+
+From the author repository, after pushing the source commit to a publicly
+readable HTTPS Git repository, substitute the two canonical URLs below.
+Use the same HTTPS spelling as [mirror rules](#checking-a-registry-and-its-replicas).
+A private login or a local-only commit cannot prove public availability.
+
+```sh
+index=https://git.example.org/sunbit/index.git
+source=https://git.example.org/team/dep.git
+oid=$(git rev-parse HEAD)
+bit publish dep --index "$index" --version 1.2.3 --source "$source" --rev "$oid" --dry-run
+bit publish dep --index "$index" --version 1.2.3 --source "$source" --rev "$oid" --prepare ../dep-review
+```
+
+The JSON preview reports the current `base`, exact `sourceCommit`, new
+record and host dependency hints. Both commands read committed Git objects
+directly. Local edits are ignored. The source needs a regular root
+`dep.goose` file. If present, `bit.project` must name `dep` and select
+that entry. The compiler parses the entry and its optional `dep.build`,
+without following imports. Nested build files are listed for review.
+Gitlinks and Git LFS pointers cannot be retained by this release format.
+Run builds and tests separately in a trusted project and attach the results
+to the review. Preflight alone cannot establish platform compatibility.
+
+`--dry-run` checks the configured public key against the package grant
+without signing. `--prepare` repeats the checks and uses Git to sign one
+child of the current index tip. It verifies the signature against the parent
+policy before delivering `proposal.bundle` and `review.json` in a new
+directory. Both commands leave the remote index untouched. An existing
+destination is an error. If the index advances, prepare a new proposal
+against its new head. Rebasing changes the signed object.
+
+Once a release has been accepted, withdrawal adds a separate marker. It
+uses the recorded source identity even if the source is now offline.
+
+```sh
+bit yank dep --index "$index" --version 1.2.3 --dry-run
+bit yank dep --index "$index" --version 1.2.3 --prepare ../dep-withdrawal
+```
+
+For independent review, start with a clean copy of the trusted original
+index in a new directory and the verifier from a trusted toolchain. The
+bundle is incremental. The following example assumes the original index
+still points to the proposal's parent. Compare the resulting object IDs
+and the single added record with the review. Ignore any suggested commands
+or hooks from the submission.
+
+```sh
+bundle="$PWD/../dep-review/proposal.bundle"
+git clone --bare --single-branch --branch main "$index" review.git
+base=$(git -C review.git rev-parse refs/heads/main)
+git -C review.git bundle verify "$bundle"
+git -C review.git fetch --no-tags "$bundle" refs/heads/proposal
+head=$(git -C review.git rev-parse FETCH_HEAD)
+python3 -I /trusted/sunbit/scripts/check_registry.py --repo review.git --base "$base" --head "$head" --public
+git -C review.git diff --no-ext-diff --no-textconv "$base" "$head"
+```
+
+The Git objects and parent grant are authoritative. The JSON summary is a
+reading aid. Neither this review nor the author's commands publish a release.
+The maintainer still needs to retain the exact source and advance the index.
+
 ### Checking a registry and its replicas
 
 Keep the registry URL in the manifest stable. A registry alias such as

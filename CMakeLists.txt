@@ -24,6 +24,7 @@ add_executable(goose
     src/project.h
     src/project_deps.h
     src/project_doc.h
+    src/project_proposal.h
     src/project_vendor.h
     src/project_edit.h
     src/project_upgrade.h
@@ -110,6 +111,11 @@ add_executable(goose
 add_custom_target(bit ALL
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:goose>"
             "$<TARGET_FILE_DIR:goose>/bit${CMAKE_EXECUTABLE_SUFFIX}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:goose>/scripts"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/registry_proposal.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_registry.py"
+            "$<TARGET_FILE_DIR:goose>/scripts/"
     DEPENDS goose
     VERBATIM)
 set_property(DIRECTORY APPEND PROPERTY ADDITIONAL_CLEAN_FILES

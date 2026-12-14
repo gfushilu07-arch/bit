@@ -107,6 +107,27 @@ def snapshot(repo, ref):
     return releases, withdrawals
 
 
+def public_sources(releases):
+    for url, _, _ in releases.values():
+        try:
+            parsed = urlsplit(url)
+            # urllib validates an explicit port only when this property is read.
+            _ = parsed.port
+        except ValueError as error:
+            raise ValueError("invalid public HTTPS Git URL") from error
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+                or any(c in url for c in "?#\\")):
+            raise ValueError("public package source requires a credential-free HTTPS Git URL")
+
+
+def publisher_policy(repo, base, authority):
+    policy = f"publishers/{authority}.allowed"
+    tree = git(repo, "ls-tree", "-z", base, "--", policy)
+    if not tree.startswith(b"100644 blob "):
+        raise ValueError(f"missing trusted publisher policy for {authority}")
+    return git(repo, "cat-file", "blob", f"{base}:{policy}")
+
+
 def authorize_public(repo, base, head, releases):
     # Bind the complete proposed tree to a signed, single-parent commit on
     # the trusted tip. Author strings, branch names and PR descriptions carry
@@ -119,16 +140,7 @@ def authorize_public(repo, base, head, releases):
     if (not signatures or len({key for key, _ in signatures}) != len(signatures)
             or any(value != b"-----BEGIN SSH SIGNATURE-----" for _, value in signatures)):
         raise ValueError("public submission needs an SSH-signed commit")
-    for url, _, _ in releases.values():
-        try:
-            parsed = urlsplit(url)
-            # urllib validates an explicit port only when this property is read.
-            _ = parsed.port
-        except ValueError as error:
-            raise ValueError("invalid public HTTPS Git URL") from error
-        if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
-                or any(c in url for c in "?#\\")):
-            raise ValueError("public package source requires a credential-free HTTPS Git URL")
+    public_sources(releases)
     paths = git(repo, "diff", "--name-only", "--no-renames", "-z", base, head).decode().split("\0")
     authorities = set()
     for path in filter(None, paths):
@@ -149,11 +161,7 @@ def authorize_public(repo, base, head, releases):
     if not authorities or ("_registry" in authorities and len(authorities) != 1):
         raise ValueError("separate publisher grants from release submissions")
     for authority in sorted(authorities):
-        policy = f"publishers/{authority}.allowed"
-        tree = git(repo, "ls-tree", "-z", base, "--", policy)
-        if not tree.startswith(b"100644 blob "):
-            raise ValueError(f"missing trusted publisher policy for {authority}")
-        signers = git(repo, "cat-file", "blob", f"{base}:{policy}")
+        signers = publisher_policy(repo, base, authority)
         with TemporaryDirectory() as directory:
             trusted = Path(directory) / "allowed_signers"
             trusted.write_bytes(signers)

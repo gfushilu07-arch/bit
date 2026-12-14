@@ -97,6 +97,22 @@ Git 2.51 的 [insteadOf](https://github.com/git/git/blob/v2.51.0/Documentation/c
 
 不加 `--offline` 再次执行 `bit fetch --locked` 也没有访问远端，缓存里仍只有一个检出。中断实验在第一个请求等待响应时终止驱动，随后两个进程竞争同一缓存槽，成功副本只收到一轮下载请求。
 
+### 发布者预检与签名提案
+
+2026-12-14 · [SUNB-76](https://multica.ai/sunbit/issues/01a26eb6-35f6-7556-93b4-1a891cf2e685) · [作者与审阅者命令](../packages.md#proposing-a-public-git-release-or-withdrawal)
+
+[Cargo 0.91.0 的 publish](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/commands/cargo-publish.md)提供预演并验证打包结果。Sunbit 的源身份已经是 Git 提交，作者命令不从工作树打包，也不运行外来构建或测试。[Go 团队关于镜像与校验数据库的说明](https://go.dev/blog/module-mirror-launch)区分可用性与完整性。[Gamage 等关于锁文件的研究](https://arxiv.org/abs/2505.04834v3)比较了不同生态记录精确版本的方式。这里的预检只证明当时可取，维护者仍需单独保留源码，撤回也保留旧锁所需的提交。
+
+两个命令都要求规范 HTTPS 地址。按主索引 `refs/heads/main` 取快照，拒绝本地重写地址和 HTTP 重定向。发布从独立空对象库取完整 OID，要求对象本身是提交。根据 [Git LFS 3.7.0 指针规范](https://github.com/git-lfs/git-lfs/blob/v3.7.0/docs/spec.md)，用 [Git 2.52.0 的批量对象读取](https://github.com/git/git/blob/v2.52.0/Documentation/git-cat-file.adoc) 分批检查小于 1 KiB 的不同 blob，遇到指针或 gitlink 即拒绝。撤回直接查原记录，不要求源码仍在线。
+
+编译器只在两个作者命令中从自身目录启动随包的 Python 标准库脚本。脚本以 Git 对象读取源码，只将普通文件形式的入口、清单和同名构建配置交回编译器。复用 `ReadProject`、`Parser::ParseTop` 和 `LoadSidecar`，不通过常规工程解析触发依赖下载。工具列出构建文件、宿主库及入口中的 extern 声明，语法检查不覆盖传递导入或目标平台的链接结果。普通消费路径无需 Python、OpenSSH 或发布者身份。
+
+预演只核对公钥是否列入父提交授权。准备提案时复查主分支，使用 [Git 2.52.0 的 commit-tree](https://github.com/git/git/blob/v2.52.0/Documentation/git-commit-tree.adoc) 与 [SSH 签名配置](https://github.com/git/git/blob/v2.52.0/Documentation/config/gpg.adoc) 生成单父提交。调用与服务端相同的 `check_registry.py` 以父提交授权验签，签名用途和有效期以实际验签为准。[增量 bundle](https://github.com/git/git/blob/v2.52.0/Documentation/git-bundle.adoc) 只导出 `refs/heads/proposal` 并要求原基线。先在临时目录完成验签和归档，再确认调用方仍在等待，排他创建目标目录，最后交付 bundle。命令不推送，无权修改发布者授权。
+
+用 `python3 -I test/registry_proposal.py --exe build/bit` 复验。测试在本机回环 HTTPS 服务中创建两个临时身份及 SHA-1、SHA-256 索引，分别验证空库缺基线、补齐原索引后还原、父授权验签、轮换和撤回。另用 Git Trace2 检查失败预检不会调用签名命令，比对作者仓库、工程锁和远端提交。缺工具和取回中断在 POSIX 上单测。
+
+2026-12-14 在 macOS arm64（Git 2.52.0）、Windows x64（Git 2.49.0.windows.1）和 WSL Linux x64（Git 2.34.1）均通过上述发布与撤回验证及 SUNB-75 的递归检出回归。生成提交时从作者仓库传递的 Git 配置仅限姓名、邮箱和签名键，另测了仅在作者仓库配置姓名和邮箱的情形。提案原件中的作者信息与仓库配置一致。macOS 另跑了公共索引恢复、私有索引、镜像选版和发行包暂存重试。现有候选不包含这些新命令。
+
 ### 参考与取舍
 
 [Cargo 0.91.0 的替代源约束](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/reference/source-replacement.md)要求替代源内容等价。[SwiftPM SE-0219](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0219-package-manager-dependency-mirroring.md)已在 Swift 5.0 实现按依赖设置镜像。Sunbit 把传输选择留给用户，锁继续记录规范来源。[Go 团队的模块镜像实践](https://go.dev/blog/module-mirror-launch)说明保留历史源码和校验内容的用途，本轮复用 Git 对象及独立副本，无需额外代理服务。[Gibb 等的依赖解析模型 v5](https://arxiv.org/abs/2602.18602v5)和 [Gamage 等的锁文件研究 v3](https://arxiv.org/abs/2505.04834v3)为预印本。这里分别检验选版、锁的字节复现和应用自身行为，不以版本范围推断程序兼容性。

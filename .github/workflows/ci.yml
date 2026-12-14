@@ -170,6 +170,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             python -I test/registry_https.py --exe "$compiler"
             python -I test/registry_fetch.py --exe "$compiler"
+            python -I test/registry_proposal.py --exe "$compiler"
           fi
           python test/cache_dir.py --exe "$compiler"
           python test/project_cache.py --exe "$compiler"

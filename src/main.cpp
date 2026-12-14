@@ -60,6 +60,7 @@
 #include "project_mirror.h"
 #include "project_git.h"
 #include "project_registry.h"
+#include "project_proposal.h"
 #include "project_lock.h"
 #include "project_deps.h"
 #include "project_test.h"
@@ -1065,6 +1066,20 @@ nothing.
 
 Options:
 )", projectoption, COMPILEOPTIONS);
+    if (sunbit_driver && (topic == "publish" || topic == "yank")) {
+        bool publish = topic == "publish";
+        return cat("usage: bit ", topic, " NAME --index URL --version V ",
+                   publish ? "--source URL --rev OID " : "", "(--dry-run | --prepare DIR)\n\n",
+                   publish ? "Inspect committed sources and propose a new release. Local edits are ignored.\n"
+                           : "Propose withdrawal of an existing release. Existing locks remain usable.\n",
+                   "Requires Git, Python 3 and a registered SSH signing key. Never pushes.\n"
+                   "  --index URL      Public HTTPS Git index with a main branch.\n"
+                   "  --version V      Exact MAJOR.MINOR.PATCH release.\n",
+                   publish ? "  --source URL     Public HTTPS Git source repository.\n"
+                             "  --rev OID        Full lowercase source commit ID.\n" : "",
+                   "  --dry-run        Print a preview without signing.\n"
+                   "  --prepare DIR    Sign and save proposal.bundle and review.json in a new directory.\n");
+    }
     if (sunbit_driver && topic == "registry") return
 R"(usage: bit registry mirror set --kind KIND --from URL --to URL [--to URL ...] [--allow-origin]
        bit registry mirror list [--json]
@@ -1395,7 +1410,9 @@ static string DriverText(string text) {
                                                   "  remove     Remove an unused dependency.\n"
                                                   "  upgrade    Preview and verify a dependency update.\n"
                                                   "  cache      Show or set the shared cache directory.\n"
-                                                  "  registry   Manage user Git mirror settings.\n" : "");
+                                                  "  registry   Manage user Git mirror settings.\n"
+                                                  "  publish    Prepare a signed Git release proposal.\n"
+                                                  "  yank       Prepare a signed withdrawal proposal.\n" : "");
     substitute("@cacheenv@", sunbit_driver ? "  SUNBIT_CACHE_DIR  Override the saved cache directory with an absolute path.\n" : "");
     substitute("@home@", HomeVariable());
     substitute("@dir@", HomeDirectoryName());
@@ -1535,7 +1552,7 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
 // The commands, in the order the help lists them.
 static vector<string> DriverVerbs() {
     vector<string> verbs { "run", "build", "check", "fetch" };
-    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "doc", "vendor", "upgrade", "add", "remove", "cache", "registry" });
+    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "doc", "vendor", "upgrade", "add", "remove", "cache", "registry", "publish", "yank" });
     verbs.insert(verbs.end(), { "format", "toolchain", "version", "lsp", "completion", "help" });
     return verbs;
 }
@@ -2004,6 +2021,8 @@ int Main(int argc, char **argv) {
             printf("goose %s (runtime %s)\n", CompilerVersion(), RuntimeVersion().c_str());
         return 0;
     }
+    if (verb == "publish" || verb == "yank")
+        return RunProposal(exe, verb, vector<string>(argv + firstarg, argv + argc));
     if (verb == "registry") return RunRegistry(vector<string>(argv + firstarg, argv + argc));
     if (verb == "cache") return RunCache(vector<string>(argv + firstarg, argv + argc));
     if (verb == "vendor") return RunProjectVendor(exe, vector<string>(argv + firstarg, argv + argc));
