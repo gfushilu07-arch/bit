@@ -1,5 +1,25 @@
 # Sunbit 工程清单、依赖锁与私有注册表
 
+## 独立库与消费工程
+
+2026-12-14 · [SUNB-64](https://multica.ai/sunbit/issues/01a26e9d-a935-7f17-84d4-c232439eb09d) · [可运行的建库示例](../packages.md#create-and-consume-a-library)
+
+库作者运行 `bit init --lib calc` 后，`bit.project` 用格式 1 直接指向 `calc.goose`。该文件声明 `namespace calc;` 并提供公开函数。`tests/calc_test.goose` 提供测试入口和断言。消费方以 `import calc;` 访问包，应用的 `main.goose` 留在自己的工程中。目录名与导入名可以通过 `--name` 分开指定。
+
+| 方案 | 在 Sunbit 中的结果 |
+| --- | --- |
+| 额外生成带 `main` 的宿主 | 旧工具链可以运行，但宿主和真正的库入口可能导入不同的依赖，应用入口也会随库进入 Git 仓库。 |
+| 增加库目标与清单字段 | 能表达独立的编译产物，需要同时调整旧清单解析、锁、LSP 和构建命令。本次消费的是源码包，不需要额外的编译产物。 |
+| 直接选用现有包入口 | [模块规则 §11.1](../goose_spec.md#111-modules-and-globals) 已规定按包名找到同名文件。检查和入锁从这个文件开始，测试复用现有测试入口与 `TestLock`。实测旧编译器也能处理该布局。 |
+
+[Cargo 0.91 的初始化命令](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/commands/cargo-init.md)区分库和应用，[实现](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/cargo_new.rs)会校验名称及 Windows 保留字。Sunbit 沿用 `--lib`、`--name` 和现有导入名检查，复用离线导出时的设备名规则。另排除 `main` 的大小写变体，避免在默认应用中与本地 `main.goose` 冲突。[Go 1.25 的模块初始化](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/modload/init.go)拒绝覆盖已有模块文件，[Go 的测试示例](https://go.dev/doc/tutorial/add-a-test)让包在本目录直接测试。Sunbit 继续用已有的 `tests/` 发现规则，排他创建文件并最后写入清单。写入报错时按逆序移除本次创建的文件与空目录。
+
+库作者用 `bit add oracle --test --path ../oracle` 添加测试辅助包后，只有该库工程的格式 3 测试图能访问它。消费工程从可达的源码导入构造自己的锁。路径来源直接读当前源码，Git 来源固定到提交。库作者需要的生产依赖仍按原有根工程声明规则处理。
+
+**复验。** 运行 `python3 test/project_library.py --exe build/bit`。用两个路径工程和一个固定提交工程调用同一库，移走测试辅助包后仍能运行。更新库实现后，两个路径消费者输出 43，固定版输出 42，三个锁都保持原样。另在 macOS arm64 用 `snapshot-039c79b` 对新建的格式 1 库检查和运行两种测试后端，原锁客户端输出 42。旧工具链不提供建库命令。
+
+## 历史设计
+
 2026-12-08 的清单格式 3 增加测试依赖与兼容版本选择。公共索引的发布与撤回可由服务器按包验证 SSH 签名。[最新设计、使用方法与验证](sunbit-host-bundles-and-package-scopes.md)
 
 草案，2026-12-02，源码基线 `dc36935f`。建议先交付一条完整路径：把 `packidx` 放进新目录，从清单找入口；在两份独立缓存中，即使上游移动了标签，也能用同一个锁构建同一份依赖。本页的文件和命令均为拟议接口，现行用法见[包指南](../packages.md)。

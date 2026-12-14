@@ -15,6 +15,14 @@ struct ProjectManifest {
     set<string> test_packages;
 };
 
+// The manifest and a generated library entry must use the same spelling
+// that the parser accepts after "import", including keyword exclusions.
+inline bool ProjectImportName(const string &name) {
+    return !name.empty() && IsIdentStart(name.front()) &&
+           std::all_of(name.begin(), name.end(), IsIdentCont) &&
+           Lexer("<package>", name.c_str()).tok == T_IDENT;
+}
+
 // The lock is versioned. HTTP userinfo can be a token even without a
 // password; an SSH login such as ssh://git@host is a transport identity.
 inline bool ProjectUrlHasCredentials(const string &url) {
@@ -161,8 +169,7 @@ inline ProjectManifest ReadProject(const string &path, const SourceProvider &sou
                                          : key == "releases" ? "releases entries are [package name, registry alias, version requirement]"
                                          : "git entries are [package name, repository, ref]");
             auto &name = text(row.list[0], "package name");
-            if (!IsIdentStart(name.front()) || !std::all_of(name.begin(), name.end(), IsIdentCont) ||
-                Lexer(file.path, name.c_str()).tok != T_IDENT)
+            if (!ProjectImportName(name))
                 throw problem(row, cat("invalid import name in ", key, ": ", name));
             ProjectPackage package { {}, row.line };
             auto &source = package.source;

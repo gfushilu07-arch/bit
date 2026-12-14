@@ -59,12 +59,10 @@ void CheckName(const string &name, set<string> &seen) {
     for (auto &c : lower) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
     auto base = lower.substr(0, lower.find('.'));
     while (!base.empty() && base.back() == ' ') base.pop_back();
-    static const set<string> digits { "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³" };
     if (name.empty() || lower == ".git" || lower == ".gitattributes" || name.back() == '.' ||
         name.back() == ' ' || name.find_first_of("<>:\"/\\|?*") != string::npos ||
         any_of(name.begin(), name.end(), [](unsigned char c) { return c < 32; }) ||
-        base == "con" || base == "prn" || base == "aux" || base == "nul" ||
-        ((base.starts_with("com") || base.starts_with("lpt")) && digits.contains(base.substr(3))))
+        WindowsDeviceStem(base))
         throw CompileError { cat("nonportable name in Git tree: ", name) };
     if (lower.ends_with(".build"))
         throw CompileError { cat("native package ", name, " requires a Git checkout") };

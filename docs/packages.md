@@ -767,6 +767,58 @@ C; this still works for small shims written against the generated types
 
 ## 4. Making a package
 
+### Create and consume a library
+
+With a source build that lists `--lib` in `bit help init`, run these commands
+in an empty working directory. The generated library exports `calc::answer()`.
+
+```sh
+bit init --lib calc
+(
+  cd calc
+  bit check --locked --offline
+  bit test --locked --offline
+  bit test --native --locked --offline
+)
+bit init client
+cd client
+cat >main.goose <<'EOF'
+import calc;
+fn main() { print(calc::answer()); }
+EOF
+bit add calc --path ../calc --offline
+bit run --locked --offline
+```
+
+Both test runs should report `1 passed, 0 failed`. The client prints `42`.
+Write the import before `bit add` so the new dependency is reachable when the
+lock is written. If you add the import later, run `bit lock --offline` first.
+Other clients can use the same directory. A path lock follows edits there.
+For a fixed version use `bit add calc --git "$repo" --rev "$commit"` in a
+fresh client with the same import, substituting the repository URL and full
+commit ID. Once cached, that client can also run with `--locked --offline`.
+
+`bit init --lib` uses the current directory by default. To keep the directory
+name separate from the import name, use `bit init --lib --name calc "计算 库"`
+and point the client at `--path "../计算 库"`. Use a valid import identifier.
+Keywords, Windows device names and `main` (the usual client entry filename)
+are rejected. Initialization keeps existing files, refuses collisions and
+requires a real directory for `tests/` if present.
+
+Commit `calc.goose`, `tests/calc_test.goose`, `bit.project` and `bit.lock`.
+The format 1 project selects `calc.goose` directly. The test supplies its
+own `fn main()`. Use `bit check` and `bit test` in the library, and run or
+build the client to get an executable. The accepted `snapshot-039c79b` can
+use this layout even though its initializer only creates applications.
+
+Use `bit add oracle --test --path ../oracle` in the library for a test fixture.
+This upgrades the library's own manifest and lock to format 3. Production
+code cannot import `oracle`. Clients resolve imports from the library's
+source using their own manifests and locks. They do not inherit the
+library's tests or test dependencies.
+
+### Package layout
+
 A package is a git repository (or any directory) laid out like this:
 
 ```

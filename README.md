@@ -37,6 +37,10 @@ It creates the manifest, entry point and lock for an offline build. Add an entry
 `hello/tests/` named `*_test.goose`, then run `bit test` from the project directory.
 [Project quick start and tests](docs/packages.md)
 
+To [start a reusable library](docs/packages.md#create-and-consume-a-library),
+run `build/bit init --lib calc`. It creates `calc/calc.goose` and a test.
+Run `build/bit test --project calc/bit.project --locked --offline`.
+
 With a multi-configuration generator, use the executable in `build/Release/`.
 An unpacked toolchain has `bit` and the standard library in the same directory.
 Native builds use a system C compiler. `SUNBIT_HOME` selects the user directory

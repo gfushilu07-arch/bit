@@ -2626,7 +2626,11 @@ def main():
         checks.append(("bit lock help", code == 0 and out.startswith("usage: bit lock") and
                        "--update PACKAGE" in out and "--project FILE" in out and
                        "bit lock --recover" in out, out + err))
-        bit_only = project_options | {"--recover"}
+        init_options = {"--lib", "--name"}
+        code, out, err = tc.run_capture([bit, "init", "--help"])
+        checks.append(("bit init help", code == 0 and out.startswith("usage: bit init [DIRECTORY]") and
+                       all(flag in out for flag in init_options), out + err))
+        bit_only = project_options | init_options | {"--recover"}
         checks.append(("goose file-mode help", all(flag not in pages for flag in bit_only), ""))
         hidden = {"--compile-shader", "--shader-source"}
         options = set(re.findall(r'arg == "(-[^"]+)"',

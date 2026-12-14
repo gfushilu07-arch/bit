@@ -74,11 +74,15 @@ bit build --locked --offline -o app
 
 提交 `bit.project`、`bit.lock` 和本仓库内的路径包。在新的检出目录运行 `bit fetch --locked`，即可使用同一份锁离线构建。要更新某个 Git 标签，运行 `bit lock --update 包名`，评审锁的差异并重跑应用。仍需支持旧工具链时，保留入口中的来源声明，继续用 `bit build main.goose`。遇到缺失的提交，从仍保有它的仓库或缓存恢复；路径包则恢复对应版本的源码。[工程命令与缓存](packages.md) · [两版对照和性能数据](design/sunbit-direction.md#m4--工程模式预览的前后版本对照)
 
+### 源码版的库工程入口
+
+`bit init --lib [--name NAME] [DIRECTORY]` 生成格式 1 的清单与锁、同名库源码和一个独立测试。库用 `bit check` 和 `bit test`，应用用自己的入口运行或构建。导入库时沿用现有的包名、源码目录和依赖规则，消费方不会继承库的测试依赖。此命令尚未通过四平台候选验收。[建库示例](packages.md#create-and-consume-a-library) · [选型与兼容性](design/sunbit-project-packages.md#独立库与消费工程)
+
 ### 新工程测试与发行摘要工具的最低已验收版本
 
 | 功能 | 首次通过四平台解包验收的组合 |
 | --- | --- |
-| 工程初始化、`bit test --locked --offline` 整套运行 | `snapshot-b1050d5` 的 `bit`，覆盖 JIT 和原生后端。[旧候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/47327425917) |
+| 可执行工程初始化、`bit test --locked --offline` 整套运行 | `snapshot-b1050d5` 的 `bit`，覆盖 JIT 和原生后端。[旧候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/47327425917) |
 | 全部下载件的 SHA-256 校验 | `snapshot-b1050d5` 随包的 `sumcheck` 源码、同版标准库与工具链。 |
 | `bit test tests/NAME_test.goose` 单文件重跑 | `snapshot-da4dbf1` 的 `bit`，覆盖 JIT 和原生后端。[新候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/48005915321) |
 | `bit test --list --offline` 列举 | `snapshot-da4dbf1` 的 `bit`，按文件名排序。 |

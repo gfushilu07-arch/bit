@@ -3,6 +3,14 @@
 
 namespace goose {
 
+// A lower-case filename stem, before the first dot. Windows reserves
+// these even with an extension such as .goose.
+inline bool WindowsDeviceStem(const string &base) {
+    static const set<string> digits { "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³" };
+    return base == "con" || base == "prn" || base == "aux" || base == "nul" ||
+           ((base.starts_with("com") || base.starts_with("lpt")) && digits.contains(base.substr(3)));
+}
+
 // String building: small variadic append/cat helpers, no iostreams.
 inline void CatOne(string &s, string_view v)   { s += v; }
 inline void CatOne(string &s, const char *v)   { s += v; }

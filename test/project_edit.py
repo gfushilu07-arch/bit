@@ -15,20 +15,20 @@ from packidx_cli import run
 from project_transactions import open_snapshot
 
 
-def definition(bit, app, env, doc, expected):
+def definition(bit, app, env, doc, expected, *, entry="main.goose"):
     with patch.dict(os.environ, env):
         client = Client(bit, app)
     try:
         client.request("initialize", {"processId": None, "capabilities": {},
                        "workspaceFolders": [{"uri": uri_of(app), "name": "consumer"}],
-                       "initializationOptions": {"entryFiles": [str(app / "main.goose")]}})
+                       "initializationOptions": {"entryFiles": [str(app / entry)]}})
         client.send("initialized", {}, request=False)
         uri, text = uri_of(doc), doc.read_text()
         client.send("textDocument/didOpen", {"textDocument": {
             "uri": uri, "languageId": "goose", "version": 1, "text": text}}, request=False)
-        call = text.splitlines()[-1]
+        line, call = next((i, s) for i, s in enumerate(text.splitlines()) if "::answer" in s)
         loc = client.request("textDocument/definition", {"textDocument": {"uri": uri},
-                             "position": {"line": len(text.splitlines()) - 1, "character": call.index("answer")}})
+                             "position": {"line": line, "character": call.index("::answer") + 2}})
         assert loc and loc["uri"] == uri_of(expected), (loc, client.published)
         assert not client.published[uri.lower()], client.published
         client.request("shutdown", None)

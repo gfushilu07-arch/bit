@@ -1178,10 +1178,15 @@ Options:
 )";
     if (sunbit_driver && topic == "init") return
 R"(usage: bit init [DIRECTORY]
+       bit init --lib [--name NAME] [DIRECTORY]
 
 Create bit.project, main.goose and bit.lock for an executable project.
 The default directory is the current one. A new directory needs an existing
-parent. If any of the three files already exists, initialization fails.
+parent. Existing files are never overwritten.
+
+  --lib                 Create NAME.goose and tests/NAME_test.goose with
+                        a manifest and lock. Run bit test in the directory.
+  --name NAME           Library import name (default: directory name).
 )";
     if (sunbit_driver && topic == "lock") return
 R"(usage: bit lock [--project FILE] [--update PACKAGE]... [--offline]
@@ -1346,7 +1351,7 @@ static string DriverText(string text) {
         }
     };
     substitute("@cmd@", DriverName());
-    substitute("@projectcommands@", sunbit_driver ? "  init       Create an executable Sunbit project.\n"
+    substitute("@projectcommands@", sunbit_driver ? "  init       Create an executable or library project.\n"
                                                  "  lock       Record exact project dependencies in bit.lock.\n"
                                                   "  test       Run the project tests.\n"
                                                   "  deps       Inspect the locked dependency graph.\n"
@@ -1741,14 +1746,26 @@ static string ManPage() {
 }
 
 static int RunInit(int argc, char **argv) {
-    if (argc > 1 || (argc == 1 && (!argv[0][0] || argv[0][0] == '-'))) {
-        fputs("usage: bit init [DIRECTORY]\n", stderr);
+    auto usage = [] {
+        fputs("usage: bit init [DIRECTORY]\n       bit init --lib [--name NAME] [DIRECTORY]\n", stderr);
         return 1;
+    };
+    bool library = false;
+    string target, name;
+    for (int i = 0; i < argc; ++i) {
+        string_view arg = argv[i];
+        if (arg == "--lib" && !library) library = true;
+        else if (arg == "--name" && name.empty()) {
+            if (++i == argc || !argv[i][0] || argv[i][0] == '-') return usage();
+            name = argv[i];
+        } else if (target.empty() && !arg.empty() && arg.front() != '-') target = arg;
+        else return usage();
     }
-    string target = argc ? argv[0] : ".";
+    if (!library && !name.empty()) return usage();
+    if (target.empty()) target = ".";
     filesystem::path dir(u8string(target.begin(), target.end()));
     vector<filesystem::path> created;
-    created.reserve(3);
+    created.reserve(5);
     bool created_dir = false;
     try {
         // The driver normalizes the supplied path before it opens a manifest,
@@ -1756,23 +1773,41 @@ static int RunInit(int argc, char **argv) {
         if (dir.generic_u8string().find(u8'\\') != u8string::npos)
             throw CompileError { "project path contains a literal backslash" };
         created_dir = filesystem::create_directory(dir);
-        for (auto name : { "main.goose", "bit.lock", "bit.project" }) {
-            if (filesystem::exists(filesystem::symlink_status(dir / name)))
-                throw CompileError { cat(name, " already exists") };
-        }
         auto root = filesystem::canonical(dir);
         // The project resolver treats backslashes as separators on every host.
         if (root.generic_u8string().find(u8'\\') != u8string::npos)
             throw CompileError { "project path contains a literal backslash" };
         auto basename = root.filename().u8string();
         ProjectLock lock;
-        lock.name = basename.empty() ? "app" : string(basename.begin(), basename.end());
-        lock.entry = "main.goose";
+        lock.name = name.empty() ? string(basename.begin(), basename.end()) : name;
+        if (library) {
+            auto lower = lock.name;
+            for (auto &c : lower) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+            if (!ProjectImportName(lock.name) || lower == "main" || WindowsDeviceStem(lower))
+                throw CompileError { cat("invalid library name '", lock.name,
+                                         "': use --name with a portable import identifier other than main") };
+        } else if (lock.name.empty()) lock.name = "app";
+        lock.entry = library ? lock.name + ".goose" : "main.goose";
+        auto unused = [&](const string &filename) {
+            if (filesystem::exists(filesystem::symlink_status(dir / filename)))
+                throw CompileError { cat(filename, " already exists") };
+        };
+        unused(lock.entry);
+        unused("bit.lock");
+        unused("bit.project");
+        string test;
+        if (library) {
+            auto tests = filesystem::symlink_status(dir / "tests");
+            if (filesystem::exists(tests) && !filesystem::is_directory(tests))
+                throw CompileError { "expected a tests directory" };
+            test = cat("tests/", lock.name, "_test.goose");
+            unused(test);
+        }
         string manifest = "format = 1;\nname = ";
         EscapeString(manifest, lock.name, '"');
-        manifest += ";\nentry = \"main.goose\";\n";
+        Append(manifest, ";\nentry = \"", lock.entry, "\";\n");
 
-        auto write_new = [&](const char *filename, string_view contents) {
+        auto write_new = [&](const string &filename, string_view contents) {
             auto path = dir / filename;
 #ifdef _WIN32
             FILE *f = _wfopen(path.c_str(), L"wbx");
@@ -1784,12 +1819,20 @@ static int RunInit(int argc, char **argv) {
             bool written = contents.empty() || fwrite(contents.data(), 1, contents.size(), f) == contents.size();
             if (fclose(f) != 0 || !written) throw CompileError { cat("could not write ", filename) };
         };
-        // All initializers claim the entry first. Publish the manifest after
-        // its entry and lock are ready for project-mode commands.
-        write_new("main.goose", "fn main() {\n    print(\"Hello, Sunbit!\");\n}\n");
-        write_new("bit.lock", "");
-        auto lockpath = (dir / "bit.lock").u8string();
-        lock.Save(string(lockpath.begin(), lockpath.end()), string{});
+        // Claim the shared lock before creating the test directory. Publish
+        // the manifest last so project commands see a complete project.
+        if (library)
+            write_new(lock.entry, cat("namespace ", lock.name, ";\n\nfn answer() -> i64 {\n    return 42;\n}\n"));
+        else
+            write_new(lock.entry, "fn main() {\n    print(\"Hello, Sunbit!\");\n}\n");
+        write_new("bit.lock", lock.Encode());
+        if (library) {
+            auto tests = dir / "tests";
+            if (filesystem::create_directory(tests)) created.push_back(std::move(tests));
+            else if (!filesystem::is_directory(filesystem::symlink_status(tests)))
+                throw CompileError { "expected a tests directory" };
+            write_new(test, cat("import ", lock.name, ";\n\nfn main() {\n    assert(", lock.name, "::answer() == 42);\n}\n"));
+        }
         write_new("bit.project", manifest);
         return 0;
     } catch (const CompileError &e) {
