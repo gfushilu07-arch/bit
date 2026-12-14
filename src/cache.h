@@ -5,6 +5,7 @@
 namespace goose {
 
 inline string CacheSettingPath() { return cat(GooseHome(), "/cache-dir"); }
+inline constexpr char mirror_filename[] = "registry-mirrors.json";
 
 // Reserved home files must never be turned into directories by --set or
 // an override, even before the first saved selection exists.
@@ -22,7 +23,8 @@ inline void CheckCacheDestination(const string &dir) {
     #if defined(_WIN32) || defined(__APPLE__)
         for (auto &c : first) c = (char)tolower((unsigned char)c);
     #endif
-    if (first == "cache-dir" || first == "cache-dir.lock" || first == "config")
+    if (first == "cache-dir" || first == "cache-dir.lock" || first == "config" ||
+        first == mirror_filename || first == cat(mirror_filename, ".lock"))
         throw CompileError { cat("cache directory ", dir, " conflicts with settings under ", home.generic_string()) };
 }
 
@@ -94,6 +96,7 @@ inline CacheLocation ResolveCache() {
     if (split == string::npos || !ValidCacheMarker(string_view(*setting).substr(0, split + 1)) || setting->back() != '\n')
         throw CompileError { cat("invalid cache setting ", path, ": use bit cache dir --reset") };
     auto dir = AbsoluteCacheDir(setting->substr(split + 1, setting->size() - split - 2), path);
+    CheckCacheDestination(dir);
     CheckCacheDirectory(dir, false);
     auto marker = ReadFileSnapshot(cat(dir, "/.sunbit-cache-id"));
     if (!marker || *marker != setting->substr(0, split + 1))

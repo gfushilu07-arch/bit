@@ -23,6 +23,8 @@ struct ProcessResult {
 // live line (progress.h) sees it.
 // A forward stream receives child output immediately instead of retaining it in memory.
 ProcessResult RunProcess(const vector<string> &argv, const string &cwd = "", bool echo = false, FILE *forward = nullptr);
+// Capture command output without exposing it to the terminal progress line.
+ProcessResult RunQuietProcess(const vector<string> &argv);
 
 using ProcessDeadline = chrono::steady_clock::time_point;
 // Run an absolute executable in its own process group or job. Both child

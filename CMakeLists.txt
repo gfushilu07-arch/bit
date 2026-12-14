@@ -33,6 +33,7 @@ add_executable(goose
     src/project_lock.h
     src/toolchain.h
     src/cache.h
+    src/registry_mirrors.h
     src/build.h
     src/packages.h
     src/json.h

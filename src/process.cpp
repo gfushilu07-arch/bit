@@ -106,6 +106,10 @@ ProcessResult RunProcess(const vector<string> &argv, const string &cwd, bool ech
     return RunProcessImpl(argv, cwd, echo, forward, true);
 }
 
+ProcessResult RunQuietProcess(const vector<string> &argv) {
+    return RunProcessImpl(argv, "", false, nullptr, false);
+}
+
 // A timed worker writes directly to the diagnostic sink. A full pipe can
 // block the worker, but never the thread enforcing the deadline. Descendants
 // can inherit the sink without keeping a read loop in this process alive.

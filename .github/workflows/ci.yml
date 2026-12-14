@@ -166,6 +166,10 @@ jobs:
           python test/project_registry.py --exe "$compiler"
           python test/public_registry.py --exe "$compiler" --recovery
           python -I test/registry_mirrors.py --exe "$compiler"
+          python -I test/registry_settings.py --exe "$compiler"
+          if [ "$RUNNER_OS" = Linux ]; then
+            python -I test/registry_https.py --exe "$compiler"
+          fi
           python test/cache_dir.py --exe "$compiler"
           python test/project_cache.py --exe "$compiler"
           python test/project_transactions.py --exe "$compiler"

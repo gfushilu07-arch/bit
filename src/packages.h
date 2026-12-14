@@ -283,6 +283,8 @@ inline string FetchPackage(const PackageSource &s, const string &name) {
         have = filesystem::is_directory(filesystem::path(dir), ec);
         update = have && package_update && !IsCommitHash(s.ref);
         if (have && !update) return dir + "/";
+        if (MirrorFor("source", s.url))
+            throw CompileError { "source mirror requires a project lock. Use a bit.project dependency with a full Git commit" };
         auto git = FindOnPath("git");
         if (git.empty())
             throw CompileError { cat("cannot find `git` on PATH, needed to fetch the package ", name,

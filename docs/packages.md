@@ -424,6 +424,64 @@ withdrawn release. Use the trusted index for new selections. A verified
 locked source can be fetched separately. See the
 [repository layout and migration boundary](design/sunbit-project-packages.md#git-包中心的包身份与只读副本).
 
+### User Git mirrors
+
+In a source build of `bit`, a user can choose where to fetch a known Git
+commit. Keep the original URL in `bit.project` and `bit.lock`. For example,
+replace the three example URLs below with your repositories.
+
+```sh
+SOURCE=https://primary.example.invalid/org/dep.git
+COPY=https://first.example.invalid/org/dep.git
+OTHER=https://second.example.invalid/org/dep.git
+bit registry mirror set --kind source --from "$SOURCE" --to "$COPY" --to "$OTHER"
+bit registry mirror list
+bit registry mirror list --json
+bit fetch --locked
+bit check --locked --offline
+bit registry mirror remove --kind source --from "$SOURCE"
+```
+
+Setting, listing and removing rules work offline. Each `set` replaces one
+complete rule. Repeat `--to` in preference order. By default the example
+allows only the two copies. To allow the original as a last resort, repeat
+the full `set` command with `--allow-origin`. Omitting it clears that permission.
+The JSON listing has the same schema as the settings file.
+
+```json
+{"format":1,"mirrors":[{"kind":"source","from":"https://primary.example.invalid/org/dep.git","to":["https://first.example.invalid/org/dep.git","https://second.example.invalid/org/dep.git"],"allowOrigin":false}]}
+```
+
+Rules live in `$SUNBIT_HOME/registry-mirrors.json` (by default
+`~/.sunbit/registry-mirrors.json`). They stay there when the cache moves.
+Do not commit this user file. Older drivers including `snapshot-039c79b`
+ignore it and may contact the original URL. Use a populated cache with
+`--offline` when replaying an old lock with those drivers.
+
+* Rules match a kind and the full URL byte for byte. Use `https://`, a
+  lowercase DNS name, an optional non-default port and a path of ASCII
+  letters, digits, dots, hyphens, underscores and tildes separated by
+  slashes. Keep `.git` if the original uses it. Credentials, URL parameters,
+  escapes, trailing slashes, wildcards, chains and cycles are rejected.
+  SSH, file and path inputs keep their existing behavior.
+* A source rule applies when a project needs a complete commit, including
+  one pinned in a release or a manifest. A warm checkout keeps its original
+  cache slot and Git origin. Matched branch or tag selection and standalone
+  imports stop until you pin the project dependency or remove its rule.
+  Mirrored downloads with submodules or Git LFS are unsupported.
+* The driver checks Git's effective destination and disables HTTP redirects.
+  It tries the next permitted location only for recognized failures resolving
+  that host or an explicit Git response that the requested object is missing.
+  An access denial, ambiguous server error, unsupported language of the
+  diagnostic or unverified content stops the command. Inspect permissions
+  and use `set` to choose a different copy. This policy relies on the local
+  Git installation, configuration, DNS, proxy and TLS trust settings.
+* `--kind index` is independent of `source`. Its settings can be saved and
+  listed. **New selections and updates that need a matching index stop**
+  until this driver can confirm a fresh index snapshot. A copy's HEAD
+  can miss a withdrawal. Keep the index rule unset to resolve against the
+  trusted index. Existing locked fetches need only the source.
+
 ### Adding and removing dependencies
 
 Use a source-built `bit` in the directory containing `bit.project`, or pass

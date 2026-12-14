@@ -18,7 +18,7 @@ inline string ProjectGit() {
     return git;
 }
 
-inline string ResolveGitCommit(const PackageSource &s) {
+inline string ResolveGitCommit(const PackageSource &s, bool index = false) {
     // A full object ID needs no ref lookup. The checkout below verifies it
     // names a commit, including for an ID provided in the manifest itself.
     auto oid = s.ref;
@@ -26,6 +26,8 @@ inline string ResolveGitCommit(const PackageSource &s) {
     if (!GitObjectFormat(oid).empty()) return oid;
     if (package_nofetch)
         throw CompileError { cat("cannot resolve ", s.text, " without a lock while offline") };
+    if (!index && MirrorFor("source", s.url))
+        throw CompileError { "a source mirror cannot select a branch or tag. Pin a full commit or remove the source rule" };
     auto head = s.ref == "HEAD" || s.ref.starts_with("refs/") ? s.ref : cat("refs/heads/", s.ref);
     auto tag = s.ref.starts_with("refs/") ? s.ref : cat("refs/tags/", s.ref);
     auto peeled = tag + "^{}";
@@ -93,7 +95,8 @@ inline bool OrdinaryGitIndex(string_view entries, size_t oid_size, bool &check_m
     return true;
 }
 
-inline bool CleanGitCheckout(const string &git, const string &dir, const PackageSource &s, const string &oid) {
+inline bool CleanGitCheckout(const string &git, const string &dir, const PackageSource &s, const string &oid,
+                             bool mirrored = false) {
     auto line = [&](const vector<string> &args) {
         vector<string> command { "--no-optional-locks", "-C", dir };
         command.insert(command.end(), args.begin(), args.end());
@@ -119,6 +122,7 @@ inline bool CleanGitCheckout(const string &git, const string &dir, const Package
     if (!OrdinaryGitIndex(line({ "ls-files", "-v", "--stage", "-z" }), oid.size(), check_modules))
         return false;
     if (!check_modules) return true;
+    if (mirrored) throw CompileError { "mirror checkout needs separate submodule routes, unsupported in this build" };
     std::istringstream modules(line({ "submodule", "status", "--recursive" }));
     for (string row; std::getline(modules, row);)
         if (row.empty() || row.front() != ' ') return false;
@@ -131,6 +135,53 @@ inline bool CleanGitCheckout(const string &git, const string &dir, const Package
     auto nested = line({ "submodule", "foreach", "--quiet", "--recursive", "git ls-files -v --stage -z" });
     // A submodule can point at a commit with an empty tree.
     return nested.empty() || OrdinaryGitIndex(nested, oid.size(), check_modules);
+}
+
+// Git provides no portable structured error for an arbitrary fetch. Match
+// only complete, known failures for this endpoint or this exact object.
+// Extra diagnostics, translations and ambiguous failures all stop here.
+inline bool MirrorUnavailable(string output, const string &url, const string &oid) {
+    while (!output.empty() && (output.back() == '\r' || output.back() == '\n')) output.pop_back();
+    auto host = url.substr(8, url.find_first_of("/:", 8) - 8);
+    return output == cat("fatal: remote error: upload-pack: not our ref ", oid) ||
+           output == cat("fatal: unable to access '", url, "/': Could not resolve host: ", host);
+}
+
+inline void FetchMirrorCommit(const string &git, const string &tmp, const RegistryMirror &rule,
+                              const string &format, const string &oid) {
+    auto attempts = rule.to;
+    if (rule.allow_origin) attempts.push_back(rule.from);
+    for (auto &url : attempts) {
+        RemoveTree(tmp);
+        if (PathExists(tmp)) throw CompileError { "cannot clear temporary mirror checkout" };
+        RunGit(git, { "init", "-q", "--template=", cat("--object-format=", format), tmp });
+        // Use the same Git working directory for this local probe and fetch.
+        // Never echo rewritten URLs or remote diagnostics to the progress line.
+        auto probe = RunQuietProcess({ git, "-C", tmp, "ls-remote", "--get-url", "--", url });
+        if (!probe.started || probe.code || (probe.output != url + "\n" && probe.output != url + "\r\n"))
+            throw CompileError { "cannot confirm mirror destination. Check Git insteadOf settings or change the mirror" };
+        auto result = RunQuietProcess({
+            git, "-C", tmp, "-c", "core.longpaths=true", "-c", "fetch.fsckObjects=true",
+            "-c", "http.followRedirects=false", "-c", cat("http.", url, ".followRedirects=false"),
+            "-c", cat("url.", url, ".insteadOf=", url),
+            "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--depth=1", "--", url, oid
+        });
+        if (result.started && result.code == 0) {
+            auto type = RunGit(git, { "--no-replace-objects", "-C", tmp, "cat-file", "-t", oid });
+            if (type != "commit\n" && type != "commit\r\n") throw CompileError { "mirror object is not a commit" };
+            RunGit(git, { "-C", tmp, "remote", "add", "origin", rule.from });
+            // Secondary downloads are not covered by this repository rule.
+            // Refuse LFS content instead of letting checkout contact origin.
+            RunGit(git, { "-C", tmp, "-c", "submodule.recurse=false", "-c", "filter.lfs.process=",
+                          "-c", "filter.lfs.smudge=", "-c", "filter.lfs.required=true",
+                          "checkout", "-q", "--detach", oid });
+            return;
+        }
+        if (!result.started || result.code != 128 || !MirrorUnavailable(result.output, url, oid))
+            throw CompileError { cat("Git mirror fetch failed at ", url, " (redirects disabled). "
+                                     "No retry. Check access or change --to with bit registry mirror set") };
+    }
+    throw CompileError { "commit unavailable at all permitted destinations. Change --to with bit registry mirror set" };
 }
 
 inline string LockedGitRoot(const PackageSource &s, const string &name, const string &oid, string &cachekey) {
@@ -171,14 +222,19 @@ inline string LockedGitRoot(const PackageSource &s, const string &name, const st
         if (package_nofetch)
             throw CompileError { missing };
         auto tmp = dest + ".tmp";
-        RemoveTree(tmp);
         try {
-            RunGit(git, { "init", "-q", cat("--object-format=", format), tmp });
-            RunGit(git, { "-C", tmp, "remote", "add", "origin", s.url });
-            RunGit(git, { "-C", tmp, "fetch", "-q", "--depth=1", "origin", oid });
-            RunGit(git, { "-C", tmp, "checkout", "-q", "--detach", oid });
-            RunGit(git, { "-C", tmp, "submodule", "update", "--init", "--recursive", "--depth=1" });
-            if (!CleanGitCheckout(git, tmp, s, oid))
+            auto mirror = MirrorFor("source", s.url);
+            if (mirror) {
+                FetchMirrorCommit(git, tmp, *mirror, format, oid);
+            } else {
+                RemoveTree(tmp);
+                RunGit(git, { "init", "-q", cat("--object-format=", format), tmp });
+                RunGit(git, { "-C", tmp, "remote", "add", "origin", s.url });
+                RunGit(git, { "-C", tmp, "fetch", "-q", "--depth=1", "origin", oid });
+                RunGit(git, { "-C", tmp, "checkout", "-q", "--detach", oid });
+                RunGit(git, { "-C", tmp, "submodule", "update", "--init", "--recursive", "--depth=1" });
+            }
+            if (!CleanGitCheckout(git, tmp, s, oid, mirror.has_value()))
                 throw CompileError { cat("checkout does not match locked commit ", oid) };
             if (auto err = RenamePath(tmp, dest)) throw CompileError { err.message() };
         } catch (CompileError &e) {

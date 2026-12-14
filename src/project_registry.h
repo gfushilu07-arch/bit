@@ -7,8 +7,13 @@ struct RegistrySnapshot {
     string dir, commit;
 
     static RegistrySnapshot Fetch(const string &url) {
+        // A replica's HEAD cannot establish freshness (in particular after
+        // withdrawal). Never route this through the source rule for this URL.
+        if (MirrorFor("index", url))
+            throw CompileError { "index mirror requires a confirmed snapshot, unavailable in this build. "
+                                 "Use an existing lock or remove the index rule with bit registry mirror remove" };
         auto source = GitPackageSource(url, "HEAD");
-        auto oid = ResolveGitCommit(source);
+        auto oid = ResolveGitCommit(source, true);
         auto base = cat(CacheDir(), "/pkg/", ProjectRepoKey(url, true), "/index");
         std::error_code ec;
         filesystem::create_directories(base, ec);

@@ -52,6 +52,7 @@
 #include "codegen_debugmap.h"
 #include "toolchain.h"
 #include "cache.h"
+#include "registry_mirrors.h"
 #include "builtin.h"
 #include "build.h"
 #include "packages.h"
@@ -1063,6 +1064,22 @@ nothing.
 
 Options:
 )", projectoption, COMPILEOPTIONS);
+    if (sunbit_driver && topic == "registry") return
+R"(usage: bit registry mirror set --kind KIND --from URL --to URL [--to URL ...] [--allow-origin]
+       bit registry mirror list [--json]
+       bit registry mirror remove --kind KIND --from URL
+
+Manage exact HTTPS routes in SUNBIT_HOME/registry-mirrors.json offline.
+Set replaces one rule. Pinned source fetches use the listed order.
+Index selection needs a confirmed snapshot and stops when a rule matches.
+
+Options:
+  --kind KIND           index or source, matched independently.
+  --from URL            Canonical HTTPS repository URL in the project.
+  --to URL              HTTPS mirror URL. Repeat in preferred order.
+  --allow-origin        Permit the original source as the last fallback.
+  --json                List format 1 settings as JSON.
+)";
     if (sunbit_driver && topic == "cache") return
 R"(usage: bit cache dir [--set PATH | --reset]
 
@@ -1376,7 +1393,8 @@ static string DriverText(string text) {
                                                   "  add        Declare a project or test dependency.\n"
                                                   "  remove     Remove an unused dependency.\n"
                                                   "  upgrade    Preview and verify a dependency update.\n"
-                                                  "  cache      Show or set the shared cache directory.\n" : "");
+                                                  "  cache      Show or set the shared cache directory.\n"
+                                                  "  registry   Manage user Git mirror settings.\n" : "");
     substitute("@cacheenv@", sunbit_driver ? "  SUNBIT_CACHE_DIR  Override the saved cache directory with an absolute path.\n" : "");
     substitute("@home@", HomeVariable());
     substitute("@dir@", HomeDirectoryName());
@@ -1516,7 +1534,7 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
 // The commands, in the order the help lists them.
 static vector<string> DriverVerbs() {
     vector<string> verbs { "run", "build", "check", "fetch" };
-    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "doc", "vendor", "upgrade", "add", "remove", "cache" });
+    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "doc", "vendor", "upgrade", "add", "remove", "cache", "registry" });
     verbs.insert(verbs.end(), { "format", "toolchain", "version", "lsp", "completion", "help" });
     return verbs;
 }
@@ -1607,7 +1625,19 @@ static string CompletionScript(const string &shell) {
                   "        case ${COMP_WORDS[i]} in -*) ;; *) verb=${COMP_WORDS[i]}; break ;; esac\n"
                   "    done\n"
                   "    case $verb in\n");
-        for (auto &[v, opts] : optsof) Append(s, "        ", v, ") opts=\"", words(opts), "\" ;;\n");
+        for (auto &[v, opts] : optsof) if (v != "registry") Append(s, "        ", v, ") opts=\"", words(opts), "\" ;;\n");
+        if (sunbit_driver) Append(s, R"completion(        registry)
+        opts="--kind --from --to --allow-origin"
+        if (( COMP_CWORD == 2 )); then opts=mirror
+        elif (( COMP_CWORD == 3 )); then opts="set list remove"
+        elif [[ ${COMP_WORDS[COMP_CWORD-1]} == --kind ]]; then opts="index source"
+        elif [[ ${COMP_WORDS[3]} == list ]]; then opts=--json
+        elif [[ ${COMP_WORDS[3]} == remove ]]; then opts="--kind --from"
+        fi
+        COMPREPLY=($(compgen -W "$opts" -- "$cur"))
+        return
+        ;;
+)completion");
         Append(s, "        help) COMPREPLY=($(compgen -W \"", words(topics), "\" -- \"$cur\")); return ;;\n"
                   "        completion) COMPREPLY=($(compgen -W \"", words(shells), "\" -- \"$cur\")); return ;;\n"
                   "        version) return ;;\n"
@@ -1630,7 +1660,18 @@ static string CompletionScript(const string &shell) {
                   "    done\n"
                   "    local -a opts\n"
                   "    case $verb in\n");
-        for (auto &[v, opts] : optsof) Append(s, "        ", v, ") opts=(", words(opts), ") ;;\n");
+        for (auto &[v, opts] : optsof) if (v != "registry") Append(s, "        ", v, ") opts=(", words(opts), ") ;;\n");
+        if (sunbit_driver) Append(s, R"completion(        registry)
+        if (( CURRENT == 3 )); then compadd -- mirror
+        elif (( CURRENT == 4 )); then compadd -- set list remove
+        elif [[ $words[CURRENT-1] == --kind ]]; then compadd -- index source
+        elif [[ $words[4] == list ]]; then compadd -- --json
+        elif [[ $words[4] == remove ]]; then compadd -- --kind --from
+        else compadd -- --kind --from --to --allow-origin
+        fi
+        return
+        ;;
+)completion");
         Append(s, "        help) compadd -- ", words(topics), "; return ;;\n"
                   "        completion) compadd -- ", words(shells), "; return ;;\n"
                   "        version) return ;;\n"
@@ -1670,6 +1711,10 @@ static string CompletionScript(const string &shell) {
         };
         for (auto &[v, opts] : optsof)
             for (auto &o : opts) flag(cat("__fish_seen_subcommand_from ", v), o);
+        if (sunbit_driver) Append(s,
+            "complete -c bit -n '__fish_seen_subcommand_from registry; and not __fish_seen_subcommand_from mirror' -a mirror\n"
+            "complete -c bit -n '__fish_seen_subcommand_from registry; and __fish_seen_subcommand_from mirror; and not __fish_seen_subcommand_from set list remove' -a 'set list remove'\n"
+            "complete -c bit -n '__fish_seen_subcommand_from registry' -l kind -r -a 'index source'\n");
         string verbset;
         for (auto &v : verbs) Append(verbset, " ", v);
         for (auto &o : HelpOptions("run")) flag(cat("not __fish_seen_subcommand_from", verbset), o);
@@ -1698,7 +1743,12 @@ static string CompletionScript(const string &shell) {
                   "    }\n"
                   "    $candidates = if ($verb -eq 'help') { ", list(topics), " }\n"
                   "        elseif ($verb -eq 'completion') { ", list(shells), " }\n"
-                  "        elseif ($verb -eq 'version') { @() }\n"
+                  "        elseif ($verb -eq 'version') { @() }\n");
+        if (sunbit_driver) Append(s,
+                  "        elseif ($verb -eq 'registry' -and $words.Count -eq 1) { 'mirror' }\n"
+                  "        elseif ($verb -eq 'registry' -and $words.Count -eq 2) { @('set','list','remove') }\n"
+                  "        elseif ($verb -eq 'registry' -and $words[-1] -eq '--kind') { @('index','source') }\n");
+        Append(s,
                   "        elseif ($wordToComplete -like '-*') { $opts }\n"
                   "        else {\n"
                   "            $dir = Split-Path $wordToComplete\n"
@@ -1953,6 +2003,7 @@ int Main(int argc, char **argv) {
             printf("goose %s (runtime %s)\n", CompilerVersion(), RuntimeVersion().c_str());
         return 0;
     }
+    if (verb == "registry") return RunRegistry(vector<string>(argv + firstarg, argv + argc));
     if (verb == "cache") return RunCache(vector<string>(argv + firstarg, argv + argc));
     if (verb == "vendor") return RunProjectVendor(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "deps") return RunProjectDeps(vector<string>(argv + firstarg, argv + argc));
