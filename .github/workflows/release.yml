@@ -186,6 +186,8 @@ jobs:
           backend=(tls-stage/lib/*)
           python test/tlsecho_cli.py --exe "$package/bit$suffix" --project "$package/examples/tlsecho" \
             --backend "${backend[0]}"
+          python test/getjson_cli.py --exe "$package/bit$suffix" --examples "$package/examples" \
+            --backend "${backend[0]}"
           if [ "$RUNNER_OS" = Linux ]; then
             python test/release_vendor.py --exe "$package/bit" --out dist
             (cd dist && sha256sum vendor-handoff.tar > vendor-handoff.sha256)

@@ -34,11 +34,7 @@ fn command() -> i64 {
         },
         Cancelled c => {
             if c.reason != task::DEADLINE { return fail("request cancelled"); }
-            return match tls::progress(client).stage {
-                0 => fail("connect timed out"), 1 => fail("handshake timed out"),
-                2 => fail("write timed out"), 3 => fail("read timed out"),
-                _ => fail("shutdown timed out"),
-            };
+            return fail(tls::timeout_reason(client));
         },
         Failed => { return fail("executor failed"); },
     }

@@ -25,9 +25,9 @@
 | --- | --- | --- |
 | 预选的上游包 | [src/blessed.txt](../../src/blessed.txt) 的 `gfx`、`audio`、`ui`、`physics` | 查构建配置和固定上游来源。可编入特定工具链，不能据此假定所有离线安装都含这些原生库。 |
 | 独立的官方源码包 | SQLite 绑定、[TLS 客户端](../../examples/tlsecho/tls/README.md)、[HTTP/1.1 响应解析](../../examples/http1/README.md) | 先用清单中的路径依赖验证两个应用，再使用 Git 修订独立交付。精确提交、测试和变更说明一起升级。 |
-| 应用 | `blobput`、`blobget`、`countctl`、`tlsecho`、`tlsprobe`、`httpread` | 文件大小、命令行输出、回显帧头与回复规则由应用决定，库只处理通用传输或数据契约。 |
+| 应用 | `blobput`、`blobget`、`countctl`、`tlsecho`、`tlsprobe`、`httpread`、`getjson` | 文件大小、命令行输出、回显帧头与回复规则由应用决定，库只处理通用传输或数据契约。 |
 
-[blobput](../../examples/blobput/bit.project) 和 [blobget](../../examples/blobget/bit.project) 使用同一个 SQLite 包。[tlsecho](../../examples/tlsecho/bit.project) 和 [tlsprobe](../../examples/tlsprobe/bit.project) 共用一个 TLS 包，各自定义传输内容。[httpread](../../examples/httpread/README.md) 使用纯 Sunbit 的 HTTP 解析包，无需安装 TLS 后端。路径锁只记录相对位置，移交目录时需保留对应源码。Git 依赖用完整提交固定后，使用 `bit fetch --locked` 备齐源码，再运行 `bit check --locked --offline` 和测试。系统 SQLite 库或可选 TLS 共享库需另行提供。后端平台、构建选项、归档摘要、装载目录和释放顺序也属于可复现条件。仅使用文件、JSON 或 TCP 的项目应在没有这些可选库的环境中工作。
+[blobput](../../examples/blobput/bit.project) 和 [blobget](../../examples/blobget/bit.project) 使用同一个 SQLite 包。[tlsecho](../../examples/tlsecho/bit.project) 和 [tlsprobe](../../examples/tlsprobe/bit.project) 共用一个 TLS 包，各自定义传输内容。[httpread](../../examples/httpread/README.md) 使用纯 Sunbit 的 HTTP 解析包，无需安装 TLS 后端。[getjson](../../examples/getjson/README.md) 同时使用这两个路径包和标准库 json，运行时显式提供 CA。路径锁只记录相对位置，移交目录时需保留对应源码。Git 依赖用完整提交固定后，使用 `bit fetch --locked` 备齐源码，再运行 `bit check --locked --offline` 和测试。系统 SQLite 库或可选 TLS 共享库需另行提供。后端平台、构建选项、归档摘要、装载目录和释放顺序也属于可复现条件。仅使用文件、JSON 或 TCP 的项目应在没有这些可选库的环境中工作。
 
 ## 新接口如何归类
 

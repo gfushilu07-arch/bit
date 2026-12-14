@@ -59,6 +59,17 @@ fn progress(client: Client) -> Progress {
     return p;
 }
 
+// Describe where the executor's deadline interrupted this request.
+fn timeout_reason(client: Client) -> const u8[:] {
+    return match progress(client).stage {
+        0 => "connect timed out",
+        1 => "handshake timed out",
+        2 => "write timed out",
+        3 => "read timed out",
+        _ => "shutdown timed out",
+    };
+}
+
 fn reason(code: i32) -> const u8[:] {
     return match code {
         -4 => "untrusted certificate chain",
@@ -131,8 +142,15 @@ async fn exchange(socket: linear net::Socket, id: u64) -> Result {
 // a single deadline. The executor keeps cancellation separate from errors.
 async fn request(client: Client, port: u16, timeout_ms: i64) -> Result {
     if client.error != 0 { return Result { code: client.error }; }
-    if port == 0 || timeout_ms < 1 || timeout_ms > 60000 { return Result { code: invalid }; }
-    async scope g until time::after_ms(timeout_ms) {
+    if timeout_ms < 1 || timeout_ms > 60000 { return Result { code: invalid }; }
+    return await request_until(client, port, time::after_ms(timeout_ms));
+}
+
+// Use a deadline already running on the executor's monotonic clock.
+async fn request_until(client: Client, port: u16, deadline: task::Instant) -> Result {
+    if client.error != 0 { return Result { code: client.error }; }
+    if port == 0 { return Result { code: invalid }; }
+    async scope g until deadline {
         var name: u8[254] = [0; 254];
         let n = begin(client.ticket, name[0]);
         if n < 0 { return Result { code: n }; }

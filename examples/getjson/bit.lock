@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "project": {"name":"getjson","entry":"main.goose"},
+  "roots": ["http1","tls"],
+  "packages": [
+    {"name":"http1","kind":"path","path":"../http1","requires":[]},
+    {"name":"tls","kind":"path","path":"../tlsecho/tls","requires":[]}
+  ]
+}

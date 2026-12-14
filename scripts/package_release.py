@@ -24,6 +24,7 @@ directory:
   examples/tlsprobe/    independent raw client of the same TLS package
   examples/http1/       incremental HTTP/1.1 GET response parser and offline tests
   examples/httpread/    independent file-based consumer of the HTTP package
+  examples/getjson/     HTTPS field lookup using the TLS and HTTP packages
   examples/dbtables/    read-only SQLite client and its platform library mappings
   examples/blobput/     transactional writer and scoped SQLite path package
   examples/blobget/     independent read-only consumer of the same package
@@ -263,7 +264,7 @@ def stage_release(build, config, exe, suffix, out):
         copy_file(REPO_ROOT / rel, out / rel)
     for name in (*EXAMPLE_PROGRAMS, "filescan", "tcp-loopback", "filecopy", "countd", "countctl",
                  "dbtables", "packstat", "packwhere", "sumcheck", "projtest", "tlsecho", "tlsprobe",
-                 "http1", "httpread", "blobput", "blobget"):
+                 "http1", "httpread", "getjson", "blobput", "blobget"):
         copy_tracked(f"examples/{name}", out)
     collect_licenses(REPO_ROOT / "third_party", out / "licenses")
 

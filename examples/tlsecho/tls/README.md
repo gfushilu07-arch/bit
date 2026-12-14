@@ -1,11 +1,11 @@
 # TLS 单次请求包
 
-[tlsecho](../README.md) 发送带长度的回显请求，[tlsprobe](../../tlsprobe/README.md) 直接发送文件。两个工程把本目录作为名为 `tls` 的路径依赖，并使用同一份 [平台映射](tls.build)。移交时保留目录布局和两份工程锁。锁只记录路径，固定源码需要同时记录仓库提交。普通 TCP 工程无需安装 TLS 后端。
+[tlsecho](../README.md) 发送带长度的回显请求，[tlsprobe](../../tlsprobe/README.md) 直接发送文件。[getjson](../../getjson/README.md) 用单个截止时间完成 HTTPS 取数和 JSON 字段提取。三个工程把本目录作为名为 `tls` 的路径依赖，并使用同一份 [平台映射](tls.build)。移交时保留目录布局和对应工程锁。锁只记录路径，固定源码需要同时记录仓库提交。普通 TCP 工程无需安装 TLS 后端。
 
 ## 建立和结束一次请求
 
 1. 调用 `let client = tls::open(host, roots, bytes, limit);`，紧接着登记 `defer tls::close(client);`，包括打开失败的路径。`client.error` 为零表示成功。后端复制主机名和请求，解析 PEM 根证书，收到明文后按需扩展响应缓冲，初次至多 4096 字节，之后按倍数增长并在 `limit` 截止。每次请求与响应分别最多 16 MiB 加 4 字节。主机名为 1–254 字节，PEM 文件最多 1 MiB，两者均不接受内嵌 NUL。
-2. 在持有者作用域内执行 `task::run(tls::request(client, port, timeout_ms))` 或将任务放进其中的异步作用域。每个会话只能启动一次，连接、握手、写、读和关闭共用 1–60,000 毫秒的单调期限。验证使用显式根证书、有效期和主机名，握手设置 SNI。未接入系统信任库、客户端证书、CRL 或 OCSP。
+2. 在持有者作用域内执行 `task::run(tls::request(client, port, timeout_ms))` 或将任务放进其中的异步作用域。每个会话只能启动一次，连接、握手、写、读和关闭共用 1–60,000 毫秒的单调期限。已有绝对期限的应用可改用 `tls::request_until(client, port, deadline)`，其中 `deadline` 为同一单调时钟上的 `task::Instant`，由调用方设定。超时后可用 `tls::timeout_reason(client)` 查看阶段。验证使用显式根证书、有效期和主机名，握手设置 SNI。未接入系统信任库、客户端证书、CRL 或 OCSP。
 3. 区分任务取消、执行器失败和正常返回的 `Result`。返回值中 `code == 0` 才代表成功，错误用 `tls::reason(code)` 解释。`transport` 保留底层 TCP 错误码，`unknown` 表示失败写入可能已交付部分密文。调用方不能据此自动重发。
 4. 通过 `tls::response(client, out)` 追加完整响应。对端需发送 TLS 关闭通知，本地也要成功发出关闭通知。超限、截断或取消均不交付部分内容。此接口适用于发送完整请求后读到连接关闭的协议，尚不支持连接复用和流式双向传输。
 5. 任务排空后再释放会话。取消后仍可在释放前查 `tls::progress(client)`，阶段 0–4 分别代表连接前或连接中、握手、发送、接收、关闭。`sent` 为 TLS 接受的明文字节，`received` 为已保存的明文字节。超限时保留到上限为止的进度，与 TLS 记录切分无关。即使计数达到上限，失败时也不能取出部分响应。两个计数都不能证明远端应用已处理请求。
