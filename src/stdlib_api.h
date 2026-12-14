@@ -137,6 +137,11 @@ inline const set<string_view> &StandardDocNames(string_view module) {
             "rotate", "angle_axis", "to_angle_axis", "rotation", "quat_look_at", "nlerp", "slerp",
             "from_euler", "euler_angles", "mat3_cast", "mat4_cast", "compose", "quat_cast"
         } },
+        { "records", {
+            "records::Scanner", "records::lines", "records::split", "records::Event",
+            "records::Event.NeedMore", "records::Event.Record", "records::Event.Record.len",
+            "records::Event.TooLong", "records::Event.End", "records::next"
+        } },
         { "regex", {
             "regex::Regex", "regex::compile", "regex::find", "regex::matches", "regex::each_match",
             "regex::count", "regex::Captures", "regex::Captures.text", "regex::Captures.slots",

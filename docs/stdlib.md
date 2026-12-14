@@ -20,6 +20,7 @@
 - [binary](#binary)
 - [sha256](#sha256)
 - [base64](#base64)
+- [records](#records)
 - [csv](#csv)
 - [json](#json)
 - [regex](#regex)
@@ -32,7 +33,7 @@
 
 This reference covers `std`,
 `dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `file`, `os`, `ffi`, `binary`,
-`sha256`, `base64`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
+`sha256`, `base64`, `records`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
 tree; use `--stdlib <dir>` or `GOOSE_STDLIB` to select another location.
@@ -1845,6 +1846,59 @@ The codec computes the alphabet rather than looking it up, so the C
 compiler vectorizes both loops. Both are also `simd fn`s (spec §7.12): when
 clang builds for x86-64, they run as AVX2 or AVX-512 code on a CPU that
 supports it, several times faster than with the baseline SSE2.
+
+## records
+
+Use `records` when a file or socket delivers an arbitrary number of bytes per
+read. The scanner owns a copy of the delimiter and its current position.
+You supply one writable buffer. Its length is the maximum **payload** size,
+excluding the delimiter. No input slices survive a call.
+
+```goose
+import records;
+
+fn main() {
+    var scan = records::lines();
+    var buf: u8[3] = [0; 3];
+    let n, first = records::next(scan, "abc\r", buf);
+    assert(n == 4 && first == records::Event.NeedMore);
+
+    let chunk = "\nx";
+    let m, second = records::next(scan, chunk, buf);
+    match second {
+        Record r => { assert(m == 1 && buf[..r.len] == "abc"); },
+        _ => { abort("expected a line"); },
+    }
+    let k, last = records::next(scan, chunk[m..], buf, true);
+    match last {
+        Record r => { assert(k == 1 && buf[..r.len] == "x"); },
+        _ => { abort("expected the final record"); },
+    }
+}
+```
+
+* `records::lines()` accepts LF and CRLF. A lone CR at EOF is payload.
+  `records::split(delimiter)` returns a scanner and a success flag. Use it
+  only on success. It accepts 1 to 32 literal bytes, including NUL, and
+  matches left to right without overlap. Literal LF keeps a preceding CR.
+* `records::next(scan, chunk, buf, eof = false)` returns a consumed byte
+  count and one `records::Event`. Only `Record` makes `buf[..r.len]` valid.
+  Use or copy that prefix before calling again. A blank record has length
+  zero. A trailing delimiter creates no extra record. No UTF-8 decoding occurs.
+* After `NeedMore` supply the next chunk with the same untouched buffer.
+  Keep its size fixed until the boundary and keep it separate from input.
+  An empty chunk is allowed. At a boundary, `TooLong` reports one oversized
+  record, including a final unterminated one. After either `Record` or
+  `TooLong` pass the unconsumed suffix again, preserving the EOF flag.
+  A zero-length buffer accepts empty records only.
+* Signal `eof` only after clean completion. Drain until `End`, including
+  calls with an empty suffix. Propagate read errors and cancellation
+  separately. The buffer bounds storage. A peer can withhold a delimiter
+  indefinitely, so set a read deadline when necessary.
+
+For complete inputs use `split` or `each_split` in `std`. Use `csv` for
+quoted fields with embedded line breaks. See the [loopback example](../test/async_io/tcp_records.goose)
+and [design and measurements](design/sunbit-records.md).
 
 ## csv
 

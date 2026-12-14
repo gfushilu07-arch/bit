@@ -12,9 +12,12 @@ import tempfile
 
 from release_target import RELEASE_TARGETS, check_release_target, standalone_environment
 
-FIXTURES = Path(__file__).resolve().with_suffix("")
-CATALOG = FIXTURES.parents[1] / "docs/stdlib-modules.tsv"
+# Project entry points need a real bit.project. Keep them below the
+# single-file test discovery depth (test/*/*.goose).
+FIXTURES = Path(__file__).resolve().with_suffix("") / "fixtures"
+CATALOG = Path(__file__).resolve().parents[1] / "docs/stdlib-modules.tsv"
 INTERNAL = "slice_pool_internal"
+SAMPLES = {"core": None, "current": "path", "bounded": "records"}
 # 039c79b has no doc command. Freeze its *reviewed* surface independently:
 # dropping a name from the new reader must not silently drop it on both sides.
 BASE_039C79B = "e13c83d0221027451471153de93e7d30f2e95abd4726d5e18586a177aca9286d"
@@ -127,8 +130,9 @@ def verify(modules, root, report):
         if name in catalog:
             raise ValueError(f"duplicate module {name}")
         catalog[name] = backend, int(size), digest
-    imports = {line[7:-1] for src in (FIXTURES / "core.goose", FIXTURES / "current.goose")
-               for line in src.read_text(encoding="utf-8").splitlines() if line.startswith("import ")}
+    imports = {line[7:-1] for sample in SAMPLES
+               for line in (FIXTURES / (sample + ".goose")).read_text(encoding="utf-8").splitlines()
+               if line.startswith("import ")}
     if imports != catalog.keys() - {INTERNAL}:
         raise ValueError(f"unmatched standard imports: {sorted(imports ^ (catalog.keys() - {INTERNAL}))}")
     if modules.keys() != catalog.keys():
@@ -151,7 +155,7 @@ def verify(modules, root, report):
         raise ValueError(f"review public signatures in {drift} against stdlib-modules.tsv")
 
 
-def exercise(bit, project, sample, stage_name, report, *, unavailable=False):
+def exercise(bit, project, sample, stage_name, report, *, unavailable=None):
     lock = project / "bit.lock"
     cache = project / (stage_name + "-cache")
     cache.mkdir()
@@ -161,8 +165,8 @@ def exercise(bit, project, sample, stage_name, report, *, unavailable=False):
     report.append(f"{prefix} check")
     original = lock.read_bytes()
     if unavailable:
-        invoke([bit, "check", *flags], project, env, rejection=b"cannot find the module path")
-        report.append(f"{prefix} requires the new path module; retain the old source on the previous toolchain")
+        invoke([bit, "check", *flags], project, env, rejection=f"cannot find the module {unavailable}".encode())
+        report.append(f"{prefix} requires the new {unavailable} module; retain the old source on the previous toolchain")
     else:
         invoke([bit, "check", *flags], project, env)
         binary = project / (stage_name + bit.suffix)
@@ -214,7 +218,7 @@ def check_contract(bit, stdlib, work, previous, report_file):
             if any(line.startswith(("-", "removed")) for line in delta):
                 raise ValueError("lost or changed previous public signatures; review migration")
         verify(api, current.parent / "stdlib", report)
-        for sample in ("core", "current"):
+        for sample, required in SAMPLES.items():
             project = work / (sample + " project")
             project.mkdir()
             (project / "bit.project").write_text('format = 1;\nname = "smoke";\nentry = "main.goose";\n',
@@ -226,7 +230,7 @@ def check_contract(bit, stdlib, work, previous, report_file):
             invoke([author, "lock", "--offline"], project, environment(author, project / "lock-cache"))
             if old:
                 exercise(old, project, sample, "previous", report,
-                         unavailable=sample == "current" and legacy)
+                         unavailable=required if required not in base else None)
             exercise(current, project, sample, "candidate", report)
         report.append(f"PASS: {len(api)} modules, {sum(sum(c.values()) for c in api.values())} public declarations")
     except Exception as error:

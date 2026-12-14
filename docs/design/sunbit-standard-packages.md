@@ -6,11 +6,11 @@
 
 ## 随工具链升级
 
-当前 [stdlib/](../../stdlib) 有 27 份源码。以下分类说明模块来源，0.1 仍允许经说明的破坏性变更。内部桥接函数和存储布局不承诺稳定。
+当前 [stdlib/](../../stdlib) 有 28 份源码。以下分类说明模块来源，0.1 仍允许经说明的破坏性变更。内部桥接函数和存储布局不承诺稳定。
 
 | 用途 | 模块 | 调用方要知道的边界 |
 | --- | --- | --- |
-| 字节、文本和容器 | `std`、`dictionary`、`slot_pool`、`slice_pool`、`regex` | 当前 UTF-8 和 ASCII 操作随 std 交付。实现辅助模块 `slice_pool_internal` 由 slice_pool 导入，应用应使用公开入口。 |
+| 字节、文本和容器 | `std`、`dictionary`、`slot_pool`、`slice_pool`、`regex`、`records` | 当前 UTF-8 和 ASCII 操作随 std 交付。实现辅助模块 `slice_pool_internal` 由 slice_pool 导入，应用应使用公开入口。 |
 | 数学 | `math`、`vec`、`mat`、`quat` | 向量计算可以独立使用，图形后端单独选择。 |
 | 编解码与摘要 | `binary`、`base64`、`csv`、`json`、`sha256` | 保留字节输入、跨块处理和错误位置的独立测试。 |
 | 主机与文件 | `os`、`path`、`file`、`process` | 区分本机路径和协议文本，声明借用、资源归还、错误与平台差异。 |
@@ -49,17 +49,18 @@
 
 ### 从 snapshot-039c79b 升级
 
-[上一候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)没有 `bit doc`。用当前查询器读取它的原配源码，固定首次核准的 759 条声明摘要。新版包含 26 个公开模块、1 个内部模块和 810 条公开声明。下表计入重载、字段、枚举分支和分支字段。两版共有的接口没有检测到声明删除或签名变化。
+[上一候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)没有 `bit doc`。用当前查询器读取它的原配源码，固定首次核准的 759 条声明摘要。新版包含 27 个公开模块、1 个内部模块和 820 条公开声明。下表计入重载、字段、枚举分支和分支字段。两版共有的接口没有检测到声明删除或签名变化。
 
 | 模块 | 增量 | 升级与回退 |
 | --- | ---: | --- |
 | `path` | 11 | 新增词法路径操作。旧候选在解析导入时即报缺少模块。回退时保留原项目的路径处理。 |
+| [`records`](sunbit-records.md) | 10 | 文件与 TCP 共享有界字节切分。旧工具链缺少该模块时，保留原分块读取循环。 |
 | `file` | 9 | 要区分零预算、EOF 和读取错误时用 `read_into_checked`，已有 `read_into` 继续可用。 |
 | `net` | 28 | 定长帧可改用 `read_exact`、`write_all` 和对应结果类型。旧版仍需使用分段读写循环。 |
 | `process` | 2 | 需要受管子进程时显式选择 `run_managed`。保留旧版 `run` 调用时应核对退出与清理要求。 |
 | `std` | 1 | `utf8::valid` 提供严格校验。回退时保留旧校验逻辑。 |
 
-本地 macOS arm64 使用 SHA-256 为 `33d5be6d20b9efa6f676bad23b78804a54cd4bde32c7d80c25b883e34782e82f` 的旧归档。共用工程保留旧锁，分别在新旧工具链离线检查，以 JIT 和原生的 `-O0`、`-O2` 输出 `core ok`。新接口工程用新版生成锁，旧版报 `cannot find the module path`，新版输出 `current ok`。升级时配套替换编译器、标准库和运行时，回退时恢复旧源码与原锁。[复验命令](../testing.md)也用于 B09，四平台是否通过以对应候选的实际报告为准。
+本地 macOS arm64 使用 SHA-256 为 `33d5be6d20b9efa6f676bad23b78804a54cd4bde32c7d80c25b883e34782e82f` 的旧归档。共用工程保留旧锁，分别在新旧工具链离线检查，以 JIT 和原生的 `-O0`、`-O2` 输出 `core ok`。新接口工程用新版生成锁，旧版报 `cannot find the module path`，新版输出 `current ok`。有界记录工程在旧版报 `cannot find the module records`，新版两后端在两个优化级别均输出 `bounded ok`。升级时配套替换编译器、标准库和运行时，回退时恢复旧源码与原锁。[复验命令](../testing.md)也用于 B09，四平台是否通过以对应候选的实际报告为准。
 
 ### 对照方法
 

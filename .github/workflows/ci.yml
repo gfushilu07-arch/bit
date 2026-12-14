@@ -191,6 +191,7 @@ jobs:
           python test/release_rollback.py
           python test/release_retries.py --exe "$compiler"
           python test/logq_cli.py --exe "$compiler" ${{ runner.os == 'Linux' && '--measure' || '' }}
+          python -I test/records_cli.py --exe "$compiler"
           python test/packidx_cli.py --exe "$compiler"
           python test/pack_consumers.py --exe "$compiler"
 

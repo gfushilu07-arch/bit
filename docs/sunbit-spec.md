@@ -86,6 +86,8 @@ bit build --locked --offline -o app
 
 源码版 [`path` 标准库](stdlib.md#path) 提供主机路径和显式 POSIX、Windows 两种语法。拼接返回独立数组，文件名和父目录借用输入。POSIX 上传给 `--project` 的本机目录保留反斜杠和非 UTF-8 字节。清单内部和单文件重跑选择器继续接受两种分隔符，工程锁与 `projtest` 报告使用 `/` 表示层级。现有工程不需要更新原锁。新版 `projtest` 需要配套的标准库和运行时。[边界与验收](design/sunbit-path.md)
 
+源码版 [`records` 标准库](stdlib.md#records) 按 LF、CRLF 或 1 至 32 字节的字面分隔符切分分块输入。调用方的缓冲区长度限定记录净载荷。超长记录在边界处报告一次，下一次从剩余字节继续。读错误和取消由输入方处理。现有 `std`、`os` 和 `logq` 行为不变。此模块尚未进入四平台候选。[接口选择与验证](design/sunbit-records.md)
+
 ### 新工程测试与发行摘要工具的最低已验收版本
 
 | 功能 | 首次通过四平台解包验收的组合 |

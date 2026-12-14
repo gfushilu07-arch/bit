@@ -117,6 +117,11 @@ and inferred return types. Keep program tests for those behaviors.
 Historical release replays can omit `--stdlib-report` when the candidate
 predates `bit doc`.
 
+Run `python3 -I test/records_cli.py --exe build/bit --measure` to compare
+whole-block and single-byte feeds using the locked `logq` reader and query.
+The `stdlib_records` and `tcp_records` fixtures exercise arbitrary boundaries
+and socket reads in the baseline suite. [Method and sample results](design/sunbit-records.md).
+
 For SUNB-63, use the accepted `snapshot-039c79b` archive as `PREVIOUS`.
 Set `compare_previous` on the manual workflow to include the actual rollback.
 The [reliability checks](../test/release_reliability.py) build each archive's
