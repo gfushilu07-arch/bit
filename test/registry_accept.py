@@ -124,6 +124,10 @@ phase, marker = sys.argv[2:4]
 sys.argv = sys.argv[3:]
 original = getattr(writer, phase)
 def wrapped(*args):
+    if marker == 'lost-main':
+        # Simulate a hosted repository losing main after the last read.
+        writer.git(Path.cwd() / 'index.git', 'update-ref', '-d', writer.MAIN)
+        return original(*args)
     if marker:
         ready = Path(marker)
         ready.touch()
@@ -174,6 +178,13 @@ except KeyboardInterrupt:
     original = tip()
     first = author("1.4.0")
     server.visits.clear()
+    for options in (("--a", first[1]), ("--apply", original, "--apply", first[1]),
+                    ("--index", url), ("--base", original), ("--bundle", first[2]),
+                    ("--po",), ("--policy", "--policy")):
+        rejected = subprocess.run([*command(first, apply=False), *options], cwd=work, env=writer_env,
+                                  capture_output=True, timeout=30)
+        assert rejected.returncode == 2 and not server.visits, rejected
+    assert tip() == original and not list(scratch.iterdir())
     preview = writer(first, apply=False)
     assert preview["proposal"] == first[1] and preview["status"] == "reviewed"
     assert set(server.visits) == {"index.git"} and tip() == original
@@ -206,6 +217,17 @@ except KeyboardInterrupt:
         interrupted = instrument(first, "verify_source")
         assert interrupted.returncode == 130 and tip() == original, interrupted
         assert not list(scratch.iterdir())
+        hook = index / "hooks/pre-receive"
+        hook.rename(hook.with_suffix(".disabled"))
+        git(index, "update-ref", "refs/heads/backup", original)
+        lost = instrument(first, "push", "lost-main")
+        assert lost.returncode == 1 and b"push not confirmed" in lost.stderr, lost
+        assert not git(index, "for-each-ref", "refs/heads/main")
+        git(index, "update-ref", "refs/heads/main", original)
+        git(index, "update-ref", "-d", "refs/heads/backup", original)
+        hook.with_suffix(".disabled").rename(hook)
+        assert not list(scratch.iterdir())
+        print("A missing main was not recreated, even without a receiver hook")
     measure(first)
     server.visits.clear()
     assert writer(first)["status"] == "already-applied"

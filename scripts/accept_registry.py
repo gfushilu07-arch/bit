@@ -97,15 +97,19 @@ def verify_source(root, record):
         raise ValueError(f"cannot verify {record['name']} from {url} at {oid}: {error}") from error
 
 
-def push(repo, index, head):
+def push(repo, index, base, head):
     # Inspect the effective push URL too. Never take a destination from the
     # submission. Only this command uses the operator's Git write identity.
     git(repo, "remote", "add", "public", index)
     if git(repo, "remote", "get-url", "--push", "--all", "public").decode().splitlines() != [index]:
         raise ValueError("Git changes the public index push destination")
+    # change() verified that base is the sole parent of head. Bind this
+    # fast-forward to that exact old ref in the push itself. A separate
+    # ls-remote check would still race with deletion or rollback of main.
     try:
         git(repo, "-c", "http.followRedirects=false", "-c", f"http.{index}.followRedirects=false",
-            "push", "--no-follow-tags", "--recurse-submodules=no", "public", f"{head}:{MAIN}")
+            "push", "--no-follow-tags", "--recurse-submodules=no", f"--force-with-lease={MAIN}:{base}",
+            "public", f"{head}:{MAIN}")
     except ValueError:
         raise ValueError("index push not confirmed. Retry the same bundle and base to check main") from None
 
@@ -143,22 +147,27 @@ def accept(index, base, proposal, apply=None, policy=False):
             return dict(result, status="reviewed")
         if result["action"] == "publish":
             verify_source(root, result["record"])
-        if tip(repo, index) != base:
-            raise ValueError("index changed during verification. Retry against the current main")
-        push(repo, index, head)
+        push(repo, index, base, head)
         if tip(repo, index) != head:
             raise ValueError("index read-back differs from proposal. Check main before retrying")
         return dict(result, status="applied", main=head)
 
 
+class Once(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if hasattr(namespace, self.dest):
+            raise argparse.ArgumentError(self, "specify this option only once")
+        setattr(namespace, self.dest, True if self.nargs == 0 else values)
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--index", required=True, help="trusted public HTTPS index")
-    parser.add_argument("--base", required=True, help="independently confirmed original main commit")
-    parser.add_argument("--bundle", dest="proposal", metavar="FILE", required=True, type=Path,
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, argument_default=argparse.SUPPRESS)
+    parser.add_argument("--index", action=Once, required=True, help="trusted public HTTPS index")
+    parser.add_argument("--base", action=Once, required=True, help="independently confirmed original main commit")
+    parser.add_argument("--bundle", action=Once, dest="proposal", metavar="FILE", required=True, type=Path,
                         help="incremental proposal.bundle")
-    parser.add_argument("--apply", metavar="OID", help="verify new source and push the reviewed commit")
-    parser.add_argument("--policy", action="store_true", help="review an administrator's grant change only")
+    parser.add_argument("--apply", action=Once, metavar="OID", help="verify new source and push the reviewed commit")
+    parser.add_argument("--policy", action=Once, nargs=0, help="review an administrator's grant change only")
     try:
         print(json.dumps(accept(**vars(parser.parse_args())), indent=2))
     except (ValueError, OSError) as error:
