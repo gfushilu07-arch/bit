@@ -146,14 +146,14 @@ inline vector<RegistryMirror> ReadMirrors() {
     }
 }
 
-inline optional<RegistryMirror> MirrorFor(const string &kind, const string &url) {
-    if (!sunbit_driver || !url.starts_with("https://")) return nullopt;
+inline const RegistryMirror *MirrorFor(const string &kind, const string &url) {
+    if (!sunbit_driver || !url.starts_with("https://")) return nullptr;
     // Only online operations reach this lookup. Keep one settings generation
     // for the whole command, including a graph with multiple cold sources.
     static const auto rules = ReadMirrors();
     for (auto &m : rules)
-        if (m.kind == kind && m.from == url) return m;
-    return nullopt;
+        if (m.kind == kind && m.from == url) return &m;
+    return nullptr;
 }
 
 inline int RunRegistry(const vector<string> &args) {

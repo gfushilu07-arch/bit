@@ -27,6 +27,7 @@ add_executable(goose
     src/project_vendor.h
     src/project_edit.h
     src/project_upgrade.h
+    src/project_mirror.h
     src/project_git.h
     src/project_registry.h
     src/project_test.h

@@ -57,6 +57,7 @@
 #include "build.h"
 #include "packages.h"
 #include "project.h"
+#include "project_mirror.h"
 #include "project_git.h"
 #include "project_registry.h"
 #include "project_lock.h"
@@ -1077,7 +1078,7 @@ Options:
   --kind KIND           index or source, matched independently.
   --from URL            Canonical HTTPS repository URL in the project.
   --to URL              HTTPS mirror URL. Repeat in preferred order.
-  --allow-origin        Permit the original source as the last fallback.
+  --allow-origin        Allow origin for ref lookup and as the last fallback.
   --json                List format 1 settings as JSON.
 )";
     if (sunbit_driver && topic == "cache") return

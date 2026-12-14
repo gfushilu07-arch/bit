@@ -182,6 +182,7 @@ def check(bit, work, disk):
     app("fetch", "--locked", scope=redirect, error=b"insteadOf")
     app("fetch", "--locked", scope=cold, error=b"No retry")
     assert pinned.read_bytes() == original
+    put("source", SOURCE, COPY)
     write(SOURCE, "main")
     app("lock", error=b"full commit")
     manifest.write_text('format = 2; name = "app"; entry = "main.goose";\n'

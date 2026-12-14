@@ -60,17 +60,40 @@
 
 用户在 `$SUNBIT_HOME/registry-mirrors.json` 保存格式 1 的有序规则。设置独立于工具链的 `config` 和缓存盘，沿用文件锁、加锁后重读和同目录原子替换。读取时拒绝重复键、未知字段和无效值。没有用户目录时忽略工程下的隐式 `.sunbit`，写入要求显式指定 `SUNBIT_HOME`。同一进程首次需要在线路由时取一份配置，避免同一次解析读到两套策略。离线和正常命中缓存时无需读取。
 
-按 `kind` 和原始完整 URL 区分索引和源码。每个目标是终点，同种类内禁止链和环。保留原锁、缓存键、Git 的 `remote.origin.url` 和依赖图。已确定完整提交的工程源码才可按顺序取回。每次尝试都从干净临时目录开始，验证对象类型、提交及工作树后才发布。普通本地、SSH、file、未匹配来源及旧版 `goose` 保留原路径。源码匹配时，未固定的分支、标签和独立文件导入会提示先固定工程提交。镜像检出禁用递归子模块和 LFS 自动下载。包含这类内容的镜像暂不支持。
+按 `kind` 和原始完整 URL 区分索引和源码。每个目标是终点，同种类内禁止链和环。保留原锁、缓存键、Git 的 `remote.origin.url` 和依赖图。已确定完整提交的工程源码才可按顺序取回。每次尝试都从干净临时目录开始，验证对象类型、提交及工作树后才发布。普通本地、SSH、file、未匹配来源及旧版 `goose` 保留原路径。匹配的独立文件导入要求先固定工程提交。工程内的分支、标签和子模块按下节处理。镜像检出禁用 Git 自动递归下载和 LFS 自动下载。LFS 仍不在支持范围。
 
 Git 2.51 的 [insteadOf](https://github.com/git/git/blob/v2.51.0/Documentation/config/url.adoc) 会做最长前缀替换。[ls-remote --get-url](https://github.com/git/git/blob/v2.51.0/Documentation/git-ls-remote.adoc) 可在本地展开目标。每个地址先在取回目录核对，遇到不同地址立即停止，探测输出不进入进度行。拉取命令同时关闭通用和对应 URL 的 [HTTP 重定向](https://git-scm.com/docs/git-config/2.51.0#Documentation/git-config.txt-httpfollowRedirects)。这些检查针对 Git 选择的仓库 URL。仍信任本机 Git、代理、DNS、证书、过滤器及用户环境，不能保证流量经过哪台物理主机。
 
-仅在 Git 返回 128，且完整诊断对应当前地址无法解析或当前对象明确缺失时，才进入下一地址。`--allow-origin` 只在末尾追加原地址。拒绝未公布对象、认证失败、重定向、无法识别的本地化错误及对象验证失败都会停止，用户可重新指定 `--to`。老工具链忽略设置，要求限制传输的工程回退时应使用已填充缓存和 `--offline`。
+仅在 Git 返回 128，且完整诊断对应当前地址无法解析或当前对象明确缺失时，才进入下一地址。对已确定的提交，`--allow-origin` 只在末尾追加原地址。拒绝未公布对象、认证失败、重定向、无法识别的本地化错误及对象验证失败都会停止，用户可重新指定 `--to`。老工具链忽略设置，要求限制传输的工程回退时应使用已填充缓存和 `--offline`。
 
 索引规则可独立维护。涉及新选版时，匹配规则的索引在 [SUNB-78](https://multica.ai/sunbit/issues/01a26eb7-5310-713e-a39b-24c19e24ced5) 完成快照确认前停止。不能凭副本 HEAD 判断主站是否已撤回某个版本。原锁取回无需读取索引。SUNB-73 夹具的 Git 前缀改写只用于未启用用户规则的本地实验。
 
-用 [设置回归](../../test/registry_settings.py) 验证两进程写入、缓存换盘、中文目录、畸形设置和原锁重用。[HTTPS 回归](../../test/registry_https.py) 使用临时证书、回环服务和 Git 自带的 `http-backend`，记录实际路径和顺序，覆盖仅镜像、显式回源、同名标签、HTTP 302、403、旧协议和热缓存。公网部署及完整子模块支持不在本次验证范围。
+用 [设置回归](../../test/registry_settings.py) 验证两进程写入、缓存换盘、中文目录、畸形设置和原锁重用。[HTTPS 回归](../../test/registry_https.py) 使用临时证书、回环服务和 Git 自带的 `http-backend`，记录实际路径和顺序，覆盖仅镜像、显式回源、同名标签、HTTP 302、403、旧协议和热缓存。公网部署和索引快照确认需要单独验收。
 
 复审发现缺少入口的版本在报错前已进入正式缓存，删除最后一个子模块后遗留的 `.gitmodules` 也会导致正常镜像被误拒。现行实现要求发布前存在普通文件形式的包入口，命中旧缓存时也会复查。按 [Git 2.51 子模块对象模型](https://github.com/git/git/blob/v2.51.0/Documentation/gitsubmodules.adoc)，是否存在子模块由索引中模式为 `160000` 的 gitlink 决定。HTTPS 回归分别检查缺失入口、同名目录和仅保留元数据三种情形。
+
+### 已锁源码和递归子模块
+
+2026-12-14 · [SUNB-75](https://multica.ai/sunbit/issues/01a26eb5-4d50-71ff-848e-24c3124f7c94) · [使用说明](../packages.md#projects-with-git-submodules)
+
+已锁的标签、分支和注册表版本直接复用提交号。匹配源码规则后，只有显式设置 `--allow-origin` 才向规范仓库执行带目的地检查的 `ls-remote`，重新解析分支或标签。副本上的同名标签不会影响选版。索引确认有独立的时效要求，继续沿用 SUNB-78 的边界。
+
+[Cargo 0.91.0 的递归检出](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/sources/git/utils.rs)会传递父仓库地址并取子模块固定提交。[Git 2.51 的子模块规则](https://github.com/git/git/blob/v2.51.0/Documentation/git-submodule.adoc)将父仓库地址当作目录解释相对地址。Sunbit 继续使用现有 Git 命令行，避免引入第二个 Git 实现。用 `git config --no-includes --blob HEAD:.gitmodules --null --list` 读取提交内的路径和地址，按实际 gitlink 路径关联，不假定小节名与路径相同。每一层先查齐所有映射，再取回子模块。只接受规范 HTTPS 地址及基于它的相对地址，子仓库单独授权，单独核对提交、对象格式和实际 origin。递归上限为 32 层，限制异常仓库图对栈的占用。
+
+整个取回操作沿用规范 URL 和提交号对应的文件锁。每个镜像尝试使用独立目录，下一次持锁的进程会清理中断留下的临时目录。子仓库的 Git 数据随工作树一起移动，避免保存指向临时位置的绝对路径。根入口和全部子模块通过验证才整体改名。已有缓存命中时只核对检出内容，移除镜像配置也可继续离线使用。普通 Git 原有的子模块检出保留原流程。
+
+[本地验收程序](../../test/registry_fetch.py)在回环 HTTPS 服务上生成带版本的索引、来源和只读测试副本。执行 `python3 -I test/registry_fetch.py --exe build/bit`。除同名标签、跨对象格式失败、两级子模块及并发中断外，还从独立语言服务请求定义，并对离线交付目录重复验证。使用 [Git Trace2](https://git-scm.com/docs/api-trace2) 统计由 `bit` 直接启动的 Git 进程，排除 Git 自己启动的助手。请求数取自测试服务收到的实际 GET 和 POST，不含建立 TLS 隧道。
+
+2026-12-14 在 macOS arm64（Git 2.52.0）、Windows x64（Git 2.49.0.windows.1）和 WSL Linux x64（Git 2.34.1）用同一份单包样例测得以下结果。先创建锁，再让索引与源码主站不可用。冷取时第一个副本含所需对象。此表不包含子模块和重试成本。
+
+| 场景 | Git 进程数 | HTTPS 请求数 |
+| --- | ---: | ---: |
+| 空缓存执行 `bit fetch --locked` | 10 | 2 |
+| 已有缓存执行 `bit check --locked --offline` | 4 | 0 |
+| 换成三个不同目的地后重复离线检查 | 4 | 0 |
+| 空缓存执行 `bit check --vendored` | 0 | 0 |
+
+不加 `--offline` 再次执行 `bit fetch --locked` 也没有访问远端，缓存里仍只有一个检出。中断实验在第一个请求等待响应时终止驱动，随后两个进程竞争同一缓存槽，成功副本只收到一轮下载请求。
 
 ### 参考与取舍
 

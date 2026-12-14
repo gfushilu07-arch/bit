@@ -444,8 +444,9 @@ bit registry mirror remove --kind source --from "$SOURCE"
 
 Setting, listing and removing rules work offline. Each `set` replaces one
 complete rule. Repeat `--to` in preference order. By default the example
-allows only the two copies. To allow the original as a last resort, repeat
-the full `set` command with `--allow-origin`. Omitting it clears that permission.
+allows only the two copies. Repeat the full `set` command with
+`--allow-origin` to permit ref lookup at the original and to allow it as the
+last source for a known commit. Omitting the flag clears that permission.
 The JSON listing has the same schema as the settings file.
 
 ```json
@@ -464,11 +465,12 @@ ignore it and may contact the original URL. Use a populated cache with
   slashes. Keep `.git` if the original uses it. Credentials, URL parameters,
   escapes, trailing slashes, wildcards, chains and cycles are rejected.
   SSH, file and path inputs keep their existing behavior.
-* A source rule applies when a project needs a complete commit, including
-  one pinned in a release or a manifest. A warm checkout keeps its original
-  cache slot and Git origin. Matched branch or tag selection and standalone
-  imports stop until you pin the project dependency or remove its rule.
-  Mirrored downloads with submodules or Git LFS are unsupported.
+* A mirror supplies only a complete commit. A warm checkout keeps its original
+  cache slot and Git origin. If a project needs to resolve a branch or tag,
+  `--allow-origin` lets the original repository select the commit. Without
+  that permission use a full commit or an existing lock. A mirror's tag
+  never selects the version. Matched standalone imports require a pinned
+  project dependency. Mirrored Git LFS downloads remain unsupported.
 * The driver checks Git's effective destination and disables HTTP redirects.
   It tries the next permitted location only for recognized failures resolving
   that host or an explicit Git response that the requested object is missing.
@@ -481,6 +483,31 @@ ignore it and may contact the original URL. Use a populated cache with
   until this driver can confirm a fresh index snapshot. A copy's HEAD
   can miss a withdrawal. Keep the index rule unset to resolve against the
   trusted index. Existing locked fetches need only the source.
+
+#### Projects with Git submodules
+
+Each submodule needs a separate source rule. For instance, if
+`https://primary.example.invalid/org/dep.git` declares `../helper.git`,
+use the sibling of the original repository, even if the parent mirror
+has a different directory layout.
+
+```sh
+bit registry mirror set --kind source \
+  --from https://primary.example.invalid/org/helper.git \
+  --to https://first.example.invalid/libraries/helper.git
+bit fetch --locked
+bit test --locked --offline
+bit vendor --locked --offline
+bit check --vendored
+```
+
+Use canonical HTTPS URLs or Git's leading `./` and `../` relative forms.
+The driver lists missing mappings before downloading children at that level.
+Each child uses its own destination order and permission to contact its origin.
+The parent's gitlink pins the child commit. Branch hints in `.gitmodules`
+do not override it. Mirrored checkouts support up to 32 nested levels.
+An interrupted fetch can be retried with the same command. Previously
+published sources remain available to other readers.
 
 ### Adding and removing dependencies
 
