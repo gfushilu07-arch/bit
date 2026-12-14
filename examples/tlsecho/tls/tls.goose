@@ -1,0 +1,145 @@
+// One verified TLS request and bounded response on a fresh TCP connection.
+namespace tls;
+import net;
+import task;
+import time;
+
+extern "tls" {
+    fn create(name: const u8&, size: i32, pem: const u8&, pem_size: i32, data: const u8&, length: i32, limit: i32, token: u64&) -> i32 = "sunbit_tls_create";
+    fn release(token: u64) -> i32 = "sunbit_tls_release";
+    fn live_sessions() -> i32 = "sunbit_tls_live";
+    fn begin(token: u64, name: u8&) -> i32 = "sunbit_tls_begin";
+    fn step(token: u64, stage: i32) -> i32 = "sunbit_tls_step";
+    fn feed(token: u64, data: const u8&, size: i32) -> i32 = "sunbit_tls_feed";
+    fn drain(token: u64, data: u8&, capacity: i32) -> i32 = "sunbit_tls_drain";
+    fn counters(token: u64, sent: i32&, received: i32&) -> i32 = "sunbit_tls_progress";
+    fn copy_reply(token: u64, offset: i32, dst: u8&, size: i32) -> i32 = "sunbit_tls_copy";
+    fn complete(token: u64) -> i32 = "sunbit_tls_complete";
+}
+
+struct Client { ticket: u64, error: i32 }
+struct Result { code: i32 = 0, transport: i64 = 0, unknown: bool = false }
+struct Progress { stage: i32 = 0, sent: i32 = 0, received: i32 = 0 }
+const too_large: i32 = -10;
+const invalid:   i32 = -11;
+const truncated: i32 = -12;
+const max_size = 16777220;
+
+// Copy the host, PEM roots and request before any suspension. Always register
+// defer close(client), including when client.error reports an opening error.
+trusted fn open(host: const u8[:], ca: const u8[:], data: const u8[:], limit: i64) -> linear Client {
+    if host.len == 0 || host.len > 254 { return Client { 0, -6 }; }
+    if ca.len == 0 || ca.len > 1048576 { return Client { 0, -8 }; }
+    if data.len > max_size || limit < 0 || limit > max_size { return Client { 0, too_large }; }
+    var pem: u8[>..] = [];
+    pem.append(ca);
+    pem.push(0);
+    var token: u64 = 0;
+    var code:  i32 = 0;
+    if data.len == 0 {
+        code = create(host[0], host.len as i32, pem[0], pem.len as i32, host[0], 0, limit as i32, token);
+    } else {
+        code = create(host[0], host.len as i32, pem[0], pem.len as i32, data[0], data.len as i32, limit as i32, token);
+    }
+    return Client { token, code };
+}
+
+// Release after the executor has drained all tasks using the session.
+trusted fn close(client: linear Client) {
+    if client.ticket != 0 {
+        let rc = release(client.ticket);
+        assert(rc == 0);
+    }
+}
+
+// Plaintext accepted and received so far, including after cancellation.
+fn progress(client: Client) -> Progress {
+    var p = Progress {};
+    p.stage = counters(client.ticket, p.sent, p.received);
+    return p;
+}
+
+fn reason(code: i32) -> const u8[:] {
+    return match code {
+        -4 => "untrusted certificate chain",
+        -5 => "certificate expired",
+        -6 => "certificate hostname mismatch",
+        -8 => "invalid CA file",
+        -10 => "TLS message exceeds limit",
+        -11 => "invalid or already used TLS session",
+        -12 => "truncated TLS stream",
+        -13 => "cannot connect",
+        -14 => "TCP write failed",
+        -15 => "TCP read failed",
+        -16 => "invalid TCP write progress",
+        _ => "TLS protocol error",
+    };
+}
+
+// Append a complete response only after the peer's close notification and
+// the local shutdown have both succeeded. No partial data escapes on error.
+fn response(client: Client, out: u8[>..]&) -> bool {
+    var block_bytes: u8[4096] = [0; 4096];
+    var at:          i32      = 0;
+    let start = out.len;
+    loop {
+        let n = copy_reply(client.ticket, at, block_bytes[0], 4096);
+        if n < 0 { out.resize(start, 0); return false; }
+        if n == 0 { return true; }
+        out.append(block_bytes[..n]);
+        at += n;
+    }
+}
+
+async fn exchange(socket: linear net::Socket, id: u64) -> Result {
+    defer net::close(take socket);
+    var stage:  i32      = 1;
+    var cipher: u8[4096] = [0; 4096];
+    loop {
+        let rc = step(id, stage);
+        if rc < 0 && rc != -1 && rc != -2 && rc != -3 && rc != -9 { return Result { code: rc }; }
+        let n = drain(id, cipher[0], 4096);
+        if n < 0 { return Result { code: n }; }
+        if n > 0 {
+            match await net::write_all(socket, cipher[..n]) {
+                Written => {},
+                WriteError e => { return Result { code: -14, transport: e.code, unknown: e.progress == net::Progress.Unknown }; },
+                Interrupted => { await task::checkpoint(); return Result { code: invalid }; },
+                _ => { return Result { code: -16 }; },
+            }
+        }
+        if rc == -1 {
+            match await net::read_some(socket) {
+                Data part => {
+                    let added = feed(id, part.bytes[0], part.len as i32);
+                    if added != 0 { return Result { code: added }; }
+                },
+                Eof => { return Result { code: truncated }; },
+                ReadError e => { return Result { code: -15, transport: e.code }; },
+            }
+        } else if rc == -3 {
+            if stage != 3 { return Result { code: truncated }; }
+            stage = 4;
+        } else if rc == 0 {
+            if stage == 4 { return Result { code: complete(id) }; }
+            stage += 1;
+        } else if rc == -2 && n == 0 { return Result { code: -16 }; }
+    }
+}
+
+// Execute once. DNS, connection, handshake, write, read and close share
+// a single deadline. The executor keeps cancellation separate from errors.
+async fn request(client: Client, port: u16, timeout_ms: i64) -> Result {
+    if client.error != 0 { return Result { code: client.error }; }
+    if port == 0 || timeout_ms < 1 || timeout_ms > 60000 { return Result { code: invalid }; }
+    async scope g until time::after_ms(timeout_ms) {
+        var name: u8[254] = [0; 254];
+        let n = begin(client.ticket, name[0]);
+        if n < 0 { return Result { code: n }; }
+        match await net::connect(name[..n], port) {
+            Opened s => { return await exchange(take s, client.ticket); },
+            OpenError code => { return Result { code: -13, transport: code }; },
+        }
+    }
+    return Result { code: invalid };
+}

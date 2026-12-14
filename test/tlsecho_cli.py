@@ -116,6 +116,10 @@ def peer(root, mode, payload, *, check_close=False):
                             wait_for_client(channel)
                             return
                         echoed = payload + (b"x" if mode == "extra" else b"")
+                        if mode == "short":
+                            echoed = payload[:-1]
+                        if mode == "mismatch":
+                            echoed = b"x" + payload[1:]
                         if echoed:
                             channel.sendall(echoed[:1])
                             channel.sendall(echoed[1:])
@@ -139,12 +143,104 @@ def peer(root, mode, payload, *, check_close=False):
             raise AssertionError((mode, thread.is_alive(), errors, names))
 
 
+@contextmanager
+def raw_peer(root, request, reply, *, signal_close=None, wait_close=None):
+    """Hold the second response until the other TCP connection has closed."""
+    errors = []
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(root / "server.pem", root / "server.key")
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(12)
+
+        def serve():
+            try:
+                raw, _ = listener.accept()
+                with raw:
+                    raw.settimeout(12)
+                    with ctx.wrap_socket(raw, server_side=True) as channel:
+                        if read_exact(channel, len(request)) != request:
+                            raise AssertionError("request contained framing or other session's bytes")
+                        channel.sendall(reply[:1])
+                        if signal_close is not None:
+                            try:
+                                if channel.recv(1):
+                                    raise AssertionError("extra data before cancellation")
+                            except (ConnectionResetError, ssl.SSLEOFError):
+                                pass
+                            signal_close.set()
+                            return
+                        if wait_close is not None and not wait_close.wait(10):
+                            raise AssertionError("cancelled peer remained connected")
+                        channel.sendall(reply[1:])
+                        channel.unwrap().close()
+            except Exception as e:
+                errors.append(e)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            yield str(listener.getsockname()[1])
+        finally:
+            thread.join(14)
+        if thread.is_alive() or errors:
+            raise AssertionError((thread.is_alive(), errors))
+
+
+def check_consumers(bit, probe, work, env, certs, backend):
+    flags = ["--locked", "--offline", "--project", probe / "bit.project"]
+    original = (probe / "bit.lock").read_bytes()
+    subprocess.run([bit, "check", *flags], check=True, env=env, timeout=60)
+    source = work / "raw.bin"
+    request = bytes(range(256)) * 37
+    source.write_bytes(request)
+    reply = b"response\x00\xff" * 500
+    ca = certs / "ca.pem"
+    app = probe / ("probe" + bit.suffix)
+    for pair in (False, True):
+        if pair:
+            fixture = Path(__file__).parent / "runtime/fixtures/tls_sessions.goose"
+            shutil.copyfile(fixture, probe / "main.goose")
+        for opt in ("-O0", "-O2"):
+            subprocess.run([bit, "build", opt, *flags, "-o", app], check=True, env=env, timeout=120)
+            runs = (([app], standalone_environment()), ([bit, "run", opt, *flags, "--"], env))
+            lib = probe / "lib"
+            if not lib.exists():
+                for cmd, runenv in runs:
+                    r = subprocess.run([*cmd, "localhost", "1", ca, source], env=runenv,
+                                       cwd=work, capture_output=True, timeout=15)
+                    if not r.returncode or r.stdout or not all(s in r.stderr for s in
+                            (b"cannot load tls (", backend.name.encode(), b"check the library location")):
+                        raise AssertionError(("missing TLS backend", r))
+                lib.mkdir()
+                shutil.copy2(backend, lib)
+            for cmd, runenv in runs:
+                if pair:
+                    closed = threading.Event()
+                    with raw_peer(certs, b"alpha", b"x", signal_close=closed) as first, \
+                         raw_peer(certs, b"bravo!", b"second", wait_close=closed) as second:
+                        r = subprocess.run([*cmd, first, second, ca], env=runenv, cwd=work,
+                                           capture_output=True, timeout=16)
+                        if r.returncode or r.stderr or r.stdout.splitlines() != [b"isolated sessions closed"]:
+                            raise AssertionError(("concurrent TLS", r))
+                else:
+                    with raw_peer(certs, request, reply) as port:
+                        r = subprocess.run([*cmd, "localhost", port, ca, source], env=runenv,
+                                           cwd=work, capture_output=True, timeout=16)
+                        if r.returncode or r.stderr or r.stdout != reply:
+                            raise AssertionError(("raw request", r.returncode, r.stderr, len(r.stdout)))
+            print(f"{opt} native and JIT: {'isolated cancellation' if pair else 'raw TLS'} passed", flush=True)
+    if (probe / "bit.lock").read_bytes() != original:
+        raise AssertionError("offline probe build changed the lock")
+
+
 def check_live_cleanup(bit, project, flags, work, env, certs):
     # Hold a real process alive after the normal command has returned. The
     # server must observe the socket closing before we release the process.
     (project / "main.goose").write_text(
-        'import tls_client; import os;\n'
-        'fn main() { let rc = tls_client::command(); print("returned"); '
+        'import tls_client; import os; import tls;\n'
+        'fn main() { let rc = tls_client::command(); assert(tls::live_sessions() == 0); print("returned"); '
         'assert(flush_stdout_checked()); var line: u8[>..] = []; read_line(line); exit(rc); }\n',
         encoding="utf-8")
     app = project / ("cleanup" + bit.suffix)
@@ -185,15 +281,19 @@ def main():
     bit = args.exe.resolve()
     with tempfile.TemporaryDirectory(prefix="sunbit tls ") as temp:
         work = Path(temp)
-        project = work / "project"
-        shutil.copytree(args.project, project, ignore=shutil.ignore_patterns("lib", ".bit.lock.guard"))
+        project = work / "tlsecho"
+        probe = work / "tlsprobe"
+        ignore = shutil.ignore_patterns("lib", ".bit.lock.guard")
+        shutil.copytree(args.project, project, ignore=ignore)
+        shutil.copytree(args.project.resolve().parent / "tlsprobe", probe, ignore=ignore)
         lib = project / "lib"
         lib.mkdir()
         shutil.copy2(args.backend.resolve(), lib)
-        certs = args.certificates or work
+        certs = args.certificates.resolve() if args.certificates else work
         if not args.certificates:
             make_certificates(certs)
         env = dict(os.environ, SUNBIT_HOME=str(work / "cache"))
+        check_consumers(bit, probe, work, env, certs, args.backend.resolve())
         flags = ["--locked", "--offline", "--project", project / "bit.project"]
         lock = project / "bit.lock"
         original = lock.read_bytes()
@@ -213,7 +313,8 @@ def main():
                                        ("wrong", "certificate hostname mismatch"), ("expired", "certificate expired"),
                                        ("handshake", "handshake timed out"), ("read", "read timed out"),
                                        ("write", "write timed out"), ("truncate", "truncated TLS stream"),
-                                       ("extra", "extra echo bytes")):
+                                       ("extra", "extra echo bytes"), ("short", "incomplete TLS echo"),
+                                       ("mismatch", "echo mismatch")):
                     payload = b"" if mode == "empty" else (bytes(16*1024*1024) if mode == "write" else small)
                     source = work / "input.bin"
                     source.write_bytes(payload)

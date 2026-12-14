@@ -1,0 +1,4 @@
+format = 1;
+name = "tlsprobe";
+entry = "main.goose";
+paths = [["tls", "../tlsecho/tls"]];

@@ -4,7 +4,7 @@
 
 ## 从源码构建
 
-需要包含 SUNB-38 的 `bit`、CMake、C 编译器和官方 Mbed TLS 4.1.2 发布归档。下列命令在仓库根目录运行。CMake 会下载并校验归档；已有原件时，在配置命令后加上 `-DSUNBIT_MBEDTLS_ARCHIVE=/absolute/path/mbedtls-4.1.2.tar.bz2`，后续构建和测试均可离线进行。验证的 SHA-256 为 `392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126`。[上游发布及摘要](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2)
+当前工程与 [tlsprobe](../tlsprobe/README.md) 共享 [TLS 路径包](tls/README.md)。升级时保留该子目录和新锁，并重新构建共享库。需要包含 SUNB-68 和 SUNB-69 的 `bit`、CMake、C 编译器和官方 Mbed TLS 4.1.2 发布归档。下列命令在仓库根目录运行。CMake 会下载并校验归档；已有原件时，在配置命令后加上 `-DSUNBIT_MBEDTLS_ARCHIVE=/absolute/path/mbedtls-4.1.2.tar.bz2`，后续构建和测试均可离线进行。验证的 SHA-256 为 `392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126`。[上游发布及摘要](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2)
 
 ```sh
 cmake -S examples/tlsecho/backend -B build/tls-pilot -DCMAKE_BUILD_TYPE=Release
@@ -24,7 +24,7 @@ bit build --project examples/tlsecho/bit.project --locked --offline -O2 -o examp
 
 ## 自动复验
 
-测试端需要带 `ssl` 的 Python 及 `cryptography>=42` 来生成临时 CA、私钥和证书。测试在回环地址上启动独立 TLS 服务，并逐一核对未知 CA、过期、名称不符、无关闭通知的截断、额外字节及三种超时。JIT 和原生各执行 `-O0/-O2`。另外让原生产物在命令返回后等待标准输入，独立服务必须在进程仍活着时看到连接关闭。macOS 的命令如下，其他平台替换后端文件名。[测试脚本](../../test/tlsecho_cli.py)
+测试端需要带 `ssl` 的 Python 及 `cryptography>=42` 来生成临时 CA、私钥和证书。测试在回环地址上启动独立 TLS 服务，并逐一核对未知 CA、过期、名称不符、无关闭通知的截断、额外字节及三种超时。JIT 和原生各执行 `-O0/-O2`。另用无长度头的二进制请求验证独立消费者，交错运行两个会话，取消其中一个后检查另一个仍能收完响应。最后让原生产物在命令返回后等待标准输入，独立服务必须在进程仍活着时看到连接关闭。macOS 的命令如下，其他平台替换后端文件名。[测试脚本](../../test/tlsecho_cli.py)
 
 ```sh
 python3 -m pip install 'cryptography>=42'

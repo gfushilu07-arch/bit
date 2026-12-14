@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "project": {"name":"tlsprobe","entry":"main.goose"},
+  "roots": ["tls"],
+  "packages": [
+    {"name":"tls","kind":"path","path":"../tlsecho/tls","requires":[]}
+  ]
+}

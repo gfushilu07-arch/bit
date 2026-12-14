@@ -5638,15 +5638,16 @@ R"GSRT(GS_API void gs_dl_bind(const gs_dllib *libs, int64_t nlibs, const gs_dlbi
             h = path ? LoadLibraryExW(wide, NULL, LOAD_WITH_ALTERED_SEARCH_PATH) : LoadLibraryW(wide);
         }
         if (!h) {
-            snprintf(msg, sizeof msg, "cannot load %s (%s): Windows error %u", libs[l].name,
-                     spelling, (unsigned)GetLastError());
+            snprintf(msg, sizeof msg, "cannot load %s (%s): check the library location, architecture "
+                     "and dependencies. Windows error %u", libs[l].name, spelling, (unsigned)GetLastError());
             gs_panic(msg);
         }
 #else
         void *h = dlopen(spelling, RTLD_NOW | RTLD_LOCAL);
         if (!h) {
             const char *why = dlerror();
-            snprintf(msg, sizeof msg, "cannot load %s (%s): %s", libs[l].name, spelling,
+            snprintf(msg, sizeof msg, "cannot load %s (%s): check the library location, architecture "
+                     "and dependencies. %s", libs[l].name, spelling,
                      why ? why : "unknown error");
             gs_panic(msg);
         }

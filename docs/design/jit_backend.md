@@ -183,8 +183,9 @@ after joining workers gives the program a chance to perform cleanup.
 | `c_headers` and `--include` | The system compiler handles the header as part of the program's C. | [CompileJit and RunJit](../../src/jit.h#L108) relocate the TinyCC image and call the generated entry directly. This path does not run the header's initialization and finalization arrays. |
 
 The [SQLite query](../../examples/dbtables/main.goose) and [batch binding](../../examples/blobput/sqlite/sqlite.goose)
-finalize statements and close their connections. The [TLS client](../../examples/tlsecho/tls_client.goose#L133)
-calls `tls_free` and `tls_done` for its [Mbed TLS 4.1.2 adapter](../../examples/tlsecho/backend/client.c#L44).
+finalize statements and close their connections. The [TLS client](../../examples/tlsecho/tls_client.goose)
+defers `tls::close` until its executor has drained. The [Mbed TLS 4.1.2 adapter](../../examples/tlsecho/tls/backend/client.c)
+releases process-wide PSA state when its last session closes.
 These applications use explicit library bindings. Among the tracked sidecars,
 `pkg_own_c`, `pkg_float_abi` and `cmath2` compile separate sources, `cmk` uses a
 CMake target, and `export_callback` and `export_from_worker` use headers.

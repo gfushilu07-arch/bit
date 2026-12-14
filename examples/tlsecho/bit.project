@@ -1,3 +1,4 @@
 format = 1;
 name = "tlsecho";
 entry = "main.goose";
+paths = [["tls", "tls"]];
