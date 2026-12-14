@@ -104,6 +104,13 @@ Use a host with SQLite and a Git installation that supports SSH signing for
 the offline registry recovery exercise. Without a previous archive this only
 checks the current package.
 
+The comparison requires both archives to contain `examples/projtest`.
+For a rollback to a toolchain predating that example, omit
+`--require-reliability`. Report checks use the
+[Python JSON decoder's pair hook](https://github.com/python/cpython/blob/v3.14.0/Lib/json/__init__.py)
+to reject repeated fields and compare JSON types, so a boolean or a
+floating-point number cannot stand in for an integer exit code.
+
 Omit `--require-reliability` when replaying `snapshot-039c79b` or earlier.
 For an older run without the transfer fixture, omit the checksum command and
 `--vendor-sha256`. An explicitly empty digest is an error. Run

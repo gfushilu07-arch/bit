@@ -248,6 +248,9 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     if previous_archive:
         from release_preview import previous_package
         previous_version, old = previous_package(previous_archive, work / "rollback-toolchain", target)
+        if require_reliability:
+            from release_reliability import require_previous_reader
+            require_previous_reader(previous_version, old)
         previous_bit = old / bit.name
         check_release_target(previous_bit, target)
         previous_id = run([previous_bit, "version"], work, env)

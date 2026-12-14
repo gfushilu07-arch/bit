@@ -11,6 +11,27 @@ from release_target import check_release_target, standalone_environment
 HERE = Path(__file__).resolve().parent
 
 
+def check_report_json(data, expected):
+    # Dict equality accepts True and 1.0 for 1. Preserve JSON scalar types
+    # and reject duplicate fields before the decoder discards either value.
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate JSON field in test report")
+        return obj
+
+    actual = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+    if json.dumps(actual, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError(f"expected report {expected!r}, received {data!r}")
+
+
+def require_previous_reader(version, package):
+    if not (package / "examples/projtest/bit.project").is_file():
+        raise ValueError(f"{version} has no packaged projtest project. "
+                         "Use snapshot-039c79b or a newer reader for --require-reliability, "
+                         "or omit that flag for a historical rollback.")
+
+
 def build_example(bit, name, work, env, target, run):
     work.mkdir()
     project = work / "source"
@@ -47,15 +68,15 @@ def check_reports(bit, previous, work, env, target, run):
     def consume(reader, root, producer, code, report):
         result = run([reader, root, producer], work, env, 1 if report is None else code)
         expected = [dict(project="bit.project", status="exited", code=code, report=report)]
-        if json.loads(result.stdout) != expected or (b"no complete format-1" in result.stderr) != (report is None):
-            raise ValueError(f"report mismatch: {result}")
+        check_report_json(result.stdout, expected)
+        if (b"no complete format-1" in result.stderr) != (report is None):
+            raise ValueError(f"report diagnostic mismatch: {result}")
 
     def check_suite(code, test):
         expected = dict(format=1, mode="run", tests=[test], passed=1 - code, failed=code)
         for tool in tools.values():
             result = run([tool, *args, "--json"], work, env, code)
-            if json.loads(result.stdout) != expected:
-                raise ValueError(f"unexpected format-1 report: {result}")
+            check_report_json(result.stdout, expected)
             for reader in readers.values():
                 consume(reader, project, tool, code, expected)
             if lock.read_bytes() != original:
@@ -75,8 +96,7 @@ def check_reports(bit, previous, work, env, target, run):
     fixture.mkdir()
     for version, option in ((1, "--json"), (2, "--json=2")):
         data = run([bit, *args, option], work, env).stdout
-        if json.loads(data) != dict(good, format=version):
-            raise ValueError(f"unexpected format-{version} report: {data!r}")
+        check_report_json(data, dict(good, format=version))
         (fixture / "bit.project").write_bytes(data)
         for reader in readers.values():
             consume(reader, fixture, replay, 0, good if version == 1 else None)

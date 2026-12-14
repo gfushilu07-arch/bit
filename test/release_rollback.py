@@ -8,6 +8,7 @@ import tempfile
 
 from release_preview import ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package, rollback_asset
 from release_project import archive_name, check_assets
+from release_reliability import check_report_json, require_previous_reader
 from release_target import RELEASE_TARGETS
 from release_vendor import HANDOFF, unpack
 
@@ -89,9 +90,34 @@ def check_handoff(root):
             raise AssertionError("failed handoff verification extracted files")
 
 
+def check_report_contract(root):
+    expected = [{"code": 0, "report": {"format": 1}}]
+    check_report_json(b'[{"report":{"format":1}, "code":0}]', expected)
+    for invalid in (b'[{"code":false,"report":{"format":1}}]',
+                    b'[{"code":0,"report":{"format":1.0}}]',
+                    b'[{"code":0,"report":{"format":2,"format":1}}]'):
+        try:
+            check_report_json(invalid, expected)
+        except ValueError:
+            continue
+        raise AssertionError(f"ambiguous test report accepted: {invalid!r}")
+    try:
+        require_previous_reader("snapshot-10d9ee0", root)
+    except ValueError as error:
+        if "projtest" not in str(error) or "--require-reliability" not in str(error):
+            raise
+    else:
+        raise AssertionError("missing previous report reader accepted")
+    project = root / "examples/projtest"
+    project.mkdir(parents=True)
+    (project / "bit.project").touch()
+    require_previous_reader("snapshot-039c79b", root)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        check_report_contract(root)
         check_handoff(root)
         check_manifest(root)
         # The original manifest and lock also describe other, valid implementations.
