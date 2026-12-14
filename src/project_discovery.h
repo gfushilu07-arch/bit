@@ -68,7 +68,8 @@ struct RegistryQuery {
     // The same ordered rows feed the terminal and JSON. Read the tree once,
     // then ask for the object bodies of only the rows we will display.
     vector<Release> Select(const RegistrySnapshot &snapshot, bool &truncated) const {
-        map<string, map<string, Release>> packages;
+        struct Objects { string blob, withdrawal; };
+        map<string, map<string, Objects>> packages;
         auto suffix = info ? term + "/" + (version.empty() ? string() : version + ".json") : string();
         snapshot.Files({ "packages/" + suffix, "yanked/" + suffix }, [&](const string &path, const string &blob) {
             auto start = path.find('/') + 1;
@@ -83,20 +84,20 @@ struct RegistryQuery {
             if (versions.empty() && !ProjectImportName(name))
                 throw CompileError { cat("reserved registry name ", name) };
             auto &row = versions[v];
-            row.name = name;
-            row.version = v;
             (path.starts_with("yanked/") ? row.withdrawal : row.blob) = blob;
         }, !info);
         vector<Release> results;
         for (auto &[name, entries] : packages) {
-            Release *best = nullptr;
-            for (auto &[v, row] : entries) {
+            auto best = entries.end();
+            for (auto it = entries.begin(); it != entries.end(); ++it) {
+                auto &[v, row] = *it;
                 if (row.blob.empty()) throw CompileError { cat("withdrawal has no release: ", name, "@", v) };
-                if (info) results.push_back(std::move(row));
-                else if (!best || (row.withdrawal.empty() != best->withdrawal.empty()
-                         ? row.withdrawal.empty() : CompareReleaseVersions(v, best->version) > 0)) best = &row;
+                if (info) results.push_back({ name, v, std::move(row.blob), std::move(row.withdrawal), {} });
+                else if (best == entries.end() || (row.withdrawal.empty() != best->second.withdrawal.empty()
+                         ? row.withdrawal.empty() : CompareReleaseVersions(v, best->first) > 0)) best = it;
             }
-            if (best) results.push_back(std::move(*best));
+            if (best != entries.end())
+                results.push_back({ name, best->first, std::move(best->second.blob), std::move(best->second.withdrawal), {} });
         }
         if (info && results.empty()) throw CompileError { cat("no such release for ", term, " at ", snapshot.commit) };
         auto rank = [&](const string &name) { return name == term ? 0 : name.starts_with(term) ? 1 : 2; };
@@ -106,7 +107,17 @@ struct RegistryQuery {
             return x != y ? x < y : a.name < b.name;
         });
         truncated = results.size() > limit;
-        if (truncated) results.resize(limit);
+        if (truncated) {
+            // Never let a run of withdrawals hide the highest available
+            // release. Exact-version queries have at most one result.
+            if (info) {
+                auto active = std::find_if(results.begin(), results.end(),
+                                           [](const Release &r) { return r.withdrawal.empty(); });
+                if (active != results.end() && active >= results.begin() + limit)
+                    results[limit - 1] = std::move(*active);
+            }
+            results.resize(limit);
+        }
         return results;
     }
 
@@ -158,6 +169,29 @@ struct RegistryQuery {
         return {};
     }
 
+    static string ShellCommand(const vector<string> &args) {
+        string text;
+        for (size_t i = 0; i < args.size(); ++i) {
+            if (i) text += ' ';
+            auto &arg = args[i];
+            if (arg.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._/:@") == string::npos)
+                text += arg;
+            else {
+                text += '\'';
+                for (auto c : arg) {
+#ifdef _WIN32
+                    if (c == '\'') text += "''";  // PowerShell
+#else
+                    if (c == '\'') text += "'\\''";
+#endif
+                    else text += c;
+                }
+                text += '\'';
+            }
+        }
+        return text;
+    }
+
     string Report(const RegistrySnapshot &snapshot, const vector<Release> &results, bool truncated) const {
         auto add = Add(results);
         if (json) {
@@ -201,25 +235,9 @@ struct RegistryQuery {
         if (truncated) text += "Results truncated. Narrow the query or use --limit.\n";
         if (!add.empty()) {
             text += "Review compatibility before adding this exact version.\n";
-            for (size_t i = 0; i < add.size(); ++i) {
-                if (i) text += ' ';
-                auto &arg = add[i];
-                if (arg.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._/:@") == string::npos)
-                    text += arg;
-                else {
-                    text += '\'';
-                    for (auto c : arg) {
-#ifdef _WIN32
-                        if (c == '\'') text += "''";  // PowerShell
-#else
-                        if (c == '\'') text += "'\\''";
-#endif
-                        else text += c;
-                    }
-                    text += '\'';
-                }
-            }
-            Append(text, "\nAdd 'import ", term, ";' to your source, then run bit lock.\n");
+            vector<string> lock { "bit", "lock" };
+            if (!project.empty()) lock.insert(lock.end(), { "--project", project });
+            Append(text, ShellCommand(add), "\nAdd 'import ", term, ";' to your source, then run ", ShellCommand(lock), ".\n");
         }
         return text;
     }

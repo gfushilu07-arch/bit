@@ -79,6 +79,7 @@ def exercise(bit, root):
     release("dep", "2.0.0", withdrawn=True)
     release("dep", "9.0.0", repo=private)
     release("gone", "1.0.0", withdrawn=True)
+    release("gone", "2.0.0", withdrawn=True)
     release("number", "1.0.99999999999999999999999")
     release("number", "1.0.100000000000000000000000")
     for i in range(125):
@@ -136,7 +137,11 @@ def exercise(bit, root):
     assert not any(private.as_uri() in c or source in c or "checkout" in c for c in calls())
     assert query("search", "nothing", *explicit)["results"] == []
     assert query("search", "number", *explicit)["results"][0]["version"].endswith("100000000000000000000000")
-    gone = query("info", "gone", *explicit)
+    limited = query("info", "dep", *explicit, "--limit", "1")
+    assert limited["truncated"] and limited["results"] == found["results"][:1], limited
+    assert limited["add"][-1] == "1.0.10"
+    gone = query("info", "gone", *explicit, "--limit", "1")
+    assert gone["truncated"] and gone["results"][0]["version"] == "2.0.0"
     assert gone["results"][0]["withdrawn"] and gone["add"] is None
     assert "bit add" not in cli("info", "gone", *explicit)
     retired = query("info", "dep", *explicit, "--version", "2.0.0")
@@ -145,6 +150,11 @@ def exercise(bit, root):
     other = query("info", "dep", "--registry", "other", "--project", project / "bit.project")
     assert other["indexCommit"] == other_tip and other["results"][0]["version"] == "9.0.0"
     assert other["add"][-2:] == ["--project", str(project / "bit.project")]
+    text = cli("info", "dep", "--registry", "other", "--project", project / "bit.project")
+    def lock_command(report):
+        return shlex.split(report.split("then run ")[1].removesuffix(".\n"))
+
+    assert lock_command(text) == ["bit", "lock", *other["add"][-2:]], text
     assert query("search", "dep", *explicit, "--offline", scope=offline) == dict(found, freshness="offline-possibly-stale")
 
     counts = []
@@ -188,12 +198,18 @@ def exercise(bit, root):
 
     for i in range(2):
         app = consumer(f"client{i}", alias=bool(i))
-        args = query("info", "dep", *by_alias, cwd=app)["add"] if i else shlex.split(line)
-        assert "not reachable" in cli(*args[1:], cwd=app)
+        if i:
+            lookup = ("info", "dep", *by_alias, "--project", app / "bit.project", "--limit", "1")
+            args = query(*lookup)["add"]
+            lock = lock_command(cli(*lookup))
+        else:
+            args, lock = shlex.split(line), ["bit", "lock"]
+        cwd = root if i else app
+        assert "not reachable" in cli(*args[1:], cwd=cwd)
         (app / "main.goose").write_text(program)
         (app / "tests").mkdir()
         (app / "tests/dep_test.goose").write_text(program)
-        cli("lock", cwd=app)
+        cli(*lock[1:], cwd=cwd)
         node, = json.loads((app / "bit.lock").read_bytes())["packages"]
         assert (node["version"], node["indexCommit"], node["commit"]) == ("1.0.10", tip, oid)
         assert "1 passed" in cli("test", "--locked", "--offline", "--native" if i else "--jit",
@@ -224,6 +240,9 @@ def exercise(bit, root):
     retired = query("info", "dep", "--version", "1.0.10", *explicit, "--offline", scope=offline)
     assert retired["indexCommit"] == withdrawn and retired["add"] is None
     assert query("info", "dep", *explicit)["add"][-1] == "1.0.2"
+    limited = query("info", "dep", *explicit, "--limit", "2", "--offline", scope=offline)
+    assert [r["version"] for r in limited["results"]] == ["2.0.0", "1.0.2"]
+    assert limited["truncated"] and limited["add"][-1] == "1.0.2"
     cli("test", "--locked", "--offline", cwd=root / "client0", scope=offline)
     print("The old query did not revive a withdrawn release or silently install an alternative")
 

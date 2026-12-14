@@ -365,9 +365,10 @@ bit info packindex --index "$index" --version 1.0.0
 
 Use the printed `bit add` command in a new application that needs the package.
 The explicit URL form uses the alias `index`. Change it if that name already
-identifies another source. A named registry preserves its alias and optional
-`--project` argument. Check the URL and compatibility before adding the exact
-version. Add `import packindex;` and run `bit lock` in the application.
+identifies another source. A named registry preserves its alias. If you supplied
+`--project`, both the printed `bit add` and `bit lock` commands use that file.
+Check the URL and compatibility before adding the exact version. Add
+`import packindex;` and run `bit lock` in the application.
 If the import already exists, `bit add` resolves it immediately. The resolver
 checks withdrawals again at selection time. A stale recommendation cannot
 install a replacement version.
@@ -379,6 +380,10 @@ version, or its highest withdrawn version if none remain. Details list
 versions in descending numeric order. Use `--version` for one exact version.
 Withdrawn versions are visible for historical reference. The suggested
 command uses the highest available version in the displayed details.
+When newer withdrawals would fill the limit, details reserve the last row
+for the highest available version. For example, with 2.0.0 withdrawn and
+1.8.0 available, `--limit 1` shows 1.8.0. An explicit `--version 2.0.0`
+shows the withdrawal without suggesting a substitute.
 `--limit N` accepts 1 through 100. Defaults are 10 packages and 100 versions.
 An empty search succeeds. Missing details and invalid input exit with code 1.
 
