@@ -368,10 +368,14 @@ python3 -I test/registry_mirrors.py --exe build/bit --previous-exe "$OLD_BIT"
 
 The second command also checks formats 1, 2 and 3 with the old compiler
 using populated caches, no URL rewrites and all Git transports disabled.
+It rejects a byte-identical copy of the current executable. Use the
+verified archive for the intended platform to establish its provenance.
 The first output line should be
 `3 sites x 4 clean resolutions: identical locks and dependency graphs for each consumer`.
-Each site's four projects use separate empty caches. For each project the
-test compares the lock bytes and `bit deps --json` output across sites.
+Each site's four projects use separate empty caches. Git Trace2 records
+which repositories actually served each request. The test checks these
+paths, the canonical URL markers in the cache, the lock bytes and
+`bit deps --json` output across sites.
 The two application locks have different project names.
 
 Here is one `packstat` lock from the exercise. The URLs use a reserved
@@ -410,8 +414,8 @@ varies between runs. The example releases exist only inside this fixture.
 | Use a direct Git commit or a test-only dependency | The Git node remains format 1. A test-only release is absent from the application graph and visible with `bit deps --tests --json` in format 3. |
 | Select a range on a fresh format-3 project | `~1.4.0` selects 1.4.2 and `^1.4.0` selects 1.6.0. A normal lock keeps an existing matching 1.4.0. |
 | Preview the incompatible 1.6.0 | Its reader drops SHA-256 support. Compilation succeeds, both test backends fail and no approval ID is issued. |
-| Retarget 1.4.0 or omit its source commit | Index review and explicit updates reject retargeting. A failed fetch preserves the lock. Retrying against a complete copy succeeds. |
-| Withdraw 1.4.0 on the primary index | Fresh exact selection and explicit update fail. With the existing lock, a fresh cache can fetch the pinned commit from just the source replica and rebuild offline. |
+| Retarget 1.4.0 or omit its source commit | Index review and explicit updates reject retargeting. Even a matching tag cannot replace the locked commit. Retrying against a complete copy succeeds. |
+| Withdraw 1.4.0 on the primary index | Fresh exact selection with an empty cache and only the index available fails. An explicit update preserves the lock. With the existing lock, a fresh cache can fetch the pinned commit from just the source replica and rebuild offline. |
 
 The fixture uses per-process Git URL rewrites to simulate transport. It
 does not configure a mirror in `bit`. The current resolver reads the HEAD

@@ -1,5 +1,6 @@
 """Compare canonical release identities over three disposable local Git transports."""
 import argparse
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -149,7 +150,24 @@ def consumer(work, apps, name, config):
 def locked(bit, project, home, routes, expected):
     lock = project / "bit.lock"
     assert not lock.exists() and not home.exists()
-    run([bit, "lock"], cwd=project, env=settings(home, routes))
+    env = settings(home, routes)
+    trace = home / "git-events.jsonl"
+    run([bit, "lock"], cwd=project, env=dict(env, GIT_TRACE2_EVENT=str(trace)))
+    # Equal lock bytes alone would also pass if every run used the primary.
+    # Read upload-pack's argv after Git has applied URL rewriting.
+    starts, served = {}, set()
+    for line in trace.read_bytes().splitlines():
+        event = json.loads(line)
+        if event["event"] == "start":
+            starts[event["sid"]] = event["argv"]
+        elif event["event"] == "cmd_name" and event["name"] == "upload-pack":
+            path = starts[event["sid"]][-1]
+            if os.name == "nt" and path.startswith("/") and path[2:3] == ":":
+                path = path[1:]
+            served.add(Path(path).resolve(strict=True))
+    assert served == set(routes.values()), (served, routes)
+    markers = (home / "cache/pkg/locked").glob("*/*/url")
+    assert sorted(p.read_text() for p in markers) == sorted(routes)
     data = lock.read_bytes()
     doc = json.loads(data)
     tests = project.name == "tests"
@@ -172,6 +190,7 @@ def locked(bit, project, home, routes, expected):
 
 
 def compare(bit, previous, root, apps, sites, release):
+    assert len({repo.resolve() for pair in sites.values() for repo in pair}) == 6
     outputs = {}
     for site, (index, source) in sites.items():
         for name in ("packstat", "packwhere", "direct", "tests"):
@@ -263,10 +282,10 @@ def sources(bit, root, sites, release):
     result = run([bit, "lock", "--update", "packindex"], cwd=project, env=env, code=1)
     assert b"immutable release" in result.stderr and lock.read_bytes() == saved, result
 
-    # Deliberately point the source transport at an index-only repository.
-    # No version or tag fallback is permissible when the locked OID is absent.
+    # A matching tag in the wrong repository must not substitute for the OID.
+    git(damaged, "tag", "1.4.0")
     cold = root / "wrong-source"
-    env = settings(cold, {SOURCE: sites["gitcode"][0]})
+    env = settings(cold, {SOURCE: damaged})
     result = run([bit, "fetch", "--locked"], cwd=project, env=env, code=1)
     assert release["commit"].encode() in result.stderr and lock.read_bytes() == saved, result
     run([bit, "fetch", "--locked"], cwd=project, env=settings(cold, {SOURCE: sites["gitcode"][1]}))
@@ -308,8 +327,10 @@ def versions_and_withdrawal(bit, root, apps, sites, release, versions):
     for mirror, _ in (sites["gitee"], sites["gitcode"]):
         assert git(mirror, "rev-parse", "HEAD") == release["indexCommit"] != tip
     fresh = consumer(root / "fresh", apps, project.name, exact.decode())
-    for client, flags in ((fresh, []), (project, ["--update", "packindex"])):
-        result = run([bit, "lock", *flags], cwd=client, env=env, code=1)
+    # An exact request must fail on the index alone, before reading any source.
+    cold = settings(root / "fresh-home", {INDEX: index})
+    for client, flags, scope in ((fresh, [], cold), (project, ["--update", "packindex"], env)):
+        result = run([bit, "lock", *flags], cwd=client, env=scope, code=1)
         assert b"was withdrawn at " + tip.encode() in result.stderr, result
     assert not (fresh / "bit.lock").exists() and lock.read_bytes() == saved
     # Neither the withdrawn index nor either stale index is available for this fetch.
@@ -349,5 +370,8 @@ if __name__ == "__main__":
                GIT_TERMINAL_PROMPT="0", GIT_AUTHOR_DATE="2026-12-14T00:00:00Z",
                GIT_COMMITTER_DATE="2026-12-14T00:00:00Z")
     with TemporaryDirectory(prefix="sunbit mirror ") as tmp, patch.dict(os.environ, env, clear=True):
-        exercise(args.exe.resolve(strict=True), Path(tmp).resolve(),
-                 args.previous_exe.resolve(strict=True) if args.previous_exe else None)
+        bit = args.exe.resolve(strict=True)
+        previous = args.previous_exe.resolve(strict=True) if args.previous_exe else None
+        if previous and filecmp.cmp(bit, previous, shallow=False):
+            parser.error("--previous-exe must supply a different compiler build")
+        exercise(bit, Path(tmp).resolve(), previous)
