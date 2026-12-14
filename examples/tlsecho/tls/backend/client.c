@@ -29,7 +29,7 @@ typedef struct client {
     struct client *next;
     uint64_t id;
     unsigned char name[254], *request, *reply;
-    int name_len, started, stage, complete, request_size, sent, limit, received;
+    int name_len, started, stage, complete, request_size, sent, limit, received, capacity;
     mbedtls_ssl_context ssl;
     mbedtls_ssl_config config;
     mbedtls_x509_crt roots;
@@ -116,7 +116,6 @@ static int create(const unsigned char *name, int size, const unsigned char *pem,
     int error = TLS_FAILURE;
     if (!live && psa_crypto_init() != PSA_SUCCESS) goto failed;
     if (length && !(c->request = malloc((size_t)length))) goto failed;
-    if (limit && !(c->reply = malloc((size_t)limit))) goto failed;
     if (length) memcpy(c->request, request, (size_t)length);
     c->request_size = length;
     c->limit = limit;
@@ -181,6 +180,27 @@ static int status(client *c, int rc) {
     }
     return TLS_FAILURE;
 }
+/* A limit is a ceiling, not a reservation. Retain the same prefix on
+   overflow regardless of how the server splits its TLS records. */
+static int append_reply(client *c, const unsigned char *bytes, int n) {
+    int room = c->limit - c->received;
+    int keep = n < room ? n : room;
+    int need = c->received + keep;
+    if (need > c->capacity) {
+        /* Both sizes are bounded by MAX_BODY, well below INT_MAX / 2. */
+        int cap = c->capacity ? 2 * c->capacity : 4096;
+        if (cap < need) cap = need;
+        if (cap > c->limit) cap = c->limit;
+        unsigned char *buf = realloc(c->reply, (size_t)cap);
+        if (!buf) return TLS_FAILURE;
+        c->reply = buf;
+        c->capacity = cap;
+    }
+    if (keep) memcpy(c->reply + c->received, bytes, (size_t)keep);
+    c->received = need;
+    return keep == n ? RETRY : TOO_LARGE;
+}
+
 /* Keep the same request pointer and length on WANT_READ / WANT_WRITE.
    Positive partial progress advances only the plaintext already accepted. */
 static int step(client *c, int stage) {
@@ -195,17 +215,17 @@ static int step(client *c, int stage) {
         if (rc < 0) return rc;
         if (!rc || rc > n) return TLS_FAILURE;
         c->sent += rc;
-        return c->sent == c->request_size ? 0 : RETRY;
+        if (c->sent < c->request_size) return RETRY;
+        free(c->request);
+        c->request = NULL;
+        return 0;
     }
     if (stage == READ) {
         unsigned char bytes[4096];
         int rc = status(c, mbedtls_ssl_read(&c->ssl, bytes, sizeof bytes));
         if (rc < 0) return rc;
         if (!rc) return TRUNCATED;
-        if (rc > c->limit - c->received) return TOO_LARGE;
-        memcpy(c->reply + c->received, bytes, (size_t)rc);
-        c->received += rc;
-        return RETRY;
+        return append_reply(c, bytes, rc);
     }
     return INVALID;
 }

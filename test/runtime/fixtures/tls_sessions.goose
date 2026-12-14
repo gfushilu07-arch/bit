@@ -66,8 +66,34 @@ fn check() {
     }
 }
 
+// The peer sends the same six bytes in one or two TLS records.
+fn check_limit(port: const u8[:], limit: i64) {
+    let number, ok = parse_uint(port);
+    assert(ok);
+    var roots: u8[>..] = [];
+    let n = read_file(args()[3], 0, 1048576, roots);
+    assert(n > 0);
+    let c = tls::open("localhost", roots, "limit", limit);
+    defer tls::close(c);
+    assert(c.error == 0);
+    match task::run(tls::request(c, number as u16, 5000)) {
+        Completed r => { assert(r.value.code == tls::too_large); },
+        _ => { abort("expected response limit"); },
+    }
+    let p = tls::progress(c);
+    assert(p.stage == 3 && p.sent == 5 && p.received == limit);
+    var out: u8[>..] = [];
+    out.append("saved");
+    assert(!tls::response(c, out) && out == "saved");
+}
+
 fn main() {
     check();
     assert(tls::live_sessions() == 0);
+    for i in 3 {
+        let limit: i64 = if i == 2 { 0 } else { 4 };
+        check_limit(args()[4 + i], limit);
+        assert(tls::live_sessions() == 0);
+    }
     print("isolated sessions closed");
 }

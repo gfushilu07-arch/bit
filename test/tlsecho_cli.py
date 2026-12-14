@@ -1,6 +1,6 @@
 """Exercise the verified TLS pilot against a separate Python TLS server on loopback."""
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
 import os
 import queue
@@ -144,7 +144,7 @@ def peer(root, mode, payload, *, check_close=False):
 
 
 @contextmanager
-def raw_peer(root, request, reply, *, signal_close=None, wait_close=None):
+def raw_peer(root, request, reply, *, signal_close=None, wait_close=None, over_limit=None):
     """Hold the second response until the other TCP connection has closed."""
     errors = []
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -162,6 +162,16 @@ def raw_peer(root, request, reply, *, signal_close=None, wait_close=None):
                     with ctx.wrap_socket(raw, server_side=True) as channel:
                         if read_exact(channel, len(request)) != request:
                             raise AssertionError("request contained framing or other session's bytes")
+                        if over_limit is not None:
+                            if over_limit:
+                                channel.sendall(reply[:over_limit])
+                            channel.sendall(reply[over_limit:])
+                            try:
+                                if channel.recv(1):
+                                    raise AssertionError("extra request data after response limit")
+                            except (ConnectionResetError, ssl.SSLEOFError):
+                                pass
+                            return
                         channel.sendall(reply[:1])
                         if signal_close is not None:
                             try:
@@ -218,9 +228,12 @@ def check_consumers(bit, probe, work, env, certs, backend):
             for cmd, runenv in runs:
                 if pair:
                     closed = threading.Event()
-                    with raw_peer(certs, b"alpha", b"x", signal_close=closed) as first, \
-                         raw_peer(certs, b"bravo!", b"second", wait_close=closed) as second:
-                        r = subprocess.run([*cmd, first, second, ca], env=runenv, cwd=work,
+                    with ExitStack() as peers:
+                        first = peers.enter_context(raw_peer(certs, b"alpha", b"x", signal_close=closed))
+                        second = peers.enter_context(raw_peer(certs, b"bravo!", b"second", wait_close=closed))
+                        limits = [peers.enter_context(raw_peer(certs, b"limit", b"abcdef", over_limit=cut))
+                                  for cut in (0, 1, 0)]
+                        r = subprocess.run([*cmd, first, second, ca, *limits], env=runenv, cwd=work,
                                            capture_output=True, timeout=16)
                         if r.returncode or r.stderr or r.stdout.splitlines() != [b"isolated sessions closed"]:
                             raise AssertionError(("concurrent TLS", r))
