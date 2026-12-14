@@ -829,6 +829,8 @@ library's tests or test dependencies.
 
 Use a source build with `bit help doc`, Git, Python 3 and a C compiler.
 From the Sunbit root, choose a **new** output directory outside this checkout.
+Setup refuses existing directories and links. If a Git or compiler command
+fails, setup removes its unfinished directory so you can retry the same command.
 The script creates three local repositories. It copies only the library files
 and creates fresh manifests and locks for the writer and reader. Both use
 `bit add sqlite --git URL --rev FULL_COMMIT`. No registry is involved.

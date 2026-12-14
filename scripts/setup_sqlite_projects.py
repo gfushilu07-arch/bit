@@ -3,7 +3,9 @@ import argparse
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
+import sys
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 CONTRACT = "tests/empty_blob_test.goose"
@@ -38,8 +40,30 @@ def commit(repo, env, message, *files):
     return git(repo, env, "rev-parse", "HEAD")
 
 
+def _retry_readonly(function, path, error):
+    # Git objects are read-only on Windows. Leave other errors intact.
+    exc = error[1] if isinstance(error, tuple) else error
+    if os.name != "nt" or not isinstance(exc, PermissionError) or not stat.S_ISREG(os.lstat(path).st_mode):
+        raise exc
+    os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+    function(path)
+
+
 def setup(bit, out):
+    # The Git URL in each lock must refer to the final location. Claim it
+    # before starting, without resolving an existing (even dangling) link.
     out.mkdir(parents=True, exist_ok=False)
+    try:
+        return _populate(bit, out.resolve(strict=True))
+    except BaseException:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(out, onexc=_retry_readonly)
+        else:
+            shutil.rmtree(out, onerror=_retry_readonly)
+        raise
+
+
+def _populate(bit, out):
     lib = out / "sqlite"
     env = environment(out / "homes/sqlite")
     init(lib, env)
@@ -70,6 +94,6 @@ if __name__ == "__main__":
     parser.add_argument("--exe", type=Path, required=True, help="path to bit")
     parser.add_argument("--out", type=Path, required=True, help="new directory for the repositories and caches")
     args = parser.parse_args()
-    directory = args.out.resolve()
+    directory = args.out.absolute()
     revision = setup(args.exe.resolve(strict=True), directory)
     print(f"SQLite {revision}\n{(directory / 'sqlite').as_uri()}\nApplications in {directory}")

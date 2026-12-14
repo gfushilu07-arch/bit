@@ -1,6 +1,7 @@
 """Check pinned SQLite consumers, cold delivery, reviewed upgrades and lock rollback."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -169,6 +170,20 @@ def main():
     with TemporaryDirectory(prefix="sb sqlite ") as tmp:
         work = Path(tmp).resolve()
         root = work / "projects"
+        # Exercise failure after Git has already created read-only objects.
+        try:
+            setup(work / "missing-bit", root)
+        except FileNotFoundError as exc:
+            assert not root.exists(), exc
+        else:
+            raise AssertionError("setup unexpectedly succeeded without a compiler")
+        if os.name == "posix":
+            link = work / "reserved"
+            link.symlink_to(root, target_is_directory=True)
+            script = Path(__file__).resolve().parents[1] / "scripts/setup_sqlite_projects.py"
+            result = run([sys.executable, script, "--exe", bit, "--out", link],
+                         cwd=work, env=environment(work / "reserved-home"), code=1)
+            assert link.is_symlink() and not root.exists() and b"FileExistsError" in result.stderr, result
         oid = setup(bit, root)
         try:
             setup(bit, root)

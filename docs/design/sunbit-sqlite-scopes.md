@@ -120,3 +120,9 @@ python3 test/safety_boundaries.py --exe build/bit
 python3 test/sqlite_batch_cli.py --exe build/bit
 python3 test/sqlite_package.py --exe build/bit
 ```
+
+### 建库中断后重试
+
+2026-12-14 复审时复现了两个问题。第一次 `bit init` 失败会留下仓库，重试被已有目录挡住。提前解析输出路径还会把悬空链接的目标当成新目录。[Git 2.51.0 的 clone 清理](https://github.com/git/git/blob/v2.51.0/builtin/clone.c#L390)区分已经交付与未完成的检出，[CPython 3.14 的临时目录清理](https://github.com/python/cpython/blob/v3.14.0/Lib/tempfile.py#L916)单独处理只读文件。这里的两个锁包含最终位置的文件 URL，不能先在随机目录生成再改名。脚本先排他创建输出目录，随后解析路径。建库抛出异常时清理本次创建的目录，在 Windows 上对只读 Git 文件重试删除。已有目录和末级链接在清理范围之外。强制结束进程或断电不保证执行清理。
+
+`test/sqlite_package.py` 在 Git 写入对象后模拟编译器缺失，在同一位置重试，再核对两份锁和 Git 工作区。POSIX 另测悬空链接的目标保持不存在。
