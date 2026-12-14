@@ -91,15 +91,27 @@ fn reason(code: i32) -> const u8[:] {
 // the local shutdown have both succeeded. No partial data escapes on error.
 fn response(client: Client, out: u8[>..]&) -> bool {
     var block_bytes: u8[4096] = [0; 4096];
-    var at:          i32      = 0;
+    // Verify completion before growing the caller's array. A short copy
+    // includes the entire reply, even for a successful empty response.
+    var at = copy_reply(client.ticket, 0, block_bytes[0], 4096);
+    if at < 0 { return false; }
     let start = out.len;
-    loop {
-        let n = copy_reply(client.ticket, at, block_bytes[0], 4096);
-        if n < 0 { out.resize(start, 0); return false; }
-        if n == 0 { return true; }
-        out.append(block_bytes[..n]);
+    out.append(block_bytes[..at]);
+    if at < 4096 { return true; }
+    // The completed reply is immutable. Copy further pieces directly into
+    // the destination while bounding the duration of each backend lock.
+    let size = progress(client).received;
+    if size < at || size > max_size { out.resize(start, 0); return false; }
+    out.resize(start + size, 0);
+    while at < size {
+        let n = min(65536, size - at);
+        if copy_reply(client.ticket, at, out[start + at], n) != n {
+            out.resize(start, 0);
+            return false;
+        }
         at += n;
     }
+    return true;
 }
 
 async fn exchange(socket: linear net::Socket, id: u64) -> Result {

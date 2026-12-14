@@ -205,7 +205,7 @@ def check_consumers(bit, probe, work, env, certs, backend):
     source = work / "raw.bin"
     request = bytes(range(256)) * 37
     source.write_bytes(request)
-    reply = b"response\x00\xff" * 500
+    binary = bytes(range(256)) * 273
     ca = certs / "ca.pem"
     app = probe / ("probe" + bit.suffix)
     for pair in (False, True):
@@ -238,11 +238,13 @@ def check_consumers(bit, probe, work, env, certs, backend):
                         if r.returncode or r.stderr or r.stdout.splitlines() != [b"isolated sessions closed"]:
                             raise AssertionError(("concurrent TLS", r))
                 else:
-                    with raw_peer(certs, request, reply) as port:
-                        r = subprocess.run([*cmd, "localhost", port, ca, source], env=runenv,
-                                           cwd=work, capture_output=True, timeout=16)
-                        if r.returncode or r.stderr or r.stdout != reply:
-                            raise AssertionError(("raw request", r.returncode, r.stderr, len(r.stdout)))
+                    for size in (4095, 4096, 4097, 4096 + 65536 + 1):
+                        reply = binary[:size]
+                        with raw_peer(certs, request, reply) as port:
+                            r = subprocess.run([*cmd, "localhost", port, ca, source], env=runenv,
+                                               cwd=work, capture_output=True, timeout=16)
+                            if r.returncode or r.stderr or r.stdout != reply:
+                                raise AssertionError(("raw request", size, r.returncode, r.stderr, len(r.stdout)))
             print(f"{opt} native and JIT: {'isolated cancellation' if pair else 'raw TLS'} passed", flush=True)
     if (probe / "bit.lock").read_bytes() != original:
         raise AssertionError("offline probe build changed the lock")

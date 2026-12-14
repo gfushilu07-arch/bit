@@ -153,6 +153,8 @@ def cases():
     yield "normal", b'HTTP/1.1 200 OK\r\n\r\n{"id":[1,null]}', b"[1,null]\n", ""
     yield "normal", fixed(b'{"id":"\xe4\xb8\xad\\n"}'), b'"\xe4\xb8\xad\\n"\n', ""
     yield "normal", fixed(b"{}", b"404 Not Found"), b"", "HTTP status 404"
+    yield "normal", fixed(b'{"id":7}', b"206 Partial Content",
+                          b"Content-Range: bytes 1-8/25\r\n"), b"", "unexpected HTTP partial content"
     yield "normal", fixed(b"", b"302 Found", b"Location: /next\r\n"), b"", "HTTP status 302"
     yield "normal", b"HTTP/1.1 204 No Content\r\n\r\n", b"", "empty response body"
     yield "normal", fixed(b'{"id":1,"a":}'), b"", "invalid JSON object"

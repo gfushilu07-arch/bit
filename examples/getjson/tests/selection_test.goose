@@ -16,6 +16,8 @@ fn main() {
     selected("{\"id\": \"a\\n\\tb\"}", "id", "\"a\\n\\tb\"");
     selected("{\"id\": [1, {\"a\": false}, null] }", "id", "[1, {\"a\": false}, null]");
     selected("{\"\\uD83D\\uDE00\":true}", "😀", "true");
+    selected("{\"\\u0069\\u0064\":42}", "id", "42");
+    selected("{\"\\u0069d\":1,\"\\\\u0069d\":2}", "\\u0069d", "2");
     selected("{\"\":null}", "", "null");
     rejected("{\"meta\":{\"id\":1}}", getjson::Selection.Missing);
     rejected("{\"id\":1,\"\\u0069d\":2}", getjson::Selection.Duplicate);
