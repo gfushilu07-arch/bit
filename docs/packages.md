@@ -340,6 +340,86 @@ source files differ or extra files are present. An online `bit fetch` can
 publish a clean checkout alongside the old one. The editor only reads the
 cache and refreshes the project after a saved lock change.
 
+### Checking a registry and its replicas
+
+Keep the registry URL in the manifest stable. A registry alias such as
+`community` is local to the project. Renaming it in both lists preserves
+the lock. Changing the URL selects a different registry even if it currently
+serves the same Git commit. Edit the manifest explicitly, run `bit lock`,
+review the source URLs and commits in the diff, then rerun the tests.
+One import name can have only one source across the application and tests.
+
+From the Sunbit source checkout, the following exercise creates a signed
+index, an independent source repository and two read-only replicas of each.
+It uses local Git, OpenSSH with commit signing, Python and the native build
+toolchain. It creates temporary signing identities and deletes the sandbox
+on exit. No hosting accounts are used.
+
+```sh
+python3 -I test/registry_mirrors.py --exe build/bit
+```
+
+For a second check with the unpacked `snapshot-039c79b` compiler for this
+platform, set `OLD_BIT` to its executable and run
+
+```sh
+python3 -I test/registry_mirrors.py --exe build/bit --previous-exe "$OLD_BIT"
+```
+
+The second command also checks formats 1, 2 and 3 with the old compiler
+using populated caches, no URL rewrites and all Git transports disabled.
+The first output line should be
+`3 sites x 4 clean resolutions: identical locks and dependency graphs for each consumer`.
+Each site's four projects use separate empty caches. For each project the
+test compares the lock bytes and `bit deps --json` output across sites.
+The two application locks have different project names.
+
+Here is one `packstat` lock from the exercise. The URLs use a reserved
+domain. The temporary publisher signs each new index, so `indexCommit`
+varies between runs. The example releases exist only inside this fixture.
+
+```json
+{
+  "format": 2,
+  "project": {
+    "name": "packstat",
+    "entry": "main.goose"
+  },
+  "roots": [
+    "packindex"
+  ],
+  "packages": [
+    {
+      "name": "packindex",
+      "kind": "release",
+      "registry": "https://github.example.invalid/sunbit/sunbit-index.git",
+      "indexCommit": "d0da7cc2dea94e208b96b8843a76f0aaac8b797e",
+      "version": "1.4.0",
+      "url": "https://github.example.invalid/sunbit/packindex.git",
+      "objectFormat": "sha1",
+      "commit": "78c3f153daf493472f0a5d3de3382bb4d35cd6f0",
+      "requires": []
+    }
+  ]
+}
+```
+
+| Experiment | Expected result |
+| --- | --- |
+| Resolve `packstat` and `packwhere` with exact `1.4.0` | Both retain 1.4.0. Offline JIT and native runs count 24 objects and match Git's offset for the chosen object. |
+| Use a direct Git commit or a test-only dependency | The Git node remains format 1. A test-only release is absent from the application graph and visible with `bit deps --tests --json` in format 3. |
+| Select a range on a fresh format-3 project | `~1.4.0` selects 1.4.2 and `^1.4.0` selects 1.6.0. A normal lock keeps an existing matching 1.4.0. |
+| Preview the incompatible 1.6.0 | Its reader drops SHA-256 support. Compilation succeeds, both test backends fail and no approval ID is issued. |
+| Retarget 1.4.0 or omit its source commit | Index review and explicit updates reject retargeting. A failed fetch preserves the lock. Retrying against a complete copy succeeds. |
+| Withdraw 1.4.0 on the primary index | Fresh exact selection and explicit update fail. With the existing lock, a fresh cache can fetch the pinned commit from just the source replica and rebuild offline. |
+
+The fixture uses per-process Git URL rewrites to simulate transport. It
+does not configure a mirror in `bit`. The current resolver reads the HEAD
+served by the configured Git transport. A stale index copy can still list a
+withdrawn release. Use the trusted index for new selections. A verified
+locked source can be fetched separately. See the
+[repository layout and migration boundary](design/sunbit-project-packages.md#git-包中心的包身份与只读副本).
+
 ### Adding and removing dependencies
 
 Use a source-built `bit` in the directory containing `bit.project`, or pass

@@ -32,6 +32,38 @@
 
 复审时在 macOS 的大小写不敏感卷复现了 `--std FILE` 误列 `file::native_open` 的问题。参考 [Go 1.25 的导入路径大小写检查](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/load/pkg.go)，标准模块查询在打开前核对目录条目的实际拼写。这样交给编译器的名字与判定标准模块身份的文件名一致。[CommonMark 0.31.2 的围栏规则](https://spec.commonmark.org/0.31.2/#fenced-code-blocks)要求结束符与开始符同类且长度足够。提取器记录外层围栏，只返回完整、无缩进、由三个反引号和语言名开头的源码示例。
 
+## Git 包中心的包身份与只读副本
+
+2026-12-14 · [SUNB-73](https://multica.ai/sunbit/issues/01a26eb5-2fec-77c1-bec8-ccbd02848f24) · [本地复验与锁样本](../packages.md#checking-a-registry-and-its-replicas)
+
+### 谁决定一个版本的内容
+
+一个发布版本由清单中明确选择的索引 URL、导入名和精确版本共同标识。该标识一经发布，就固定到源码仓库 URL、Git 对象格式和完整提交。锁中另存 `indexCommit`，以便审阅当时使用的索引快照。两个 URL 按工具链现有字符串规则比较，不推断大小写、尾斜线、主机别名或不同协议是否等价。清单中的索引别名只用于查到 URL。当前工程中一个导入名只允许一个来源，生产图和测试图共用这个约束。
+
+| 仓库 | 内容与写入边界 |
+| --- | --- |
+| 编译器仓库 | 维护 `bit`、标准库、评审工具和临时夹具。独立包源码与正式索引各自发布。 |
+| 官方索引 `sunbit-index.git` | 规划由 GitHub 承载主分支 `main`。沿用 `registry.json` 格式 1，管理员通过 `publishers/_registry.allowed` 单独授权 `publishers/packindex.allowed`。签名发布写入 `packages/packindex/1.4.0.json`，撤回只追加 `yanked/packindex/1.4.0.json`。 |
+| 包源码仓库 | 每个库独立保留可取回的提交。公共记录只含 `name`、`version`、`url`、`objectFormat`、`commit`。发布者提供不含凭据的 HTTPS URL，移动标签不改变发布身份。 |
+| 只读副本 | 拟在 Gitee、GitCode 分别保留索引和源码的完整副本。只从已确认的主站同步。索引和源码可以位于不同仓库，分别验证各自的提交。 |
+
+### 已验证的边界
+
+- [本地回归](../../test/registry_mirrors.py)使用独立的裸仓库传输对象。四个副本拒绝 Git 推送，两个模拟站点各有一份索引和一份源码。受信任起点、授权、发布和撤回使用临时测试身份和[既有评审工具](../../scripts/check_registry.py)。夹具只准本地文件传输，不需要公网账号。
+- 三个站点共用同一组逻辑 URL。每次从空缓存创建锁，逐工程比较 `bit.lock` 和 `bit deps --json` 字节。包名相同、索引 URL 不同，即使两个索引的提交相同也须重锁。以前确认的同版本改指会被索引评审和显式更新分别拒绝。首次用空锁解析仍取决于所选索引及其发布审查。
+- 精确版本只选指定版本。格式 3 显式使用范围时，已有满足要求的锁仍可复用。夹具的 1.6.0 保留函数签名却停止接受 SHA-256 索引，升级预览的检查和编译均通过，JIT 和原生测试都失败，原锁不变。
+- 主索引撤回 1.4.0 后，两个副本仍指向撤回前的提交。新选版和显式更新以主索引验证撤回。已锁工程可仅从完整源码副本冷取原提交并离线重建，取不到该提交时失败。锁里不写物理取回地址、临时目录或同步时间。
+
+### 尚未提供的行为
+
+目前 `bit` 按清单给出的 URL 解析索引 HEAD，并按锁定提交取得源码。Git 的 [insteadOf](https://git-scm.com/docs/git-config/2.51.0) 做前缀替换。本轮只在测试子进程用它把保留域名映射到本地文件。直接把索引重定向到滞后副本可能看不到撤回。当前工具链没有内建镜像配置、自动换站或最新快照确认。生产环境仍应使用明确选择的可信索引，避免把未核实的副本当作主站。
+
+后续设计将选版依据和对象传输分开。按用户配置的仓库种类及完整 URL 匹配，只有确认了目标提交才允许从副本取得对象。主站不可达时不能凭副本 HEAD 判断撤回状态。私有仓库、普通 Git 依赖及测试作用域保留原规则。临时夹具不承担公网部署或同步。
+
+### 参考与取舍
+
+[Cargo 0.91.0 的替代源约束](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/reference/source-replacement.md)要求替代源内容等价。[SwiftPM SE-0219](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0219-package-manager-dependency-mirroring.md)已在 Swift 5.0 实现按依赖设置镜像。Sunbit 把传输选择留给用户，锁继续记录规范来源。[Go 团队的模块镜像实践](https://go.dev/blog/module-mirror-launch)说明保留历史源码和校验内容的用途，本轮复用 Git 对象及独立副本，无需额外代理服务。[Gibb 等的依赖解析模型 v5](https://arxiv.org/abs/2602.18602v5)和 [Gamage 等的锁文件研究 v3](https://arxiv.org/abs/2505.04834v3)为预印本。这里分别检验选版、锁的字节复现和应用自身行为，不以版本范围推断程序兼容性。
+
 ## 历史设计
 
 2026-12-08 的清单格式 3 增加测试依赖与兼容版本选择。公共索引的发布与撤回可由服务器按包验证 SSH 签名。[最新设计、使用方法与验证](sunbit-host-bundles-and-package-scopes.md)
