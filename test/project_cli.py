@@ -65,7 +65,7 @@ def check_init(bit, work, env):
     target.mkdir()
     data = b"keep\0\xff\r\n"
     (target / "README.md").write_bytes(data)
-    for name in files:
+    for name in (*files, ".bit.edit.pending"):
         occupied = target / name
         occupied.write_bytes(data)
         denied = run_process([bit, "init"], cwd=target, env=env, code=1)

@@ -36,13 +36,20 @@ def check_init(bit, work, env):
     (root / "README.md").write_bytes(b"keep")
     tests = root / "tests"
     tests.mkdir()
-    for name in ("blocked.goose", "bit.lock", "bit.project", "tests/blocked_test.goose"):
+    for name in ("blocked.goose", "bit.lock", "bit.project", "tests/blocked_test.goose",
+                 ".bit.edit.pending", "blocked.build"):
         path = root / name
         path.write_bytes(b"existing")
         assert b"already exists" in init("--lib", root).stderr
         assert path.read_bytes() == b"existing"
         path.unlink()
         assert not list(tests.iterdir()) and set(root.iterdir()) == {tests, root / "README.md"}
+    # The sidecar follows the import name, even with an explicit --name.
+    sidecar = root / "custom.build"
+    sidecar.write_bytes(b"unrelated")
+    assert b"custom.build" in init("--lib", "--name", "custom", root).stderr
+    assert sidecar.read_bytes() == b"unrelated" and not (root / "bit.project").exists()
+    sidecar.unlink()
     tests.rmdir()
     tests.write_bytes(b"unrelated")
     assert b"tests directory" in init("--lib", root).stderr and tests.read_bytes() == b"unrelated"

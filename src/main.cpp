@@ -1185,7 +1185,8 @@ The default directory is the current one. A new directory needs an existing
 parent. Existing files are never overwritten.
 
   --lib                 Create NAME.goose and tests/NAME_test.goose with
-                        a manifest and lock. Run bit test in the directory.
+                        a manifest and lock. NAME.build must be absent.
+                        Run bit test in the directory.
   --name NAME           Library import name (default: directory name).
 )";
     if (sunbit_driver && topic == "lock") return
@@ -1795,8 +1796,13 @@ static int RunInit(int argc, char **argv) {
         unused(lock.entry);
         unused("bit.lock");
         unused("bit.project");
+        // Readers refuse an unfinished dependency edit even in a directory
+        // where the previous manifest and lock have been removed.
+        unused(ProjectEditJournal("bit.project"));
         string test;
         if (library) {
+            // A consumer would load this native sidecar automatically.
+            unused(lock.name + ".build");
             auto tests = filesystem::symlink_status(dir / "tests");
             if (filesystem::exists(tests) && !filesystem::is_directory(tests))
                 throw CompileError { "expected a tests directory" };

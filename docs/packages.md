@@ -33,7 +33,9 @@ current directory. The directory name becomes the project name. An explicit
 target may be a new directory in an existing parent. Unrelated files such as
 a README are allowed. If any of the three target names is occupied, including
 by a directory or a dangling symlink, the command exits with status 1 and
-preserves the existing contents. Sunbit treats backslashes as path separators on
+preserves the existing contents. Both initializers also refuse a pending edit
+(`.bit.edit.pending`). Resolve the original edit before reusing its directory.
+Sunbit treats backslashes as path separators on
 all platforms, so a Unix directory name containing a literal backslash cannot host
 a generated project.
 
@@ -804,6 +806,9 @@ and point the client at `--path "../计算 库"`. Use a valid import identifier.
 Keywords, Windows device names and `main` (the usual client entry filename)
 are rejected. Initialization keeps existing files, refuses collisions and
 requires a real directory for `tests/` if present.
+An existing `calc.build` also blocks library initialization because clients
+would automatically load its native build settings. Use a different import
+name or add the intended sidecar after creating the library.
 
 Commit `calc.goose`, `tests/calc_test.goose`, `bit.project` and `bit.lock`.
 The format 1 project selects `calc.goose` directly. The test supplies its
