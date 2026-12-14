@@ -114,7 +114,6 @@ fn field_line(p: Parser&, line: const u8[:], trailer: bool) -> State {
         if trailer { return State.Done; }
         return end_headers(p);
     }
-    if p.field_count >= p.limits.fields { return State.FieldLimit; }
     p.field_count += 1;
     var colon: i64 = 0;
     while colon < line.len && token(line[colon]) { colon += 1; }
@@ -136,8 +135,11 @@ fn field_line(p: Parser&, line: const u8[:], trailer: bool) -> State {
         p.chunked = true;
     } else if equal_name(name, "content-encoding") {
         if trailer { return State.BadHeader; }
-        if !equal_name(value, "identity") { return State.Unsupported; }
-    } else if equal_name(name, "upgrade") { return State.Unsupported; }
+        // A 304 can describe the cached representation without sending it.
+        if p.status != 304 && !equal_name(value, "identity") { return State.Unsupported; }
+    } else if trailer && equal_name(name, "upgrade") { return State.BadHeader; }
+    // Upgrade can advertise a future choice, including on 426. Only 101
+    // switches protocols, and is rejected at the status line.
     if !trailer { p.fields.push(Field { p.start, p.start + colon, p.start + a, p.start + b }); }
     return State.More;
 }
@@ -228,6 +230,10 @@ fn framing(p: Parser&, c: u8) -> State {
         }
     } else {
         if p.header_bytes >= p.limits.header_bytes { return State.HeaderLimit; }
+        // An empty terminating line is still legal at the field limit.
+        // Stop before buffering any bytes of an excess field.
+        if p.field_count >= p.limits.fields && p.phase != Phase.StatusLine &&
+           p.start == p.text.len && !p.cr && c != '\r' && c != '\n' { return State.FieldLimit; }
         p.header_bytes += 1;
     }
     if p.cr && c == '\n' { p.cr = false; return end_line(p); }
@@ -241,12 +247,15 @@ fn framing(p: Parser&, c: u8) -> State {
     return State.More;
 }
 
+fn valid_limits(l: Limits) -> bool {
+    l.header_bytes >= 0 && l.fields >= 0 && l.body_bytes >= 0 && l.framing_bytes >= 0
+}
+
 // Consume at most one response. Pass the unused suffix to a fresh parser.
 // Errors are terminal. A partial body must not be used unless state is Done.
 fn feed(p: Parser&, data: const u8[:]) -> i64 {
     if p.state != State.More { return 0; }
-    if p.limits.header_bytes < 0 || p.limits.fields < 0 ||
-       p.limits.body_bytes < 0 || p.limits.framing_bytes < 0 {
+    if p.consumed == 0 && !valid_limits(p.limits) {
         p.state = State.BadLimits;
         return 0;
     }
@@ -269,6 +278,7 @@ fn feed(p: Parser&, data: const u8[:]) -> i64 {
             }
         } else {
             p.state = framing(p, data[i]);
+            if p.state == State.HeaderLimit || p.state == State.FramingLimit || p.state == State.FieldLimit { break; }
             i += 1;
         }
     }
@@ -279,7 +289,8 @@ fn feed(p: Parser&, data: const u8[:]) -> i64 {
 // Signal normal end of the stream. Never call this to turn a transport error into EOF.
 fn finish(p: Parser&) -> State {
     if p.state == State.More {
-        p.state = if p.phase == Phase.CloseBody { State.Done } else { State.Truncated };
+        if p.consumed == 0 && !valid_limits(p.limits) { p.state = State.BadLimits; }
+        else { p.state = if p.phase == Phase.CloseBody { State.Done } else { State.Truncated }; }
     }
     return p.state;
 }
