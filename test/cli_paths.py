@@ -17,7 +17,7 @@ from pathlib import Path
 import toolchain as tc
 
 
-def check_cli_paths(exe, cc, base):
+def check_cli_paths(exe, cc, base, *, jit=True):
     """Raises RuntimeError on a failure."""
     base = Path(base).resolve()
     base.mkdir(parents=True, exist_ok=True)
@@ -54,7 +54,7 @@ def check_cli_paths(exe, cc, base):
             tc.write_text(folder / "data", "local")
             tc.write_text(folder / r"one\data", "wrong")
             tc.write_text(folder / "two", "keep")
-            commands = [[exe, "run", source]]
+            commands = [[exe, "run", source]] if jit else []
             if cc:
                 code, text = run([exe, "build", source])
                 require(code == 0 and source.with_suffix("").is_file()
