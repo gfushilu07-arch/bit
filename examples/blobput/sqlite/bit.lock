@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "project": {"name":"sqlite","entry":"sqlite.goose"},
+  "roots": [],
+  "packages": []
+}

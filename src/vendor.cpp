@@ -65,7 +65,9 @@ void CheckName(const string &name, set<string> &seen) {
         WindowsDeviceStem(base))
         throw CompileError { cat("nonportable name in Git tree: ", name) };
     if (lower.ends_with(".build"))
-        throw CompileError { cat("native package ", name, " requires a Git checkout") };
+        throw CompileError { cat("native package ", name, " requires a Git checkout. ",
+                                 "Run bit fetch --locked, then bit build --locked --offline without --vendored. ",
+                                 "Supply the required native libraries on the target system.") };
     if (!seen.insert(NameKey(name)).second)
         throw CompileError { cat("duplicate or case-colliding name: ", name) };
 }

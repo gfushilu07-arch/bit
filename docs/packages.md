@@ -825,6 +825,47 @@ code cannot import `oracle`. Clients resolve imports from the library's
 source using their own manifests and locks. They do not inherit the
 library's tests or test dependencies.
 
+### Try the SQLite Git package
+
+Use a source build with `bit help doc`, Git, Python 3 and a C compiler.
+From the Sunbit root, choose a **new** output directory outside this checkout.
+The script creates three local repositories. It copies only the library files
+and creates fresh manifests and locks for the writer and reader. Both use
+`bit add sqlite --git URL --rev FULL_COMMIT`. No registry is involved.
+
+```sh
+bit="$PWD/build/bit"
+out="$(mktemp -d)/demo"
+python3 scripts/setup_sqlite_projects.py --exe "$bit" --out "$out"
+cd "$out"
+"$bit" test --project sqlite/bit.project --locked --offline
+(
+    unset SUNBIT_CACHE_DIR
+    for app in blobput blobget; do
+        export SUNBIT_HOME="$out/homes/$app"
+        "$bit" doc --project "$app/bit.project" --package sqlite with_memory
+        "$bit" build --project "$app/bit.project" --locked --offline -o "$out/$app-bin"
+    done
+)
+printf abc > input.bin
+./blobput-bin notes.db first input.bin
+./blobget-bin notes.db first
+```
+
+Expect `1` and `blob YWJj`. For an unpacked toolchain containing this script
+use `bit="$PWD/bit"` before starting. See the [library README](../examples/blobput/sqlite/README.md)
+for a minimal program. The demo uses a local `file:` URL, so keep the output
+directory in place. To share the library across machines, host the generated
+`sqlite/` repository at a reachable Git URL, add that URL and the full commit
+to each new client, and commit each client's manifest and lock.
+
+On a fresh builder run `bit fetch --locked` from the client with the repository
+available. Reuse that same cache for `bit build --locked --offline -o app`.
+The native `sqlite.build` file requires the Git checkout. `bit vendor` cannot
+deliver it or install the target's system library. Deploy the binary on a
+64-bit target with the corresponding library. See [tested loader paths and
+upgrade checks](design/sunbit-sqlite-scopes.md#sunb-66).
+
 ### Package layout
 
 A package is a git repository (or any directory) laid out like this:

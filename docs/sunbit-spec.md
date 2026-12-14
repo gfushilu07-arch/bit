@@ -288,6 +288,8 @@ fn main() { var a: u8[2] = [65, 66]; print(first(a)); }
 
 `with_database` 和 `with_statement` 的回调接收借用，复制这些值仍受原所有者的作用域约束。需要保留列数据时，调用 `column_blob` 复制到自己的缓冲区。当前行和列号在运行时检查。主动取得 C 地址的调用方仍负责保证原生对象有效。[迁移、原生边界与验收](design/sunbit-sqlite-scopes.md)
 
+源码版 SQLite 包增加 `with_memory`，每次调用创建独立的内存数据库，连接的借用和清理规则与文件模式相同。`with_database` 仍把 `:memory:` 和 `file:` 开头的路径按文件名处理。原有路径依赖无需换锁。新工程可以[固定独立库的 Git 提交](packages.md#try-the-sqlite-git-package)。
+
 ## M2 · 借用视图的存储诊断
 
 2026-12-01。首项 M2 变更选取 §9.2 的直接存储错误。`logq` 在 `query_line` 内读取当行的 JSON 字段，返回匹配数。若要在外层容器中保存字段视图，被借用的字节必须至少活到该容器离开作用域。对应的最小反例把内层数组 `l` 的切片写入外层 `parts[0]`。在候选版 `c234588a` 上，开发者从赋值处得知 `l` 的寿命太短，还要自行找到目的地和内层块的边界。这个例子可以直接验收诊断。对另一个候选题“每块重新打开文件”，现有测量记录了整次查询的时间和峰值内存，尚需单独测出打开文件的开销。[应用](../examples/logq/query.goose) · [最小反例](../test/errors_tc/slice_element_inner_local.goose) · [M1 测量记录](superpowers/plans/2026-11-30-sunbit-preview.md)

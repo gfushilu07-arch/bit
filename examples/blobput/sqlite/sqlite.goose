@@ -70,16 +70,44 @@ trusted fn close_connection(owner: linear ConnectionOwner) -> i32 {
     return code;
 }
 
-// The callback borrows the connection until it returns. Preserve the first
-// error before finalize, rollback or close changes the SQLite error buffer.
+enum OpenMode { ReadOnly, ReadWrite, Memory }
+
+// Open a literal file path for the duration of the callback. Writable opens
+// create missing files. Use with_memory for a private in-memory database.
 fn with_database<F>(path: const u8[:], writable: bool) -> Status {
+    return with_connection(path, if writable { OpenMode.ReadWrite } else { OpenMode.ReadOnly }, F);
+}
+
+// Open a fresh in-memory database and close it when the callback returns.
+// ```sunbit
+// import sqlite;
+// fn main() {
+//     let result = sqlite::with_memory() {
+//         sqlite::exec(it, "CREATE TABLE notes(body TEXT)")
+//     };
+//     assert(result.code == 0);
+//     print("ok");
+// }
+// ```
+fn with_memory<F>() -> Status {
+    return with_connection("", OpenMode.Memory, F);
+}
+
+// Preserve the first error before finalize, rollback or close changes the
+// SQLite error buffer. Only memory mode may pass a special name to SQLite.
+fn with_connection<F>(path: const u8[:], mode: OpenMode) -> Status {
     trusted fn adopt_connection(h: u64) -> linear ConnectionOwner { return ConnectionOwner { handle: h }; }
-    if path.len == 0 || has_zero(path) { return failure(21, "invalid database path"); }
     var name: u8[>..] = [];
-    if path == ":memory:" || starts_with(path, "file:") { name.append("./"); }
-    name.append(path); name.push(0);
+    if mode == OpenMode.Memory {
+        name.append(":memory:");
+    } else {
+        if path.len == 0 || has_zero(path) { return failure(21, "invalid database path"); }
+        if path == ":memory:" || starts_with(path, "file:") { name.append("./"); }
+        name.append(path);
+    }
+    name.push(0);
     var h: u64 = 0;
-    let opened = sqlite3_open_v2(name[0], h, if writable { 6 } else { 1 }, 0);
+    let opened = sqlite3_open_v2(name[0], h, if mode == OpenMode.ReadOnly { 1 } else { 6 }, 0);
     if h == 0 { return failure(if opened == 0 { 7 } else { opened }, "SQLite could not allocate a connection"); }
     var result = Status {};
     var closed: i32 = 0;

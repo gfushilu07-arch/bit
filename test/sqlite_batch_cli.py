@@ -20,7 +20,9 @@ def run(cmd, env, work, *args, code=0, out=b"", error=None):
         raise AssertionError((cmd, args, p.returncode, p.stdout, p.stderr))
 
 
-def exercise(put, get, env, root):
+def exercise(put, get, env, root, *, get_env=None):
+    if get_env is None:
+        get_env = env
     root.mkdir()
     db = root / "订单.sqlite"
     empty = root / "empty"
@@ -30,10 +32,10 @@ def exercise(put, get, env, root):
     blob.write_bytes(data)
     key = "O'Brien 的记录"
     run(put, env, root, db, key, blob, "无", "--null", "", empty, out=b"3\n")
-    run(get, env, root, db, key, out=b"blob " + base64.b64encode(data) + b"\n")
-    run(get, env, root, db, "无", out=b"null\n")
-    run(get, env, root, db, "", out=b"blob \n")
-    run(get, env, root, db, "missing", code=3, error=b"key not found")
+    run(get, get_env, root, db, key, out=b"blob " + base64.b64encode(data) + b"\n")
+    run(get, get_env, root, db, "无", out=b"null\n")
+    run(get, get_env, root, db, "", out=b"blob \n")
+    run(get, get_env, root, db, "missing", code=3, error=b"key not found")
     conn = sqlite3.connect(db, isolation_level=None)
     try:
         rows = conn.execute("SELECT name, typeof(value), value FROM blobs ORDER BY rowid").fetchall()
@@ -49,13 +51,13 @@ def exercise(put, get, env, root):
         if conn.execute("SELECT count(*) FROM blobs").fetchone() != (3,):
             raise AssertionError("a rejected batch left rows behind")
         run(put, env, root, db, "retry", blob, out=b"1\n")
-        run(get, env, root, db, "retry", out=b"blob " + base64.b64encode(data) + b"\n")
+        run(get, get_env, root, db, "retry", out=b"blob " + base64.b64encode(data) + b"\n")
         conn.execute("INSERT INTO blobs VALUES ('wrong', 77)")
-        run(get, env, root, db, "wrong", code=1, error=b"expected a BLOB or NULL")
+        run(get, get_env, root, db, "wrong", code=1, error=b"expected a BLOB or NULL")
     finally:
         conn.close()
     missing = root / "missing.db"
-    run(get, env, root, missing, key, code=1, error=b"SQLite 14")
+    run(get, get_env, root, missing, key, code=1, error=b"SQLite 14")
     if missing.exists():
         raise AssertionError("read-only open created a database")
     other = root / "rolled-back-schema.db"

@@ -78,3 +78,45 @@ python3 test/safety_boundaries.py --exe build/bit
 [rusqlite 0.40.2 的 Statement](https://github.com/rusqlite/rusqlite/blob/v0.40.2/src/statement.rs) 与 [Row](https://github.com/rusqlite/rusqlite/blob/v0.40.2/src/row.rs)分别约束连接和行数据的借用。[Go 1.25 database/sql](https://github.com/golang/go/blob/go1.25.0/src/database/sql/sql.go)区分需要及时使用的 RawBytes 和可保留的副本。这里继续使用系统 SQLite 和既有 FFI，按 [SQLite 列值契约](https://sqlite.org/c3ref/column_blob.html)复制列，依据 [finalize](https://sqlite.org/c3ref/finalize.html) 和 [close](https://sqlite.org/c3ref/close.html) 的返回值报告错误。
 
 [Rust 团队的 NLL 回顾](https://blog.rust-lang.org/2022/08/05/nll-by-default/)讨论引用活跃范围。[PLDI 2025 的 Tree Borrows](https://plf.inf.ethz.ch/research/pldi25-tree-borrows.html)研究别名和访问的动态语义。这里将存储期限与游标状态分开验证。仅靠线性消费次数无法证明某行仍有效。将来若要暴露零复制视图，需要同时处理通过其他别名进行的重置与重新绑定。
+
+<a id="sunb-66"></a>
+## 独立 Git 包与系统库交付 · SUNB-66
+
+2026-12-14 · [验收条件](https://multica.ai/sunbit/issues/01a26e9e-9608-771b-8db4-ac69f6da1224) · [可复制的命令](../packages.md#try-the-sqlite-git-package) · [独立库说明](../../examples/blobput/sqlite/README.md)
+
+保留 `examples/blobput/sqlite` 这一份实现，在同目录添加库清单、锁、两个测试和说明。原有两个应用的路径和锁保持原样。[本地建库脚本](../../scripts/setup_sqlite_projects.py)只把指定的库文件纳入新仓库。使用库的工程各自保存 Git URL、完整提交和自己的空 BLOB 测试，升级时不能让新依赖重写消费方的预期。
+
+### 接口与事务
+
+[SQLite 内存数据库](https://www.sqlite.org/inmemorydb.html)的专用名称由 `with_memory` 在库内传入。每次调用建立新连接。文件入口继续拒绝空路径和内嵌零字节，对特殊前缀加 `./`。两个入口共用打开、错误传播和关闭逻辑。连接或语句不能从回调带出。
+
+[rusqlite 0.37.0](https://github.com/rusqlite/rusqlite/blob/v0.37.0/src/transaction.rs)将事务退出动作放在事务对象上，缺省回滚。这里保持原有回调 API 和 [BEGIN IMMEDIATE](https://www.sqlite.org/lang_transaction.html)，由 `defer` 清理未结束的事务。给只读连接增加写锁会影响并发，读端继续直接查询。依据 [SQLite 绑定约定](https://www.sqlite.org/c3ref/bind_blob.html)，零长 BLOB 通过 zeroblob 传递，SQL NULL 单独绑定。测试在写入含单引号的键和内嵌零字节的数据后制造主键冲突，验证失败事务没有留下第一行。
+
+### 装载与交付
+
+[go-sqlite3 v1.14.32 的系统库模式](https://github.com/mattn/go-sqlite3/blob/v1.14.32/sqlite3_libsqlite3.go)用 cgo 链接选项选库。Sunbit 复用 [sqlite.build](../../examples/blobput/sqlite/sqlite.build) 的平台映射，无须把 SQLite 源码或编译好的库提交到包中。下表是本次主机探测值，版本号来自 [sqlite3_libversion_number](https://www.sqlite.org/c3ref/libversion.html)。其他主机的补丁版本和实际路径可以不同。
+
+四种进程均从对应库解析到包声明的全部 20 个 SQLite 函数。macOS arm64 另用应用的 dyld 日志核对实际加载路径。
+
+| 目标 | 请求的库 | 实际装载位置 | 版本与验证范围 |
+| --- | --- | --- | --- |
+| macOS arm64 | `/usr/lib/libsqlite3.dylib` | `/usr/lib/libsqlite3.dylib` | 3.54.0，dladdr 与完整工程回归 |
+| macOS x64 | `/usr/lib/libsqlite3.dylib` | `/usr/lib/libsqlite3.dylib` | 3.54.0，Rosetta 下 x86_64 进程的 dladdr |
+| Windows x64 | `winsqlite3.dll` | `C:\WINDOWS\SYSTEM32\winsqlite3.dll` | 3.53.4，GetModuleFileNameW |
+| Linux x64 | `libsqlite3.so.0` | `/usr/lib/x86_64-linux-gnu/libsqlite3.so.0.8.6` | 3.37.2，Ubuntu 22.04 WSL 的 /proc/self/maps |
+
+构建机需有 Git、原锁、可访问该提交的仓库和本机 C 编译器。先用 `bit fetch --locked` 取得完整检出，再用同一缓存执行 `bit build --locked --offline -o app`。带 `.build` 的包超出当前 vendor 导出范围。把生成的应用交给同一平台的运行机，在运行机确认上表对应的系统库可用，再实际读写。仅运行 `--help` 无法证明 SQLite 已加载。动态库探测不代表对应平台的候选归档已经验收。
+
+### 升级与回退
+
+[Cargo 的版本要求](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html)用于筛选候选，[Go 的模块兼容性讨论](https://go.dev/blog/module-compatibility)强调调用方依赖的行为。这里用一个独立的本地测试索引演练。版本号均为夹具，不代表正式发布。
+
+1. 完整提交和精确的 `1.4.0` 保持锁定。显式改成 `^1.4.0` 后，正常锁定仍保留原版。
+2. `1.4.1` 增加可选状态查询。预览不改锁，检查、构建、JIT 和原生测试通过后用 `bit upgrade sqlite --apply ID` 采纳，再用 `bit doc` 核对新接口。
+3. `1.6.0` 把空 BLOB 写成 NULL。签名没变，检查和构建仍成功。两个后端的消费方测试都失败，不生成采纳 ID，保留 `1.4.1` 的锁。
+4. 在清单未变的前提下从 Git 恢复之前的 `bit.lock`，逐字节比对后离线复测 `1.4.0`。若清单也有变化，需一并恢复。
+
+```sh
+python3 test/sqlite_batch_cli.py --exe build/bit
+python3 test/sqlite_package.py --exe build/bit
+```

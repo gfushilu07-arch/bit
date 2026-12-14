@@ -45,6 +45,10 @@ run `build/bit doc --project calc/bit.project calc::answer`.
 Try `build/bit doc --std file close --json` for a machine-readable list of
 overloads. These commands require a source build with `bit help doc`.
 
+The [SQLite walkthrough](docs/packages.md#try-the-sqlite-git-package)
+creates an independent Git library and two applications pinned to the same
+commit. It requires the system SQLite library on each target.
+
 With a multi-configuration generator, use the executable in `build/Release/`.
 An unpacked toolchain has `bit` and the standard library in the same directory.
 Native builds use a system C compiler. `SUNBIT_HOME` selects the user directory
