@@ -6,7 +6,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_registry import NAME, check, git, public_sources, publisher_policy, snapshot
+from check_registry import NAME, check_transition, git, public_sources, publisher_policy, snapshot
 
 
 def isolate():
@@ -44,6 +44,23 @@ def inspect_mirror(repo):
     return git(repo, "rev-parse", "--show-object-format").decode().strip()
 
 
+def index_inventory(repo):
+    # A healthy Git database can still contain unrelated package objects.
+    # Require a dedicated, main-only store for replicas and official restores.
+    refs = git(repo, "for-each-ref", "--format=%(refname) %(objectname) %(symref)").splitlines()
+    tip = None
+    if refs:
+        fields = refs[0].split()
+        if len(refs) != 1 or len(fields) != 2 or fields[0] != b"refs/heads/main":
+            raise ValueError("expected only a direct main branch")
+        tip = fields[1].decode("ascii")
+    expected = set(git(repo, "rev-list", "--objects", "--no-object-names", tip).splitlines()) if tip else set()
+    actual = git(repo, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)").splitlines()
+    if set(actual) != expected:
+        raise ValueError("index object inventory differs from main")
+    return tip
+
+
 def require_main(index, head):
     tip = git(index, "show-ref", "--verify", "--hash", "refs/heads/main").decode().strip()
     if git(index, "symbolic-ref", "--no-recurse", "HEAD").strip() != b"refs/heads/main" or tip != head:
@@ -72,11 +89,13 @@ def verify_index(index, root, head, *, metadata_only):
                 if name == "_registry" or (NAME.fullmatch(name) and publisher_policy(index, root, name).strip()):
                     continue
             raise ValueError(f"non-index path in trusted root: {path!r}")
+    previous = snapshot(index, root)
     for base, successor in zip(history, history[1:]):
-        # The receive hook checks one transition using the previous policy.
-        check(index, successor, base, public=True)
-
-    releases, withdrawals = snapshot(index, head)
+        # Validate each snapshot once, retaining just the adjacent pair.
+        current = snapshot(index, successor)
+        check_transition(index, base, successor, previous, current, public=True)
+        previous = current
+    releases, withdrawals = previous
     if metadata_only:
         public_sources(releases)
     require_main(index, head)
@@ -90,6 +109,8 @@ def verify(index, root, head, sources, *, index_only=False, confirmed=None, life
     summary = (f"Verified main {head} from {root}, {len(history) - 1} signed changes, "
                f"{len(releases)} releases ({len(withdrawals)} withdrawn)")
     if index_only:
+        if index_inventory(index) != head:
+            raise ValueError("index changed during verification")
         check_age(confirmed, lifetime)
         print(f"{summary}, index only, sources NOT verified")
         return

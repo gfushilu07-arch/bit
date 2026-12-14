@@ -65,6 +65,12 @@ python3 -I scripts/verify_registry_restore.py --index-only --index "$index" \
 
 成功时输出 `index only, sources NOT verified`。旧备份、分叉、错误起点、未来或过期的确认记录都会失败。恢复后按上面的步骤重新核对两个只读端点。组织若自愿保存全部源码，按下文使用默认模式和 `--source`，缺少任何所需提交都会失败。两种模式不能混用。
 
+### 副本对象范围与复审核对
+
+2026-12-14 复审发现，Git 完整性检查可以接受一个包含无关源码对象的健康裸库。现在对专用副本和 `--index-only` 还原库额外核对引用和对象。只允许直接的 `main`，比较 [Git 2.52.0 rev-list](https://github.com/git/git/blob/v2.52.0/Documentation/git-rev-list.adoc) 的可达集合和 [cat-file](https://github.com/git/git/blob/v2.52.0/Documentation/git-cat-file.adoc) 的全库对象清单。出现额外引用或游离对象时隔离该副本，从空目录恢复。导入中断也可能留下游离对象。工具不会自动删除对象。主站可以有其他私有引用，导出仍仅选 `main`。这项检查不能判断已经写入合法元数据的任意内容，仍需审查起点、策略和提交。
+
+验证快照时，按对象号用单个 `cat-file --batch` 往返读取 JSON，按返回的字节数分帧。恢复过程逐提交复用前一份已验证的快照，仍检查每次签名、授权与不可变记录。在 macOS arm64、Git 2.52.0 的 100 条发布记录夹具上，单次 `check_registry.py` 的 Git 启动数由 104 降为 4。用 `test/project_registry.py` 比较增加发布与撤回前后的进程数，`test/registry_replicas.py` 验证额外源码对象和引用会阻止切换。
+
 ### 复验依据和结果
 
 - [Gitee 镜像说明](https://help.gitee.com/repository/settings/sync-between-gitee-github)和 [GitCode 镜像说明](https://docs.gitcode.com/docs/help/home/org_project/project_manage/project_settings/repository_mirroring/)均于 2026-12-14 查阅。参考 [Gitea 1.24.6 的拉取与失败处理](https://github.com/go-gitea/gitea/blob/v1.24.6/services/mirror/mirror_pull.go)逐站记录结果。只用 Python 标准库、Git 和现有 SSH 验签工具。[Git 2.52 的 update-ref](https://github.com/git/git/blob/v2.52.0/Documentation/git-update-ref.adoc)允许更新时比较旧值。[Go 团队的模块镜像](https://go.dev/blog/module-mirror-launch)兼顾源码供应，Sunbit 按存储与流量预算把这部分留给作者和使用者。
@@ -128,7 +134,7 @@ python3 -I scripts/verify_registry_restore.py --index "$index" \
   --root "$TRUSTED_ROOT" --head "$CHECKPOINT" --source "$SOURCE_URL" "$source"
 ```
 
-有多个源码镜像时重复 `--source URL 本地裸仓库`。[只读校验器](../../scripts/verify_registry_restore.py)禁止 Git 传输，检查独立对象库、完整性、默认分支、初始和末次提交。它按父提交中的授权重放每次签名检查，核对所有版本的源码格式、提交类型和分支或标签可达性。退出码 0 表示本地验证成功。它不检验真实端点、子模块或部署环境。逐提交复核会重复读取历史索引，当前计时只适用于小型演练仓库。
+有多个源码镜像时重复 `--source URL 本地裸仓库`。[只读校验器](../../scripts/verify_registry_restore.py)禁止 Git 传输，检查独立对象库、完整性、默认分支、初始和末次提交。它按父提交中的授权重放每次签名检查，核对所有版本的源码格式、提交类型和分支或标签可达性。退出码 0 表示本地验证成功。它不检验真实端点、子模块或部署环境。逐提交复核仍需遍历每个历史索引，当前计时只适用于小型演练仓库。
 
 ### 自管全量副本的部署和回退
 

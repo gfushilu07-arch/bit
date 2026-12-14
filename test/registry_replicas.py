@@ -192,8 +192,18 @@ def exercise(bit, work, server, fmt):
         objects = set(git(path, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)").splitlines())
         assert objects == expected and not objects.intersection((other, server.oid, git(path, "hash-object", key)))
         assert git(path, "for-each-ref", "--format=%(refname)") == MAIN
+    # A valid main alone says nothing about stray refs or unrelated objects.
+    git(recovered, "update-ref", "refs/tags/extra", first)
+    verify(recovered, head, error=b"only a direct main")
+    git(recovered, "update-ref", "-d", "refs/tags/extra", first)
+    for path in (recovered, copies[0]):
+        assert git(path, "hash-object", "-w", str(work / "copy.git/dep.goose")) == other
+    verify(recovered, head, error=b"inventory differs")
+    degraded = report(head, "--sync", states=("unavailable", "current"))
+    assert "inventory differs" in degraded["replicas"][0]["error"]
+    assert base + copies[0].name not in degraded["mirrorCommand"]
     assert not server.visits
-    cli(*final["mirrorCommand"][1:])
+    cli(*degraded["mirrorCommand"][1:])
     cli("lock", "--update", "dep", cache="after", error=b"was withdrawn")
     server.visits.clear()
     cli("fetch", "--locked", cache="empty", error=b"cannot fetch dep")

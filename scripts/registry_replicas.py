@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from accept_registry import endpoint
 from check_registry import git, snapshot
 from registry_proposal import MAIN
-from verify_registry_restore import check_age, checkpoint_options, inspect_mirror, isolate, require_main, verify_index
+from verify_registry_restore import (check_age, checkpoint_options, index_inventory, inspect_mirror,
+                                     isolate, require_main, verify_index)
 
 
 def previous_confirmations(args, history):
@@ -44,12 +45,7 @@ def replica_tip(repo, fmt):
         raise ValueError("object format differs from the index")
     if git(repo, "symbolic-ref", "--no-recurse", "HEAD").strip() != MAIN.encode():
         raise ValueError("expected HEAD on main")
-    refs = git(repo, "for-each-ref", "--format=%(refname) %(objectname) %(symref)").splitlines()
-    if not refs:
-        return None
-    if len(refs) != 1 or len(refs[0].split()) != 2 or refs[0].split()[0] != MAIN.encode():
-        raise ValueError("expected only a direct main branch")
-    return refs[0].split()[1].decode("ascii")
+    return index_inventory(repo)
 
 
 def audit(args, repo, row, fmt, history, withdrawals, bundle):

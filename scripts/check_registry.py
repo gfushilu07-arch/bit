@@ -1,5 +1,6 @@
 """Validate a Sunbit Git registry and optionally authorize a signed public submission."""
 import argparse
+from contextlib import contextmanager
 import json
 import re
 import subprocess
@@ -51,9 +52,42 @@ def source_url(url):
     return not at or (protocol == "ssh" and ":" not in user)
 
 
+@contextmanager
+def batch_blobs(repo):
+    # Issue one request at a time so neither pipe needs to hold the whole index.
+    cmd = ["git", "--no-replace-objects", "-C", repo, "cat-file", "--batch"]
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        def read(oid):
+            prefix = oid.encode("ascii") + b" blob "
+            proc.stdin.write(oid.encode("ascii") + b"\n")
+            proc.stdin.flush()
+            header = proc.stdout.readline(128)
+            if not header.startswith(prefix) or not header.endswith(b"\n") or not header[len(prefix):-1].isdigit():
+                raise ValueError(f"cannot read registry blob {oid}")
+            size = int(header[len(prefix):-1])
+            body = proc.stdout.read(size)
+            if len(body) != size or proc.stdout.read(1) != b"\n":
+                raise ValueError(f"truncated registry blob {oid}")
+            return body
+
+        try:
+            yield read
+            proc.stdin.close()
+            if proc.wait():
+                raise ValueError("cannot read registry objects")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 def snapshot(repo, ref):
     oid = git(repo, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
     listing = git(repo, "ls-tree", "-r", "-t", "-z", oid)
+    with batch_blobs(repo) as read_blob:
+        return decode_snapshot(listing, read_blob)
+
+
+def decode_snapshot(listing, read_blob):
     releases, withdrawals = {}, set()
     has_format = False
     for entry in listing.split(b"\0"):
@@ -76,7 +110,7 @@ def snapshot(repo, ref):
         if kind != "blob" or mode not in ("100644", "100755"):
             raise ValueError(f"expected an ordinary file: {path}")
         if path == "registry.json":
-            fmt = object_fields(git(repo, "cat-file", "blob", blob), path, ("format",))["format"]
+            fmt = object_fields(read_blob(blob), path, ("format",))["format"]
             if type(fmt) is not int or fmt != 1:
                 raise ValueError("unsupported registry format")
             has_format = True
@@ -88,7 +122,7 @@ def snapshot(repo, ref):
             raise ValueError(f"invalid registry package or version: {path}")
         release = parts[0] == "packages"
         fields = ("name", "version", "url", "objectFormat", "commit") if release else ("name", "version")
-        record = object_fields(git(repo, "cat-file", "blob", blob), path, fields)
+        record = object_fields(read_blob(blob), path, fields)
         if record["name"] != name or record["version"] != version:
             raise ValueError(f"record identity differs from path: {path}")
         key = (name, version)
@@ -173,6 +207,18 @@ def authorize_public(repo, base, head, releases):
                 raise ValueError(f"signature not authorized for {authority}") from error
 
 
+def check_transition(repo, base, head, previous, current, *, public):
+    before, yanked = previous
+    releases, withdrawals = current
+    for (name, version), identity in before.items():
+        if releases.get((name, version)) != identity:
+            raise ValueError(f"immutable release removed or retargeted: {name}@{version}")
+    for name, version in sorted(yanked - withdrawals):
+        raise ValueError(f"withdrawal removed: {name}@{version}")
+    if public:
+        authorize_public(repo, base, head, releases)
+
+
 def check(repo, head, base=None, public=False):
     if public and not base:
         raise ValueError("public review requires the trusted base revision")
@@ -180,14 +226,7 @@ def check(repo, head, base=None, public=False):
     releases, withdrawals = snapshot(repo, head)
     if base is not None:
         base = git(repo, "rev-parse", "--verify", "--end-of-options", base + "^{commit}").decode().strip()
-        before, yanked = snapshot(repo, base)
-        for (name, version), identity in before.items():
-            if releases.get((name, version)) != identity:
-                raise ValueError(f"immutable release removed or retargeted: {name}@{version}")
-        for name, version in sorted(yanked - withdrawals):
-            raise ValueError(f"withdrawal removed: {name}@{version}")
-        if public:
-            authorize_public(repo, base, head, releases)
+        check_transition(repo, base, head, snapshot(repo, base), (releases, withdrawals), public=public)
     return len(releases), len(withdrawals)
 
 

@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "scripts"))
+sys.path[:0] = [str(REPO / "test"), str(REPO / "scripts")]
 from setup_pack_projects import VERSION, setup
 from check_registry import RESERVED
 
@@ -87,6 +87,19 @@ def check(bit, work):
     assert git(library, "rev-parse", "HEAD") != source_oid
     run(root, "lock", "--update", "packindex")
     assert lock.read_bytes() == original
+    # Metadata verification should use one Git reader per snapshot even
+    # when an index grows. Count top-level calls, not Git's subprocesses.
+    trace = work / "review.jsonl"
+    def inspect_index():
+        trace.write_bytes(b"")
+        subprocess.run([sys.executable, "-I", REPO / "scripts/check_registry.py", "--repo", index],
+                       env=dict(env, GIT_TRACE2_EVENT=trace.as_posix()), check=True, capture_output=True, timeout=30)
+        events = map(json.loads, trace.read_bytes().splitlines())
+        calls = [e["argv"] for e in events if e["event"] == "start" and "/" not in e["sid"]]
+        assert sum("--batch" in c for c in calls) == 1
+        return len(calls)
+
+    initial_calls = inspect_index()
     header = index / "registry.json"
     saved_header = header.read_bytes()
     header.write_bytes(b'{"format": 1.00000000000000001}\n')
@@ -193,6 +206,7 @@ def check(bit, work):
         (marker.parent / (version + ".json")).write_text(json.dumps(dict(name="packindex", version=version)))
     git(index, "add", "yanked")
     git(index, "commit", "-qm", "withdraw the newest matches")
+    assert inspect_index() == initial_calls
     run(fresh, "lock", "--offline", offline=True)
     assert (fresh / "bit.lock").read_bytes() == pinned
     run(fresh, "lock", "--update", "packindex")
