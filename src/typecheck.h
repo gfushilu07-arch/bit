@@ -2749,15 +2749,20 @@ struct TypeCheck {
         return NetFunction(sf, "close") || FileFunction(sf, "close") || ChannelFunction(sf, "close") || (sf && ast.IsTaskModule(sf->line.fileidx) && sf->name == "discard") ||
                (sf && sf->corodriver && (sf->name == "close" || sf->name == "dispose"));
     }
+    static bool TaskRootName(string_view name) {
+        return name == "run" || name == "run_virtual" || name == "run_report";
+    }
     bool TaskRoot(SFunction *sf) const {
-        return sf && ast.IsTaskModule(sf->line.fileidx) &&
-               (sf->name == "run" || sf->name == "run_virtual" || sf->name == "run_report");
+        return sf && ast.IsTaskModule(sf->line.fileidx) && TaskRootName(sf->name);
     }
     bool TaskFailure(SFunction *sf) const {
         return sf && ast.IsTaskModule(sf->line.fileidx) && sf->name == "fail";
     }
+    static bool TaskSpawnName(string_view name) {
+        return name == "spawn" || name == "launch" || name == "stream";
+    }
     bool TaskSpawn(SFunction *sf) const {
-        return sf && ast.IsTaskModule(sf->line.fileidx) && (sf->name == "spawn" || sf->name == "launch" || sf->name == "stream");
+        return sf && ast.IsTaskModule(sf->line.fileidx) && TaskSpawnName(sf->name);
     }
     bool DriverSlot(Node *n) const {
         auto dot = Is<Dot>(n);

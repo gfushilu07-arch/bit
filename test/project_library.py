@@ -70,18 +70,19 @@ def check_init(bit, work, env):
         assert dangling.is_symlink() and not dangling.exists()
         dangling.unlink()
 
-        def short_lock():
+        def short_write():
             resource.setrlimit(resource.RLIMIT_FSIZE, (80, 80))
             signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
 
-        # The entry fits but the lock is truncated. Remove both new files,
-        # and remove the parent only if this invocation created it.
-        for target in ("partial", "blocked"):
-            result = subprocess.run([bit, "init", "--lib", target], cwd=work, env=env, capture_output=True,
-                                    preexec_fn=short_lock, timeout=30)
-            assert result.returncode == 1 and b"could not write bit.lock" in result.stderr, result
-            assert not (work / "partial").exists()
-            assert set(root.iterdir()) == {tests, root / "README.md"} and not list(tests.iterdir())
+        # The documented library entry exceeds the limit. The shorter app
+        # entry fits, so also exercise rollback after a truncated lock.
+        for flags, failed in ((["--lib"], b".goose"), ([], b"bit.lock")):
+            for target in ("partial", "blocked"):
+                result = subprocess.run([bit, "init", *flags, target], cwd=work, env=env, capture_output=True,
+                                        preexec_fn=short_write, timeout=30)
+                assert result.returncode == 1 and b"could not write" in result.stderr and failed in result.stderr, result
+                assert not (work / "partial").exists()
+                assert set(root.iterdir()) == {tests, root / "README.md"} and not list(tests.iterdir())
         if os.geteuid() != 0:
             tests.chmod(0o555)
             try:

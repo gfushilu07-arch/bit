@@ -55,15 +55,8 @@ inline SEnum *DeclareCoroutineResult(Ast &ast, Line line, bool hasresult) {
     return en;
 }
 
-inline void ResolveTypeNames(Ast &ast) {
-    Line protocol {1, ast.taskmodule};
-    if (protocol.fileidx < 0) {
-        for (auto fn : ast.functions) if (fn->yieldtype) { protocol = fn->line; break; }
-    }
-    if (protocol.fileidx >= 0) {
-        ast.corostep = DeclareCoroutineResult(ast, protocol, true);
-        ast.coroiteration = DeclareCoroutineResult(ast, protocol, false);
-    }
+// Also used for source documentation, before aliases are substituted.
+inline void IdentifyHostStructs(Ast &ast) {
     for (auto st : ast.structs) {
         st->netresource = ast.IsNetModule(st->line.fileidx) && (st->qname == "net::Socket" || st->qname == "net::Listener");
         st->filehandle = (st->qname == "file::Reader" || st->qname == "file::Writer") && ast.IsFileModule(st->line.fileidx);
@@ -74,6 +67,18 @@ inline void ResolveTypeNames(Ast &ast) {
         st->taskjoin = st->qname == "task::Join" && ast.IsTaskModule(st->line.fileidx);
         ast.hasresources |= st->filehandle || st->channelend || st->netresource;
     }
+}
+
+inline void ResolveTypeNames(Ast &ast) {
+    Line protocol {1, ast.taskmodule};
+    if (protocol.fileidx < 0) {
+        for (auto fn : ast.functions) if (fn->yieldtype) { protocol = fn->line; break; }
+    }
+    if (protocol.fileidx >= 0) {
+        ast.corostep = DeclareCoroutineResult(ast, protocol, true);
+        ast.coroiteration = DeclareCoroutineResult(ast, protocol, false);
+    }
+    IdentifyHostStructs(ast);
     for (auto en : ast.enums) {
         en->netresult = en->qname == "net::OpenResult" && ast.IsNetModule(en->line.fileidx);
         en->openresult = (en->qname == "file::OpenResult" || en->qname == "file::CreateResult") && ast.IsFileModule(en->line.fileidx);

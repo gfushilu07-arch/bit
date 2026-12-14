@@ -18,6 +18,18 @@
 
 **复验。** 运行 `python3 test/project_library.py --exe build/bit`。用两个路径工程和一个固定提交工程调用同一库，移走测试辅助包后仍能运行。更新库实现后，两个路径消费者输出 43，固定版输出 42，三个锁都保持原样。另在 macOS arm64 用 `snapshot-039c79b` 对新建的格式 1 库检查和运行两种测试后端，原锁客户端输出 42。旧工具链不提供建库命令。
 
+## 从命令行查询源码接口
+
+2026-12-14 · [SUNB-65](https://multica.ai/sunbit/issues/01a26e9d-b9ec-7859-aa76-53996ee43a48) · [命令与 JSON 格式 1](../command_line.md#bit-doc)
+
+[Go 1.25 的 go/doc](https://github.com/golang/go/blob/go1.25.0/src/go/doc/doc.go)从包的语法树取得声明并选择可见范围。[Go 作者的示例测试](https://go.dev/blog/examples)把文档代码交给测试执行。Sunbit 用现有的声明注释保留可编译的消费方示例，查询时只提供源码，回归时在独立工程编译运行。这样既不用启动语言服务器，也不会在查询第三方包时执行示例。
+
+[Rust 1.90 的 rustdoc JSON 类型](https://github.com/rust-lang/rust/blob/1.90.0/src/rustdoc-json-types/lib.rs)分开记录格式版本、条目、来源和文档。直接套用其跨 crate 索引需要维护持久符号身份和专用读取器。Sunbit 0.1 以单次查询的相对路径、标识符位置和签名区分重载，不承诺位置跨修订稳定。[In-N-Out（2025）](https://arxiv.org/abs/2509.01560)研究工具 API 之间的参数关系，启发了单列参数和返回值的选择。论文的基准针对工具调用，不能据此推断本命令能提升生成代码的正确率。
+
+按[模块规则 §11.1](../goose_spec.md#111-modules-and-globals)和[C 导出规则 §7.11](../goose_spec.md#711-exporting-goose-functions-to-c)，顶层声明可以跨文件使用，命名空间与包是两个维度。C 导出名单会漏掉普通函数，目录扫描又会把测试和未导入的模块算进去。工程模式复用 `UseLock`、`ParseProgram` 和 `VerifyGraph`，按文件的包身份选取声明。标准库模式只展示指定模块。两种模式都使用解析阶段的类型拼写、LSP 的签名与文档渲染、类型检查器对标准库内部函数的限制。别名保留原名，未标注的返回值不猜测。
+
+用 `python3 test/project_doc.py --exe build/bit` 对照锁定的本地路径、Git 和导出目录。逐字节比较报告，验证文档示例、语言服务位置、同名声明、重载、缺失缓存、已修改的导出文件和原锁不变。旧的 `--dump-docs` 由 `test/doc_comments.py` 独立验证。
+
 ## 历史设计
 
 2026-12-08 的清单格式 3 增加测试依赖与兼容版本选择。公共索引的发布与撤回可由服务器按包验证 SSH 签名。[最新设计、使用方法与验证](sunbit-host-bundles-and-package-scopes.md)

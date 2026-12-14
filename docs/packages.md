@@ -793,6 +793,9 @@ bit run --locked --offline
 ```
 
 Both test runs should report `1 passed, 0 failed`. The client prints `42`.
+With a compiler that provides [`bit doc`](command_line.md#bit-doc), run
+`bit doc --package calc calc::answer` in the client to inspect the exact
+source it consumes. The new library template includes a runnable example.
 Write the import before `bit add` so the new dependency is reachable when the
 lock is written. If you add the import later, run `bit lock --offline` first.
 Other clients can use the same directory. A path lock follows edits there.

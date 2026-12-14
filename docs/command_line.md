@@ -351,6 +351,81 @@ program that has no C of its own and uses no package with C needs none of
 them. Deleting `GOOSE_HOME` loses nothing that a build cannot recreate
 ([packages.md](packages.md#5-the-cache) shows what is in it).
 
+### bit doc
+
+In a Sunbit source build, `bit doc` reads the declarations reachable from
+the project entry. A symbol is optional. For example, start in an empty
+directory with the source build on your PATH.
+
+```sh
+bit init --lib calc
+bit doc --project calc/bit.project calc::answer
+bit doc --std file close
+bit doc --std file read_into --json
+```
+
+The first query shows `fn calc::answer() -> i64` and a complete client.
+The second selects both overloads of `file::close`, one taking a linear
+reader and the other a linear writer. A Python client can check the
+report version and read the example without parsing terminal output.
+
+```python
+import json
+import subprocess
+
+report = json.loads(subprocess.check_output([
+    "bit", "doc", "--project", "calc/bit.project", "calc::answer", "--json"
+]))
+if report["format"] != 1:
+    raise ValueError("unsupported interface report")
+for item in report["items"]:
+    print(item["signature"])
+    for example in item["examples"]:
+        print(example, end="")
+```
+
+To try the client, follow [Create and consume a library](packages.md#create-and-consume-a-library).
+From that client, `bit doc --package calc answer` queries the dependency.
+In a project with an exported Git dependency, add `--vendored` or
+`--vendored=DIR` to read its verified sources instead of the Git cache.
+
+| Selection | Scope and source paths |
+| --- | --- |
+| `bit doc [SYMBOL]` | The current project, relative to the directory of `bit.project`. Use `--project FILE` to select another manifest. |
+| `bit doc --package NAME [SYMBOL]` | One reachable dependency in the application lock, relative to its package directory. |
+| `bit doc --std MODULE [SYMBOL]` | One standard module such as `file`, relative to the standard library. No project is needed. |
+
+Project queries always use `--locked --offline`. They verify the application
+graph like `bit check`, without writing the manifest or lock. Test-only
+packages, unimported files and packages imported by the selected package
+do not appear in its results. Run `bit fetch --locked` separately to fill
+a missing cache. A bad selection, missing source, invalid graph or parse
+error exits with status 1 and a diagnostic on stderr, with no partial report.
+
+Use a leaf name to see all namespaces and overloads. Use `ns::name` for
+one namespace or `::name` for the global namespace. A type includes its
+visible fields and variants. Use `Pair.a` or `Color.Gray.value` to narrow
+the result. The report shows source declarations, before specialization
+or return type inference. Run `bit check` and `bit test` to validate code.
+Private runtime drivers and opaque resource fields are omitted. A C export
+is an extra property of a function. Ordinary Sunbit declarations do not
+need `export` to appear here.
+
+**JSON format 1** has `format`, `scope` (`project`, `package` or `std`),
+`package` and `items`. Items are sorted by relative `file`, then by the
+identifier's one-based `line` and UTF-8 byte `column`. Each includes `kind`,
+qualified `name`, `signature`, `doc` (empty when undocumented) and `examples`.
+Write consecutive `//` lines above a declaration. Complete, unindented
+triple-backtick blocks tagged `sunbit` or `goose` in the Markdown are
+also returned as source strings. Queries never execute them.
+
+Functions, structs and enums carry `generics` with a name and any declared
+bound. Function `params` include `name`, `type` (null if untyped), `var` and
+`optional`. Signatures elide default expressions as `...` like LSP hover.
+`returns` is the list of declared return types, or null when there is no
+explicit return annotation. `c_export` and `c_import` give the external
+symbol where applicable. The existing `--dump-docs` output is unchanged.
+
 ## 8. Writing the C yourself
 
 `goose build` covers most needs, and `goose build --dry-run` shows the

@@ -78,6 +78,8 @@ bit build --locked --offline -o app
 
 `bit init --lib [--name NAME] [DIRECTORY]` 生成格式 1 的清单与锁、同名库源码和一个独立测试。库用 `bit check` 和 `bit test`，应用用自己的入口运行或构建。导入库时沿用现有的包名、源码目录和依赖规则，消费方不会继承库的测试依赖。此命令尚未通过四平台候选验收。[建库示例](packages.md#create-and-consume-a-library) · [选型与兼容性](design/sunbit-project-packages.md#独立库与消费工程)
 
+源码版 [`bit doc`](command_line.md#bit-doc) 可离线查询当前工程、应用锁里的可达依赖或单个标准库模块。命令按声明输出签名、注释和示例，支持格式 1 JSON。项目查询沿用原锁和 `--vendored` 校验。该命令尚未进入已验收的四平台下载件。
+
 ### 新工程测试与发行摘要工具的最低已验收版本
 
 | 功能 | 首次通过四平台解包验收的组合 |

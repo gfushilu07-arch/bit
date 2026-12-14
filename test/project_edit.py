@@ -34,6 +34,7 @@ def definition(bit, app, env, doc, expected, *, entry="main.goose"):
         client.request("shutdown", None)
         client.send("exit", None, request=False)
         assert client.p.wait(timeout=10) == 0
+        return loc["range"]["start"]
     finally:
         if client.p.poll() is None:
             client.p.kill()

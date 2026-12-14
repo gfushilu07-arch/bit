@@ -40,6 +40,10 @@ It creates the manifest, entry point and lock for an offline build. Add an entry
 To [start a reusable library](docs/packages.md#create-and-consume-a-library),
 run `build/bit init --lib calc`. It creates `calc/calc.goose` and a test.
 Run `build/bit test --project calc/bit.project --locked --offline`.
+To [inspect the library and its example](docs/command_line.md#bit-doc),
+run `build/bit doc --project calc/bit.project calc::answer`.
+Try `build/bit doc --std file close --json` for a machine-readable list of
+overloads. These commands require a source build with `bit help doc`.
 
 With a multi-configuration generator, use the executable in `build/Release/`.
 An unpacked toolchain has `bit` and the standard library in the same directory.

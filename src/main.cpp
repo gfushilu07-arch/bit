@@ -71,6 +71,7 @@
 #include "lsp.h"
 #include "project_edit.h"
 #include "project_vendor.h"
+#include "project_doc.h"
 
 extern "C" char **gs_cli_args(int *argc, char **argv);
 
@@ -1090,6 +1091,23 @@ directory when the lock changes or the destination contains other files.
   --output DIR          Destination relative to the manifest, or an absolute
                         path (default vendor next to the manifest).
 )";
+    if (sunbit_driver && topic == "doc") return
+R"(usage: bit doc [SYMBOL] [--package NAME] [--project FILE] [--vendored[=DIR]]
+               [--json] [--locked] [--offline]
+       bit doc --std MODULE [SYMBOL] [--json]
+
+Read source declarations and examples without building or fetching packages.
+An exact name lists all overloads. Qualify it as ns::name or ::name to narrow
+the results. Types include their visible fields and variants.
+
+  --project FILE        Read this project (default ./bit.project).
+  --package NAME        Select a reachable dependency in the application lock.
+  --std MODULE          Read one standard library module without a project.
+  --vendored            Verify vendor/ beside the manifest, or use --vendored=DIR.
+  --json                Print a format 1 interface report.
+  --locked              Require the project lock (always in project mode).
+  --offline             Use local sources only (always in effect).
+)";
     if (sunbit_driver && topic == "deps") return
 R"(usage: bit deps [--project FILE] [--why PACKAGE] [--tests] [--json] [--locked] [--offline]
 
@@ -1356,6 +1374,7 @@ static string DriverText(string text) {
                                                  "  lock       Record exact project dependencies in bit.lock.\n"
                                                   "  test       Run the project tests.\n"
                                                   "  deps       Inspect the locked dependency graph.\n"
+                                                  "  doc        Query declarations, signatures and examples.\n"
                                                   "  vendor     Export verified dependency sources.\n"
                                                   "  add        Declare a project or test dependency.\n"
                                                   "  remove     Remove an unused dependency.\n"
@@ -1500,7 +1519,7 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
 // The commands, in the order the help lists them.
 static vector<string> DriverVerbs() {
     vector<string> verbs { "run", "build", "check", "fetch" };
-    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "vendor", "upgrade", "add", "remove", "cache" });
+    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "doc", "vendor", "upgrade", "add", "remove", "cache" });
     verbs.insert(verbs.end(), { "format", "toolchain", "version", "lsp", "completion", "help" });
     return verbs;
 }
@@ -1828,7 +1847,13 @@ static int RunInit(int argc, char **argv) {
         // Claim the shared lock before creating the test directory. Publish
         // the manifest last so project commands see a complete project.
         if (library)
-            write_new(lock.entry, cat("namespace ", lock.name, ";\n\nfn answer() -> i64 {\n    return 42;\n}\n"));
+            write_new(lock.entry, cat("namespace ", lock.name, ";\n\n"
+                                      "// Returns the sample answer.\n"
+                                      "// ```sunbit\n"
+                                      "// import ", lock.name, ";\n"
+                                      "// fn main() { print(", lock.name, "::answer()); }\n"
+                                      "// ```\n"
+                                      "fn answer() -> i64 {\n    return 42;\n}\n"));
         else
             write_new(lock.entry, "fn main() {\n    print(\"Hello, Sunbit!\");\n}\n");
         write_new("bit.lock", lock.Encode());
@@ -1934,6 +1959,7 @@ int Main(int argc, char **argv) {
     if (verb == "cache") return RunCache(vector<string>(argv + firstarg, argv + argc));
     if (verb == "vendor") return RunProjectVendor(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "deps") return RunProjectDeps(vector<string>(argv + firstarg, argv + argc));
+    if (verb == "doc") return RunProjectDoc(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "add" || verb == "remove")
         return RunProjectEdit(exe, verb, vector<string>(argv + firstarg, argv + argc));
     if (verb == "test" || verb == "upgrade") {
