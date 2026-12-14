@@ -53,6 +53,8 @@ fn main() {
     slots.free(i);
     let re = regex::compile("a+");
     assert(regex::matches(re, "aa"));
+    let point = float2 { 1.0, 2.0 };
+    assert(point.x == 1.0 && point.y == 2.0);
     assert(sqrt(4.0) == 2.0 && mul(float2x2_identity, float2_1).x == 1.0 && length(floatq_identity) == 1.0);
     var buf: u8[>..] = [];
     csv::format_field(buf, "42");

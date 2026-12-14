@@ -10,14 +10,14 @@ import shutil
 import subprocess
 import tempfile
 
-from release_target import RELEASE_TARGETS, standalone_environment
+from release_target import RELEASE_TARGETS, check_release_target, standalone_environment
 
 FIXTURES = Path(__file__).resolve().with_suffix("")
 CATALOG = FIXTURES.parents[1] / "docs/stdlib-modules.tsv"
 INTERNAL = "slice_pool_internal"
 # 039c79b has no doc command. Freeze its *reviewed* surface independently:
 # dropping a name from the new reader must not silently drop it on both sides.
-BASE_039C79B = "d988aef6ba8f17b1a54694e8c44f332fefb0df401815dabebe1885fa09ffee53"
+BASE_039C79B = "e13c83d0221027451471153de93e7d30f2e95abd4726d5e18586a177aca9286d"
 
 
 def stage(bit, stdlib, root):
@@ -54,6 +54,29 @@ def invoke(cmd, cwd, env, *, rejection=None):
     raise ValueError(f"{cmd} exited {r.returncode}: {r.stderr[:1200]!r} {r.stdout[:200]!r}")
 
 
+def public_rows(path, declarations):
+    # bit doc orders items by source location. Preserve declaration order
+    # within each visible layout, never across unrelated types or overloads.
+    positions = Counter()
+    rows = Counter()
+    for item in declarations:
+        if item["file"] != path.name:
+            raise ValueError(f"{path.stem} leaked a declaration from {item['file']}")
+        kind, name, signature = item["kind"], item["name"], item["signature"]
+        if kind in ("field", "variant"):
+            owner, sep, _ = name.rpartition(".")
+            if not sep or not owner:
+                raise ValueError(f"{path}: missing owner of {name}")
+            key = kind, owner
+            signature += f" [{kind} {positions[key]}]"
+            positions[key] += 1
+        for binding in ("c_import", "c_export"):
+            if binding in item:
+                signature += f" [{binding} {json.dumps(item[binding])}]"
+        rows[kind, name, signature] += 1
+    return rows
+
+
 def inventory(reader, toolchain):
     # 039c79b predates bit doc. Read both trees with the same parser and
     # visibility policy. Only request modules actually present in each tree.
@@ -72,12 +95,7 @@ def inventory(reader, toolchain):
         doc = json.loads(invoke(command, root.parent, env).stdout)
         if (doc["format"], doc["scope"], doc["package"]) != (1, "std", module) or not doc["items"]:
             raise ValueError(f"invalid standard documentation for {path}")
-        items = Counter()
-        for item in doc["items"]:
-            if item["file"] != path.name:
-                raise ValueError(f"{module} leaked a declaration from {item['file']}")
-            items[item["kind"], item["name"], item["signature"]] += 1
-        modules[module] = items
+        modules[module] = public_rows(path, doc["items"])
     return modules
 
 
@@ -182,7 +200,7 @@ def check_contract(bit, stdlib, work, previous, report_file):
                 identities[compiler] = identity.stdout.decode().strip()
                 report.append(identities[compiler])
         api = inventory(current, current)
-        base = {}
+        legacy = False
         if old:
             legacy = identities[old].startswith("Sunbit snapshot-039c79b (")
             base = inventory(current if legacy else old, old)
@@ -208,7 +226,7 @@ def check_contract(bit, stdlib, work, previous, report_file):
             invoke([author, "lock", "--offline"], project, environment(author, project / "lock-cache"))
             if old:
                 exercise(old, project, sample, "previous", report,
-                         unavailable=sample == "current" and "path" not in base)
+                         unavailable=sample == "current" and legacy)
             exercise(current, project, sample, "candidate", report)
         report.append(f"PASS: {len(api)} modules, {sum(sum(c.values()) for c in api.values())} public declarations")
     except Exception as error:
@@ -230,6 +248,8 @@ def main():
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     bit = args.exe.resolve()
+    if args.platform:
+        check_release_target(bit, args.platform)
     with tempfile.TemporaryDirectory(prefix="sunbit stdlib ") as tmp:
         root = Path(tmp)
         previous = None
@@ -239,6 +259,7 @@ def main():
             from release_preview import previous_package
             _, old = previous_package(args.previous_archive, root / "unpacked", args.platform)
             previous = old / bit.name
+            check_release_target(previous, args.platform)
         check_contract(bit, (args.stdlib or bit.parent / "stdlib").resolve(), root / "audit", previous, args.report)
 
 

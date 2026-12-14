@@ -109,7 +109,10 @@ It checks source membership and the public signature counts and digests in
 offline projects with and without the new interfaces. The report identifies
 the failing program, phase and optimization level. For a deliberate API
 change, inspect the old/new signature lines and update the affected catalog
-rows and migration notes together. The signatures omit default expressions
+rows and migration notes together. The comparison preserves the relative
+order of visible fields and variants within each owner, plus C import and
+export names. Moving an entire declaration or reordering overloads does
+not affect the digest. The signatures omit default expressions
 and inferred return types. Keep program tests for those behaviors.
 Historical release replays can omit `--stdlib-report` when the candidate
 predates `bit doc`.

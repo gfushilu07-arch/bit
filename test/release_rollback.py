@@ -12,7 +12,7 @@ from release_project import archive_name, check_assets
 from release_reliability import check_report_json, require_previous_reader
 from release_target import RELEASE_TARGETS
 from release_vendor import HANDOFF, unpack
-from stdlib_contract import changes, fingerprint
+from stdlib_contract import changes, fingerprint, public_rows
 
 
 def check_manifest(root):
@@ -129,6 +129,25 @@ def check_standard_changes():
     if (fingerprint([first, second]) != fingerprint([second, first])
             or fingerprint([first]) == fingerprint([first, first])):
         raise AssertionError("signature fingerprints must preserve overloads, not order")
+
+    def item(kind, name, **extra):
+        return dict(file="test.goose", kind=kind, name=name, signature=name, **extra)
+
+    def rows(*items):
+        return public_rows(Path("test.goose"), items)
+
+    x, y = item("field", "P.x"), item("field", "P.y")
+    left, right = item("variant", "T.A"), item("variant", "T.B")
+    value = item("field", "T.A.value")
+    call = item("fn", "f", c_import="native_f")
+    original = rows(x, y, left, value, right, call)
+    if original != rows(call, left, value, right, dict(x, line=10), y):
+        raise AssertionError("moving a whole declaration changed the catalog")
+    for changed in (rows(y, x, left, value, right, call),
+                    rows(x, y, right, left, value, call),
+                    rows(x, y, left, value, right, dict(call, c_import="other"))):
+        if changed == original:
+            raise AssertionError("missed a field, tag or native binding change")
 
 
 def main():

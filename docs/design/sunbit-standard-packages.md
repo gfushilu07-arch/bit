@@ -63,4 +63,6 @@
 
 ### 对照方法
 
-参考 [Go 1.25.0 的 API 比较器](https://github.com/golang/go/blob/go1.25.0/src/cmd/api/main_test.go)按目标核对公开条目，以及 [cargo-semver-checks 0.40.0](https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.40.0/README.md)比较基线与候选的做法。这里复用 `bit doc --json` 和 Python 标准库，按模块比较声明种类、限定名和签名，保留相同名称的每一条重载，忽略注释和位置。默认表达式、推断返回类型、ABI 和行为变化无法完全由该摘要判断。[Go 团队的兼容性实践](https://go.dev/blog/module-compatibility)解释了新增接口和修改旧接口对调用方的不同影响。[CratesBump 预印本](https://arxiv.org/abs/2611.23664)研究版本增量和代码变化。本项目采用原锁和相同样例实测，版本号只用于标明比较对象。
+参考 [Go 1.25.0 的 API 比较器](https://github.com/golang/go/blob/go1.25.0/src/cmd/api/main_test.go)按目标核对公开条目，以及 [cargo-semver-checks 0.40.0](https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.40.0/README.md)比较基线与候选的做法。这里复用 `bit doc --json` 和 Python 标准库，按模块比较声明种类、限定名和签名，保留同名重载的数量，忽略注释、行号及独立声明的先后。默认表达式、推断返回类型、ABI 和行为变化无法完全由该摘要判断。[Go 团队的兼容性实践](https://go.dev/blog/module-compatibility)解释了新增接口和修改旧接口对调用方的不同影响。[CratesBump 预印本](https://arxiv.org/abs/2611.23664)研究版本增量和代码变化。本项目采用原锁和相同样例实测，版本号只用于标明比较对象。
+
+2026-12-14 复审时，交换 `vec2<T>` 的 `x` 和 `y` 后，`float2 { 1.0, 2.0 }.x` 从 1.0 变成 2.0。原先把所有条目排序再散列，无法发现这类变化。依据 [Sunbit 的位置初始化及枚举标签规则](../goose_spec.md)和 [Cargo 对公开字段重排的说明](https://doc.rust-lang.org/cargo/reference/semver.html)，摘要现在保留每个类型内公开字段、枚举分支及分支载荷字段的相对次序，也计入显式 C 导入和导出名。这里的序号只统计可见成员，不能据此推断私有布局。旧归档先用原算法复核，再按新算法重新固定摘要，声明数与增量未变。该调整只改变验收报告和随包目录，不要求修改项目源码或锁文件。
