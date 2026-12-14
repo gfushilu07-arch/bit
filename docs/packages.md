@@ -411,7 +411,31 @@ git -C review.git diff --no-ext-diff --no-textconv "$base" "$head"
 
 The Git objects and parent grant are authoritative. The JSON summary is a
 reading aid. Neither this review nor the author's commands publish a release.
-The maintainer still needs to retain the exact source and advance the index.
+The index maintainer can use the [controlled writer](design/sunbit-registry-writer.md)
+to inspect the signed bundle and advance the index. Use a trusted copy
+of the toolchain and an independently confirmed base commit. The first
+command reads the index only. The second verifies a new source in a
+temporary repository and attempts a fast-forward of the reviewed commit.
+
+```sh
+writer=/trusted/sunbit/scripts/accept_registry.py
+python3 -I "$writer" --index "$index" --base "$base" --bundle "$bundle"
+python3 -I "$writer" --index "$index" --base "$base" --bundle "$bundle" --apply "$head"
+```
+
+For withdrawals the source can be offline. Keep the original base and
+proposal IDs when retrying an interrupted write. A successful retry
+reports `already-applied` if that commit is already on the main branch.
+
+Package authors should keep published commits reachable in their own repositories,
+including after withdrawal. A protected version tag can help with this.
+
+The planned public index and its read-only mirrors contain metadata only.
+Clients fetch the pinned source directly from the author's repository or a
+[user-configured mirror](#user-git-mirrors). If all sources lose that commit,
+a fresh machine cannot recover it from the lock alone. Keep a complete
+cache for offline use or save a [vendor export](#using-exported-sources)
+in advance for supported projects.
 
 ### Checking a registry and its replicas
 
@@ -580,7 +604,7 @@ Each child uses its own destination order and permission to contact its origin.
 The parent's gitlink pins the child commit. Branch hints in `.gitmodules`
 do not override it. Mirrored checkouts support up to 32 nested levels.
 An interrupted fetch can be retried with the same command. Previously
-published sources remain available to other readers.
+verified cache entries remain available to other readers.
 
 ### Adding and removing dependencies
 

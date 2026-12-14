@@ -113,6 +113,7 @@ add_custom_target(bit ALL
             "$<TARGET_FILE_DIR:goose>/bit${CMAKE_EXECUTABLE_SUFFIX}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:goose>/scripts"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/accept_registry.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/registry_proposal.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_registry.py"
             "$<TARGET_FILE_DIR:goose>/scripts/"

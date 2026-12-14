@@ -1,4 +1,4 @@
-"""Private helper for bit publish/yank. Communicate with the driver over JSON lines."""
+"""Shared Git snapshot checks and the JSON-line helper for bit publish/yank."""
 from io import BytesIO
 import json
 import os
@@ -45,11 +45,12 @@ def tip(repo, url):
     return row[0]
 
 
-def fetch(repo, url, oid, index=False):
+def fetch(repo, url, oid, index=False, depth=1):
     fmt = "sha1" if len(oid) == 40 else "sha256"
     repo.mkdir()
     git(repo, "init", "-q", "--bare", "--template=", "--object-format=" + fmt)
-    remote(repo, url, "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--depth=1", "--", url,
+    limit = [f"--depth={depth}"] if depth else []
+    remote(repo, url, "fetch", "-q", "--no-tags", "--no-recurse-submodules", *limit, "--", url,
            MAIN + ":" + MAIN if index else oid)
     if index and git(repo, "rev-parse", MAIN).decode().strip() != oid:
         raise ValueError("index main changed during preflight. Retry")
@@ -108,22 +109,21 @@ def reject_pointers(repo, blobs):
                 raise ValueError("truncated committed blob")
             if content.startswith((b"version https://git-lfs.github.com/spec/",
                                    b"version https://hawser.github.com/spec/")):
-                raise ValueError("Git LFS pointers cannot be retained by the public index")
+                raise ValueError("public packages cannot depend on Git LFS pointers")
 
 
-def inspect_source(repo, oid, name):
-    root = repo.parent / "inspect"
-    root.mkdir()
+def source_files(repo, oid, name):
+    """Verify committed layout without checking out files or running filters."""
     entry = name + ".goose"
     wanted = {entry, name + ".build", "bit.project"}
-    small, sidecars = set(), []
+    small, sidecars, files = set(), [], {}
     for row in git(repo, "ls-tree", "-rlz", oid).split(b"\0"):
         if not row:
             continue
         meta, path = row.split(b"\t", 1)
         mode, kind, blob, size = meta.split()
         if mode == b"160000":
-            raise ValueError("Git submodules cannot be retained by the public index")
+            raise ValueError("public packages cannot depend on Git submodules")
         if int(size) < 1024:
             small.add(blob)
         filename = os.fsdecode(path)
@@ -132,10 +132,19 @@ def inspect_source(repo, oid, name):
         if filename in wanted:
             if mode not in (b"100644", b"100755") or kind != b"blob":
                 raise ValueError(f"expected a regular file for {filename}")
-            (root / filename).write_bytes(git(repo, "cat-file", "blob", blob.decode()))
+            files[filename] = blob.decode()
     reject_pointers(repo, sorted(small))
-    if not (root / entry).is_file():
+    if entry not in files:
         raise ValueError(f"missing root entry {entry}")
+    return files, sidecars
+
+
+def inspect_source(repo, oid, name):
+    files, sidecars = source_files(repo, oid, name)
+    root = repo.parent / "inspect"
+    root.mkdir()
+    for filename, blob in files.items():
+        (root / filename).write_bytes(git(repo, "cat-file", "blob", blob))
     hints = request(inspect=str(root))
     hints["sidecars"] = sidecars
     hints["notice"] = ("Only committed files inspected. Local edits ignored. "
@@ -185,10 +194,7 @@ def prepare(repo, signing, review, output):
             raise
 
 
-def propose(verb, name, version, index, source, oid, destination):
-    output = Path(destination).absolute() if destination else None
-    if output and (os.path.lexists(output) or not output.parent.is_dir()):
-        raise ValueError("--prepare requires a new directory inside an existing directory")
+def isolate_git():
     # In particular, an invocation from a Git hook must not redirect Git's
     # temporary index, object database or refs to the author's repository.
     for var in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
@@ -196,6 +202,13 @@ def propose(verb, name, version, index, source, oid, destination):
                 "GIT_CONFIG", "GIT_ASKPASS", "SSH_ASKPASS"):
         os.environ.pop(var, None)
     os.environ.update(GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="https")
+
+
+def propose(verb, name, version, index, source, oid, destination):
+    output = Path(destination).absolute() if destination else None
+    if output and (os.path.lexists(output) or not output.parent.is_dir()):
+        raise ValueError("--prepare requires a new directory inside an existing directory")
+    isolate_git()
     with TemporaryDirectory(prefix="sunbit-proposal-") as tmp:
         root = Path(tmp).resolve()
         repo = root / "index"

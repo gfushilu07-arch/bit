@@ -10,7 +10,7 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 [源码与下载件的能力对照](design/sunbit-0.1-workloads.md#源码与下载件的能力对照)列出本轮源码新增的具名返回借用检查、受管子进程、同步读取结果和 SQLite 作用域规则。工程测试默认仍可使用 `--json` 生成格式 1 报告。逐文件超时的机器可读结果要求显式选择 [`--json=2`](packages.md#reading-a-json-test-report)。[升级与回退边界](design/sunbit-v1-review.md#源码升级与回退边界)
 
-源码中的 [`bit publish` 和 `bit yank`](packages.md#proposing-a-public-git-release-or-withdrawal) 可预检并生成 SSH 签名的 Git 提案。命令只生成审阅材料，索引仍由维护者推进。工程清单、锁文件及注册表记录格式保持不变。这两个作者命令尚未随上述候选交付。
+源码中的 [`bit publish` 和 `bit yank`](packages.md#proposing-a-public-git-release-or-withdrawal) 可预检并生成 SSH 签名的 Git 提案。命令只生成审阅材料，维护者可用[索引写入工具](design/sunbit-registry-writer.md)独立复核并推进主分支。官方方案只维护索引，包源码由作者托管。工程清单、锁文件及注册表记录格式保持不变。上述候选尚未交付这些新工具。
 
 0.1 中，移动后访问、跨暂停点清理、线程消息与 C 借用分别由类型检查、执行器和外部 API 契约约束。[检查阶段与可运行的正反例](design/sunbit-safety-boundaries.md)
 

@@ -55,7 +55,7 @@ def fixture(work):
                     f"[ext]\nsubjectAltName=DNS:{host}\nbasicConstraints=critical,CA:TRUE\n")
     run("openssl", "req", "-newkey", "rsa:2048", "-x509", "-nodes", "-days", "1",
         "-config", conf, "-keyout", key, "-out", cert)
-    visits, offline = [], set()
+    visits, offline, transfers = [], set(), []
     paused, resume = Event(), Event()
 
     class Handler(BaseHTTPRequestHandler):
@@ -91,11 +91,14 @@ def fixture(work):
                          CONTENT_LENGTH=self.headers.get("Content-Length", "0"))
             result = subprocess.run(["git", "http-backend"], input=self.rfile.read(int(scope["CONTENT_LENGTH"])),
                                     capture_output=True, env=scope, cwd=work, timeout=20)
-            # upload-pack can return a valid ERR packet for an absent object.
-            assert b"Content-Type: application/x-git-upload-pack-" in result.stdout, result
+            # An absent object can return a valid ERR packet.
+            service = target.query or target.path.rsplit("/", 1)[-1]
+            kind = b"receive" if "receive-pack" in service else b"upload"
+            assert b"Content-Type: application/x-git-" + kind + b"-pack-" in result.stdout, result
             # Give GnuTLS an explicit message boundary even when this
             # single-request connection closes immediately after the body.
             headers, payload = result.stdout.split(b"\r\n\r\n", 1)
+            transfers.append((name, service, len(payload)))
             self.send_response_only(200)
             self.send_header("Content-Length", str(len(payload)))
             self.flush_headers()
@@ -131,7 +134,7 @@ def fixture(work):
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            yield SimpleNamespace(env=env, run=run, repo=repo, base=base, origin=origin, oid=oid,
+            yield SimpleNamespace(env=env, run=run, repo=repo, base=base, origin=origin, oid=oid, transfers=transfers,
                                   visits=visits, offline=offline, paused=paused, resume=resume)
         finally:
             resume.set()

@@ -44,8 +44,16 @@
 | --- | --- |
 | 编译器仓库 | 维护 `bit`、标准库、评审工具和临时夹具。独立包源码与正式索引各自发布。 |
 | 官方索引 `sunbit-index.git` | 规划由 GitHub 承载主分支 `main`。沿用 `registry.json` 格式 1，管理员通过 `publishers/_registry.allowed` 单独授权 `publishers/packindex.allowed`。签名发布写入 `packages/packindex/1.4.0.json`，撤回只追加 `yanked/packindex/1.4.0.json`。 |
-| 包源码仓库 | 每个库独立保留可取回的提交。公共记录只含 `name`、`version`、`url`、`objectFormat`、`commit`。发布者提供不含凭据的 HTTPS URL，移动标签不改变发布身份。 |
-| 只读副本 | 拟在 Gitee、GitCode 分别保留索引和源码的完整副本。只从已确认的主站同步。索引和源码可以位于不同仓库，分别验证各自的提交。 |
+| 包源码仓库 | 作者在自己的公开 Git 仓库维护已发布的提交，建议保留受保护的版本标签。公共记录只含 `name`、`version`、`url`、`objectFormat`、`commit`。移动标签不改变发布身份。 |
+| 只读索引 | 计划由 Gitee、GitCode 从 GitHub 单向同步已确认的索引。官方镜像和备份均不包含第三方包源码。 |
+
+### 源码由谁保存和分发
+
+2026-12-14 · [SUNB-77](https://multica.ai/sunbit/issues/01a26eb6-45bc-76ea-ba44-6d55b50ae072) · [SUNB-80](https://multica.ai/sunbit/issues/01a26eb8-8481-72f9-9039-89992ff91e12)
+
+Sunbit 0.1 的公共包中心只维护签名索引。用户从作者仓库直接取回锁定的提交，也可显式配置作者或团队维护的源码镜像。索引维护方无需自建下载服务器。作者预检会临时下载指定提交。[维护工具](sunbit-registry-writer.md)在维护者工作机或临时托管任务中独立浅取新版本，核对后清理。索引同步和备份无需下载各包的历史源码。验收时分别统计索引体积、单次校验流量与临时空间、消费者从作者仓库下载的字节数。
+
+参考 [Swift Package Index 的仓库登记规则](https://github.com/SwiftPackageIndex/PackageList/blob/main/README.md)（2026-12-14 查阅）与 [Cargo 0.91.0 的本地依赖交付](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/commands/cargo-vendor.md)。集中保存全部源码能在作者删库后继续供新机器下载，但会长期占用存储和分发带宽。按当前成本约束，官方不提供这项保证。若所有可用来源都失去原提交，空缓存取回必须失败并保留原锁。已有完整缓存的工程仍可离线使用，支持导出的工程可提前执行 `bit vendor --locked` 并自行保存导出目录。
 
 ### 已验证的边界
 
@@ -101,7 +109,7 @@ Git 2.51 的 [insteadOf](https://github.com/git/git/blob/v2.51.0/Documentation/c
 
 2026-12-14 · [SUNB-76](https://multica.ai/sunbit/issues/01a26eb6-35f6-7556-93b4-1a891cf2e685) · [作者与审阅者命令](../packages.md#proposing-a-public-git-release-or-withdrawal)
 
-[Cargo 0.91.0 的 publish](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/commands/cargo-publish.md)提供预演并验证打包结果。Sunbit 的源身份已经是 Git 提交，作者命令不从工作树打包，也不运行外来构建或测试。[Go 团队关于镜像与校验数据库的说明](https://go.dev/blog/module-mirror-launch)区分可用性与完整性。[Gamage 等关于锁文件的研究](https://arxiv.org/abs/2505.04834v3)比较了不同生态记录精确版本的方式。这里的预检只证明当时可取，维护者仍需单独保留源码，撤回也保留旧锁所需的提交。
+[Cargo 0.91.0 的 publish](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/commands/cargo-publish.md)提供预演并验证打包结果。Sunbit 的源身份已经是 Git 提交，作者命令不从工作树打包，也不运行外来构建或测试。[Go 团队关于镜像与校验数据库的说明](https://go.dev/blog/module-mirror-launch)区分可用性与完整性。[Gamage 等关于锁文件的研究](https://arxiv.org/abs/2505.04834v3)比较了不同生态记录精确版本的方式。预检只证明当时可取。撤回只追加索引记录，建议包作者继续保留旧锁所需的提交。
 
 两个命令都要求规范 HTTPS 地址。按主索引 `refs/heads/main` 取快照，拒绝本地重写地址和 HTTP 重定向。发布从独立空对象库取完整 OID，要求对象本身是提交。根据 [Git LFS 3.7.0 指针规范](https://github.com/git-lfs/git-lfs/blob/v3.7.0/docs/spec.md)，用 [Git 2.52.0 的批量对象读取](https://github.com/git/git/blob/v2.52.0/Documentation/git-cat-file.adoc) 分批检查小于 1 KiB 的不同 blob，遇到指针或 gitlink 即拒绝。撤回直接查原记录，不要求源码仍在线。
 

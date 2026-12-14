@@ -18,8 +18,8 @@ RESERVED = set((
 ).split())
 
 
-def git(repo, *args):
-    result = subprocess.run(["git", "--no-replace-objects", "-C", repo, *args], capture_output=True)
+def git(repo, *args, data=None):
+    result = subprocess.run(["git", "--no-replace-objects", "-C", repo, *args], input=data, capture_output=True)
     if result.returncode:
         raise ValueError(result.stderr.decode(errors="replace").strip() or "Git command failed")
     return result.stdout

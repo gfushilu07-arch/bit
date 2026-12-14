@@ -107,12 +107,12 @@ test_packages = ["fixture"];
 
 ## 公共注册表如何识别发布者
 
-客户端继续按显式配置的 Git 索引匿名读取 HTTPS 源码，用版本记录中的提交作为内容身份。公共索引的写入端使用 Git 的接收钩子和 OpenSSH 签名验证。在已引入 Git 的工具链上，这一方案可以在两个组织间部署，测试也能在临时的裸仓库中完整运行。服务方需要提供可匿名读取的索引和源码、持久保留对象、限制服务器文件写入权限，并独立保管管理员的初始公钥。[Git 2.52.0 签名实现](https://github.com/git/git/blob/v2.52.0/gpg-interface.c) · [Git 接收钩子与隔离对象](https://git-scm.com/docs/githooks#pre-receive) · [Git 信任的 SSH 签名者](https://git-scm.com/docs/git-config#Documentation/git-config.txt-gpgsshallowedSignersFile)
+客户端从显式配置的 Git 索引读取版本记录，再从作者的 HTTPS 仓库或用户指定的源码镜像取回固定提交。[官方包中心](sunbit-project-packages.md#源码由谁保存和分发)计划在 GitHub 维护签名索引，发布者负责自己的源码仓库。下文介绍自管 Git 服务可使用的接收钩子和 OpenSSH 验签流程。运营方限制索引写入权限，并独立保管管理员的初始公钥。[Git 2.52.0 签名实现](https://github.com/git/git/blob/v2.52.0/gpg-interface.c) · [Git 接收钩子与隔离对象](https://git-scm.com/docs/githooks#pre-receive) · [Git 信任的 SSH 签名者](https://git-scm.com/docs/git-config#Documentation/git-config.txt-gpgsshallowedSignersFile)
 
 1. 运营方初始化裸仓库的默认分支 `main`，首个可信提交含 `registry.json` 和 `publishers/_registry.allowed`。后者是 OpenSSH allowed-signers 文本，每行可形如 `registry namespaces="git" ssh-ed25519 <公钥>`。在开放写入前，把本仓库的 `scripts/check_registry.py` 安装为服务器的 `hooks/check_registry.py`，把 `scripts/public_registry_pre_receive.py` 安装为可执行的 `hooks/pre-receive`。
 2. 管理员核实组织和包名的归属，用管理员密钥签署单独的提交，增加或轮换 `publishers/<包名>.allowed`。移除此文件可停止后续发布。首个声明包名的普通提交不会取得其所有权。改授权和发版本各用单独提交。
 3. 发布者以服务器当前 `main` 为直接父提交，增加 `packages/<包名>/<版本>.json`，用已授权的 SSH 密钥签名后推送。同一提交涉及多个包时，签名必须在各包原有的授权名单中均有效。两个发布者并发时，后推送的一方要以最新索引为基线重新签署。接收钩子只读取可信旧提交的授权，校验整个新树，拒绝任意版本改指、删除、非 HTTPS 源码及未授权签名。
-4. 撤回由该包当前发布者签署，增加 `yanked/<包名>/<版本>.json`。已有锁仍可按旧提交离线构建。未来无锁解析跳过撤回版本。运营方需持续保存旧源码提交以支持冷缓存重建。
+4. 撤回由该包当前发布者签署，增加 `yanked/<包名>/<版本>.json`。已有锁和完整缓存可按旧提交离线构建。未来无锁解析跳过撤回版本。冷缓存重建要求作者仓库或可用的源码镜像仍提供旧提交。
 
 接收钩子逐项核对两棵索引树，成本随发布记录数增加。目前的验收覆盖功能与授权，大规模索引的接收吞吐量尚待实测。
 

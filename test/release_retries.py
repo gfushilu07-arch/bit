@@ -68,7 +68,7 @@ def main():
                 rel = Path("examples", name, filename)
                 assert (staged / rel).read_bytes() == (ROOT / rel).read_bytes(), rel
         for name in ("setup_pack_projects.py", "check_registry.py", "registry_proposal.py", "registry-review.yml",
-                     "public_registry_pre_receive.py", "verify_registry_restore.py"):
+                     "accept_registry.py", "public_registry_pre_receive.py", "verify_registry_restore.py"):
             rel = Path("scripts", name)
             assert (staged / rel).read_bytes() == (ROOT / rel).read_bytes(), rel
 
