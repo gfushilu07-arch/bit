@@ -166,7 +166,10 @@ inline int RunRegistry(const vector<string> &args) {
             if (args.size() == 3) fputs(EncodeMirrors(rules).c_str(), stdout);
             else if (rules.empty()) puts("No registry mirrors configured.");
             else for (auto &m : rules) {
-                printf("%s %s (%s)\n", m.kind.c_str(), m.from.c_str(), m.allow_origin ? "allow origin last" : "mirrors only");
+                auto policy = m.kind == "index"
+                    ? (m.allow_origin ? "confirm main at origin, allow origin last" : "mirrors only, no new selections")
+                    : (m.allow_origin ? "allow origin last" : "mirrors only");
+                printf("%s %s (%s)\n", m.kind.c_str(), m.from.c_str(), policy);
                 for (size_t i = 0; i < m.to.size(); ++i) printf("  %zu. %s\n", i + 1, m.to[i].c_str());
             }
             return 0;

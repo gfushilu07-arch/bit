@@ -43,12 +43,17 @@ struct MirrorStage {
     }
 
     string Fetch(const string &git, const RegistryMirror &rule, const string &format, const string &oid) {
+        const bool index = rule.kind == "index";
         for (size_t i = 0; i < rule.to.size() + rule.allow_origin; ++i) {
             auto &url = i < rule.to.size() ? rule.to[i] : rule.from;
             auto dir = cat(root, "/", ++serial);
-            RunGit(git, { "init", "-q", "--template=", cat("--object-format=", format), dir });
+            vector<string> init { "init", "-q", "--template=", cat("--object-format=", format) };
+            if (index) init.push_back("--bare");
+            init.push_back(dir);
+            RunGit(git, init);
             auto result = MirrorGit(git, dir, url, {
-                "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--depth=1", "--", url, oid
+                "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--depth=1", "--", url,
+                index ? oid + ":refs/bit/index" : oid
             });
             if (!result.started || result.code != 0) {
                 if (result.started && result.code == 128 && MirrorUnavailable(result.output, url, oid)) {
@@ -58,6 +63,9 @@ struct MirrorStage {
                 throw CompileError { cat("Git mirror fetch failed at ", url, " (redirects disabled). "
                                          "No retry. Check access or change --to with bit registry mirror set") };
             }
+            // RegistrySnapshot verifies both the commit and registry header
+            // in this bare staging directory before publishing it.
+            if (index) return dir;
             auto type = RunGit(git, { "--no-replace-objects", "-C", dir, "cat-file", "-t", oid });
             if (type != "commit\n" && type != "commit\r\n") throw CompileError { "mirror object is not a commit" };
             RunGit(git, { "-C", dir, "remote", "add", "origin", rule.from });

@@ -515,10 +515,10 @@ varies between runs. The example releases exist only inside this fixture.
 | Withdraw 1.4.0 on the primary index | Fresh exact selection with an empty cache and only the index available fails. An explicit update preserves the lock. With the existing lock, a fresh cache can fetch the pinned commit from just the source replica and rebuild offline. |
 
 The fixture uses per-process Git URL rewrites to simulate transport. It
-does not configure a mirror in `bit`. The current resolver reads the HEAD
-served by the configured Git transport. A stale index copy can still list a
-withdrawn release. Use the trusted index for new selections. A verified
-locked source can be fetched separately. See the
+does not configure a mirror in `bit`. Without an index rule, the resolver
+reads the HEAD served by the configured Git transport. A stale copy can
+still list a withdrawn release. Keep the trusted URL in the manifest and
+use an [index rule](#confirming-a-mirrored-index) for replicas. See the
 [repository layout and migration boundary](design/sunbit-project-packages.md#git-包中心的包身份与只读副本).
 
 ### User Git mirrors
@@ -575,11 +575,41 @@ ignore it and may contact the original URL. Use a populated cache with
   diagnostic or unverified content stops the command. Inspect permissions
   and use `set` to choose a different copy. This policy relies on the local
   Git installation, configuration, DNS, proxy and TLS trust settings.
-* `--kind index` is independent of `source`. Its settings can be saved and
-  listed. **New selections and updates that need a matching index stop**
-  until this driver can confirm a fresh index snapshot. A copy's HEAD
-  can miss a withdrawal. Keep the index rule unset to resolve against the
-  trusted index. Existing locked fetches need only the source.
+
+#### Confirming a mirrored index
+
+An index rule is independent of a source rule, even for the same URL.
+Use this with a trusted HTTPS index whose publication branch is `main`.
+If an older driver saved a rule with `--allow-origin`, upgrading activates
+that permission for new selections. Review `bit registry mirror list` first.
+Replace the example URLs with the index in your manifest and a read-only copy.
+
+```sh
+INDEX=https://primary.example.invalid/org/index.git
+REPLICA=https://first.example.invalid/org/index.git
+bit registry mirror set --kind index --from "$INDEX" --to "$REPLICA" --allow-origin
+bit registry mirror list
+bit lock
+```
+
+For each index that needs a new selection, `bit` confirms
+`refs/heads/main` at the original URL once per resolution, including when
+the index is cached. Application and test dependencies share this commit.
+On a cache miss, the driver requests this exact commit from each permitted
+mirror in order, then the original, subject to the retry rules above.
+Neither a mirror's HEAD nor a tag chooses a version. No mirror URL enters
+the lock. Registries without a matching rule keep their current behavior.
+
+* If the original cannot confirm `main`, new selections stop. Omitting
+  `--allow-origin` also stops them, with no request to either index.
+  This build does not accept signed mirror tags as proof of freshness.
+* If a confirmed commit cannot be fetched, check the reported URL and
+  commit. If the requested version was withdrawn, review the version
+  requirement. These failures preserve the manifest and lock.
+* `bit lock --update NAME` and `bit upgrade NAME --apply ID` confirm again.
+  A changed candidate index commit requires a new upgrade preview.
+  Existing locked fetches need only the source. After `bit fetch --locked`,
+  use `bit check --locked --offline` to work without either index.
 
 #### Projects with Git submodules
 

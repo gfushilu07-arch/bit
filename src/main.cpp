@@ -1087,7 +1087,8 @@ R"(usage: bit registry mirror set --kind KIND --from URL --to URL [--to URL ...]
 
 Manage exact HTTPS routes in SUNBIT_HOME/registry-mirrors.json offline.
 Set replaces one rule. Pinned source fetches use the listed order.
-Index selection needs a confirmed snapshot and stops when a rule matches.
+Index rules require --allow-origin to select releases. The original main
+chooses the commit, then mirrors supply it. Existing locks need no index.
 
 Options:
   --kind KIND           index or source, matched independently.

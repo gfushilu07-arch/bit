@@ -74,11 +74,29 @@ Git 2.51 的 [insteadOf](https://github.com/git/git/blob/v2.51.0/Documentation/c
 
 仅在 Git 返回 128，且完整诊断对应当前地址无法解析或当前对象明确缺失时，才进入下一地址。对已确定的提交，`--allow-origin` 只在末尾追加原地址。拒绝未公布对象、认证失败、重定向、无法识别的本地化错误及对象验证失败都会停止，用户可重新指定 `--to`。老工具链忽略设置，要求限制传输的工程回退时应使用已填充缓存和 `--offline`。
 
-索引规则可独立维护。涉及新选版时，匹配规则的索引在 [SUNB-78](https://multica.ai/sunbit/issues/01a26eb7-5310-713e-a39b-24c19e24ced5) 完成快照确认前停止。不能凭副本 HEAD 判断主站是否已撤回某个版本。原锁取回无需读取索引。SUNB-73 夹具的 Git 前缀改写只用于未启用用户规则的本地实验。
+索引规则可独立维护。新选版按下文的[主索引确认规则](#新选版的主索引确认)执行。原锁取回无需读取索引。SUNB-73 夹具的 Git 前缀改写只用于未启用用户规则的本地实验。
 
-用 [设置回归](../../test/registry_settings.py) 验证两进程写入、缓存换盘、中文目录、畸形设置和原锁重用。[HTTPS 回归](../../test/registry_https.py) 使用临时证书、回环服务和 Git 自带的 `http-backend`，记录实际路径和顺序，覆盖仅镜像、显式回源、同名标签、HTTP 302、403、旧协议和热缓存。公网部署和索引快照确认需要单独验收。
+用 [设置回归](../../test/registry_settings.py) 验证两进程写入、缓存换盘、中文目录、畸形设置和原锁重用。[HTTPS 回归](../../test/registry_https.py) 使用临时证书、回环服务和 Git 自带的 `http-backend`，记录实际路径和顺序，覆盖仅镜像、显式回源、同名标签、HTTP 302、403、旧协议和热缓存。公网部署需要单独验收。
 
 复审发现缺少入口的版本在报错前已进入正式缓存，删除最后一个子模块后遗留的 `.gitmodules` 也会导致正常镜像被误拒。现行实现要求发布前存在普通文件形式的包入口，命中旧缓存时也会复查。按 [Git 2.51 子模块对象模型](https://github.com/git/git/blob/v2.51.0/Documentation/gitsubmodules.adoc)，是否存在子模块由索引中模式为 `160000` 的 gitlink 决定。HTTPS 回归分别检查缺失入口、同名目录和仅保留元数据三种情形。
+
+### 新选版的主索引确认
+
+2026-12-14 · [SUNB-78](https://multica.ai/sunbit/issues/01a26eb7-5310-713e-a39b-24c19e24ced5) · [配置示例](../packages.md#confirming-a-mirrored-index) · [回环验收](../../test/registry_index.py)
+
+匹配 `index` 规则的索引需要显式允许 `--allow-origin` 才能新选版。用户已保存该选项的规则升级后会访问规范主站。未配置索引规则的工程沿用 Git 的 HEAD。旧锁、选择器、包身份和缓存键均保持原格式。发布者签名由主索引的写入流程核对，客户端信任规范 HTTPS 主站公布的分支。
+
+| 阶段 | 操作与失败处理 |
+| --- | --- |
+| 确认 | 每次需要选版时用 [Git 2.52.0 的 ls-remote](https://github.com/git/git/blob/v2.52.0/Documentation/git-ls-remote.adoc) 只认规范仓库的 `refs/heads/main`。应用和测试共享一次查询。只允许镜像时在联网前报 `requires a confirmed snapshot`。主站断开或分支缺失时报 `cannot confirm registry main`，即使本地已有缓存也停止。 |
+| 取回 | 以规范 URL 和确认的提交号加锁。沿用源码镜像的重试规则，请求该对象，最后允许回源。临时裸库验证提交类型和 `registry.json` 后整体改名。失败诊断 `cannot fetch confirmed index` 包含规范地址和提交号。全程不检出索引工作树。 |
+| 选版 | 在同一提交读取版本和撤回记录。精确版本撤回时报 `was withdrawn at`，范围无可用版本时报 `no active release`。已锁的其他包沿用自己的版本和索引提交。升级审批包含整个候选锁，应用时重新解析，提交号变化后要求重新预览。 |
+
+[Cargo 0.91.0](https://github.com/rust-lang/cargo/blob/0.91.0/src/doc/src/reference/source-replacement.md)要求替代源内容等价。[SwiftPM SE-0219](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0219-package-manager-dependency-mirroring.md) 在 Swift 5.0 引入按依赖配置镜像的能力。这里允许副本同步有先后，要求传输对象与主站确认值相同。与[Go 模块镜像](https://go.dev/blog/module-mirror-launch)的存储取舍不同，官方只同步元数据。参照 [Package Managers à la Carte v5](https://arxiv.org/abs/2602.18602v5) 对依赖解析语义的分析，沿用现有选版器，独立验证传输和选版。
+
+**仅镜像时禁止新选版。** 在只读副本模拟签发独立的 SSH 附注标签。先签发，再在主站撤回 `1.4.2`。副本上的标签与本地 `main` 一致，仍在 24 小时窗口内且通过 [Git 2.52.0 verify-tag](https://github.com/git/git/blob/v2.52.0/Documentation/git-verify-tag.adoc)，但看不到撤回。首次使用没有更高序号可供比较。试验也验证了新旧公钥交接，已过期、时间在未来、绑定其他索引和序号较低的标签本身仍可通过验签。[TUF 1.0.31](https://github.com/theupdateframework/specification/blob/v1.0.31/tuf-spec.md) 分开处理签名、版本和时效。试验仅在夹具内进行。工具链未启用标签授信、持久序号或自动续签。
+
+在 macOS arm64 上分别使用 Git 2.52.0 和 Apple Git 2.54.0 运行 `python3 -I test/registry_index.py --exe build/bit`。SHA-1 和 SHA-256 均在主站默认分支与同名标签指向旧提交时选中正确版本，跳过落后副本并忽略领先副本新增的版本。SHA-1 另测两个工程并发冷取，两个进程各确认一次，共用一次索引传输。撤回后原锁只取源码，断网测试和 LSP 定义跳转通过。升级复验覆盖 JIT 与原生测试，失败均比较清单与锁的原始字节。
 
 ### 已锁源码和递归子模块
 

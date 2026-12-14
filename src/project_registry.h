@@ -6,37 +6,71 @@ namespace goose {
 struct RegistrySnapshot {
     string dir, commit;
 
+    // A replica may lag a withdrawal or contain an unpublished release.
+    // Only the canonical main can select a new snapshot, even on a cache hit.
+    static string ConfirmMain(const RegistryMirror &rule) {
+        if (!rule.allow_origin)
+            throw CompileError { cat("index mirror requires a confirmed snapshot for ", rule.from,
+                ". Mirrors alone cannot select releases. Use an existing lock or set --allow-origin") };
+        ProcessResult result;
+        try {
+            result = MirrorGit(ProjectGit(), ".", rule.from,
+                               { "ls-remote", "--refs", "--", rule.from, "refs/heads/main" });
+        } catch (const CompileError &e) {
+            throw CompileError { cat("cannot confirm registry main at ", rule.from, ": ", e.msg) };
+        }
+        auto &line = result.output;
+        auto oid = line.substr(0, line.find('\t'));
+        if (!result.started || result.code || GitObjectFormat(oid).empty() ||
+            (line != oid + "\trefs/heads/main\n" && line != oid + "\trefs/heads/main\r\n"))
+            throw CompileError { cat("cannot confirm registry main at ", rule.from,
+                                     ". Check access to refs/heads/main or use an existing lock") };
+        return oid;
+    }
+
+    void Validate() const {
+        auto type = RunGit(ProjectGit(), { "--no-replace-objects", "-C", dir, "cat-file", "-t", commit });
+        if (type != "commit\n" && type != "commit\r\n") throw CompileError { "registry ref must name a commit" };
+        auto header = Record("registry.json", { "format" });
+        if (header.Get("format")->exact_digit != 1)
+            throw CompileError { "unsupported registry index format" };
+    }
+
     static RegistrySnapshot Fetch(const string &url) {
-        // A replica's HEAD cannot establish freshness (in particular after
-        // withdrawal). Never route this through the source rule for this URL.
-        if (MirrorFor("index", url))
-            throw CompileError { "index mirror requires a confirmed snapshot, unavailable in this build. "
-                                 "Use an existing lock or remove the index rule with bit registry mirror remove" };
-        auto source = GitPackageSource(url, "HEAD");
-        auto oid = ResolveGitCommit(source, true);
+        if (package_nofetch)
+            throw CompileError { cat("cannot select a release from ", url, " while offline") };
+        auto rule = MirrorFor("index", url);
+        auto oid = rule ? ConfirmMain(*rule) : ResolveGitCommit(GitPackageSource(url, "HEAD"), true);
         auto base = cat(CacheDir(), "/pkg/", ProjectRepoKey(url, true), "/index");
         std::error_code ec;
         filesystem::create_directories(base, ec);
         if (ec) throw CompileError { cat("cannot create registry cache ", base, ": ", ec.message()) };
         auto dest = cat(base, "/", oid);
         FileLock lock(dest + ".lock", "waiting for the registry index");
-        if (!PathExists(dest)) {
-            auto git = ProjectGit(), tmp = dest + ".tmp";
-            RemoveTree(tmp);
-            try {
+        RegistrySnapshot snapshot { dest, oid };
+        if (PathExists(dest)) {
+            snapshot.Validate();
+            return snapshot;
+        }
+        auto git = ProjectGit(), tmp = dest + ".tmp";
+        RemoveTree(tmp);
+        try {
+            auto staged = tmp;
+            if (rule) {
+                staged = MirrorStage(tmp).Fetch(git, *rule, GitObjectFormat(oid), oid);
+            } else {
                 RunGit(git, { "init", "--bare", "-q", cat("--object-format=", GitObjectFormat(oid)), tmp });
                 RunGit(git, { "-C", tmp, "-c", "fetch.fsckObjects=true", "fetch", "--no-tags", "--depth=1",
                               "-q", "--", url, cat(oid, ":refs/bit/index") });
-                if (auto err = RenamePath(tmp, dest)) throw CompileError { err.message() };
-            } catch (CompileError &) { RemoveTree(tmp); throw; }
+            }
+            RegistrySnapshot { staged, oid }.Validate();
+            if (auto err = RenamePath(staged, dest)) throw CompileError { err.message() };
+            if (rule) RemoveTree(tmp);
+        } catch (const CompileError &e) {
+            RemoveTree(tmp);
+            if (!rule) throw;
+            throw CompileError { cat("cannot fetch confirmed index ", url, " at ", oid, ": ", e.msg) };
         }
-        auto type = RunGit(ProjectGit(), { "--no-replace-objects", "-C", dest, "cat-file", "-t", oid });
-        if (type != "commit\n" && type != "commit\r\n") throw CompileError { "registry HEAD must name a commit" };
-        RegistrySnapshot snapshot { dest, oid };
-        auto header = snapshot.Record("registry.json", { "format" });
-        auto format = header.Get("format");
-        if (format->exact_digit != 1)
-            throw CompileError { "unsupported registry index format" };
         return snapshot;
     }
 
