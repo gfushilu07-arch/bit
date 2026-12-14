@@ -116,26 +116,6 @@ inline void CreateCacheDirectory(const string &dir) {
     if (ec) throw CompileError { cat("cannot create ", dir, ": ", ec.message(), " (error ", ec.value(), ")") };
 }
 
-// Writers hold the corresponding lock. Use an exclusive sibling so a failed
-// write (including ENOSPC on close) cannot damage the previous selection.
-inline void WriteCacheRecord(const string &path, const string &text, bool probe = false) {
-    auto tmp = cat(path, ".", (long long)chrono::steady_clock::now().time_since_epoch().count(), ".tmp");
-    auto file = fopen(tmp.c_str(), "wbx");
-    if (!file) throw CompileError { cat("cannot create temporary file for ", path, ": ", strerror(errno)) };
-    int error = 0;
-    if (fwrite(text.data(), 1, text.size(), file) != text.size()) error = errno ? errno : EIO;
-    if (fclose(file) && !error) error = errno ? errno : EIO;
-    std::error_code ec;
-    if (error) ec = error_code(error, generic_category());
-    else if (probe) filesystem::remove(filesystem::path(tmp), ec);
-    else ec = RenamePath(tmp, path);
-    if (ec) {
-        std::error_code ignored;
-        filesystem::remove(filesystem::path(tmp), ignored);
-        throw CompileError { cat("cannot save ", path, ": ", ec.message(), " (error ", ec.value(), ")") };
-    }
-}
-
 inline void SaveCacheDir(const string &dir) {
     CheckCacheDestination(dir);
     CreateCacheDirectory(dir);
@@ -147,19 +127,19 @@ inline void SaveCacheDir(const string &dir) {
             auto path = cat(dir, "/", name);
             if (!filesystem::exists(CacheEntry(path))) continue;
             CheckCacheDirectory(path, false);
-            WriteCacheRecord(cat(path, "/.sunbit-probe"), "test\n", true);
+            ReplaceFileContents(cat(path, "/.sunbit-probe"), "test\n", true);
         }
         auto old = ReadFileSnapshot(marker);
         if (old ? !ValidCacheMarker(*old) : filesystem::exists(CacheEntry(marker)))
             throw CompileError { cat("invalid cache marker ", marker) };
         identity = old ? *old : cat("sunbit-cache-v1 ", (long long)chrono::system_clock::now().time_since_epoch().count(), "\n");
         // Probe an initialized directory without replacing its shared marker.
-        WriteCacheRecord(marker, identity, old.has_value());
+        ReplaceFileContents(marker, identity, old.has_value());
     }
     CreateCacheDirectory(GooseHome());
     auto path = CacheSettingPath();
     FileLock lock(path + ".lock", "waiting for cache settings");
-    WriteCacheRecord(path, cat(identity, dir, "\n"));
+    ReplaceFileContents(path, cat(identity, dir, "\n"));
 }
 
 inline void ResetCacheDir() {

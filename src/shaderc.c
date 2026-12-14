@@ -280,9 +280,11 @@ gs_shaderc_result gs_shaderc_compile(const char *source, const char *path, int s
     shaderc_includes inc;
     memset(&inc, 0, sizeof inc);
     inc.dir = shaderc_strdup(path);
-    char *slash = NULL;
-    for (char *c = inc.dir; *c; c++)
-        if (*c == '/' || *c == '\\') slash = c;
+    char *slash = strrchr(inc.dir, '/');
+#ifdef _WIN32
+    char *backslash = strrchr(inc.dir, '\\');
+    if (backslash && (!slash || backslash > slash)) slash = backslash;
+#endif
     if (slash) slash[1] = 0;
     else inc.dir[0] = 0;
 

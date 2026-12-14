@@ -44,6 +44,28 @@ def check_cli_paths(exe, cc, base):
             code, text = run([exe, "build", "-o", built, probe])
             require(code == 0 and built.is_file(), "goose build -o into a new directory", text)
 
+        if not tc.IS_WINDOWS:
+            # Backslash is part of the source name. A mistaken split could
+            # both select a different asset and overwrite a sibling program.
+            folder = root / "assets"
+            folder.mkdir()
+            source = folder / r"one\two.goose"
+            tc.write_text(source, 'fn main() { print(src_file()); print(embed_file("data")); }\n')
+            tc.write_text(folder / "data", "local")
+            tc.write_text(folder / r"one\data", "wrong")
+            tc.write_text(folder / "two", "keep")
+            commands = [[exe, "run", source]]
+            if cc:
+                code, text = run([exe, "build", source])
+                require(code == 0 and source.with_suffix("").is_file()
+                        and (folder / "two").read_bytes() == b"keep",
+                        "default output name with a literal backslash", text)
+                commands.append([source.with_suffix("")])
+            for command in commands:
+                code, text = run(command)
+                require(code == 0 and text == source.name + "\nlocal\n",
+                        "src_file and embed_file with a literal backslash", text)
+
         # A package whose root is the program's directory, and its parent.
         (root / "dots" / "app").mkdir(parents=True)
         tc.write_text(root / "dots" / "dots.goose", "namespace dots;\nfn seven() -> i64 { 7 }\n")
@@ -122,3 +144,24 @@ def check_cli_paths(exe, cc, base):
         code, text = run([lonexe, "--gen-runtime-header"], cwd=lone)
         require(code == 1 and "cannot locate the runtime sources" in text,
                 "--gen-runtime-header outside a source tree", text)
+
+        # Exercise regeneration away from the checkout. A second invocation
+        # should leave the compiler's build dependency untouched.
+        shutil.copytree(stdlib.parent / "src" / "runtime", lone / "runtime")
+        generated = lone / "runtime_inline.h"
+        code, text = run([lonexe, "--gen-runtime-header"], cwd=lone)
+        require(code == 0 and generated.is_file(), "generate runtime header", text)
+        expected = generated.read_bytes()
+        os.utime(generated, (1000000000, 1000000000))
+        stamp = generated.stat().st_mtime_ns
+        code, text = run([lonexe, "--gen-runtime-header"], cwd=lone)
+        require(code == 0 and generated.stat().st_mtime_ns == stamp,
+                "unchanged runtime header timestamp", text)
+        generated.write_bytes(b"stale")
+        code, text = run([lonexe, "--gen-runtime-header"], cwd=lone)
+        require(code == 0 and generated.read_bytes() == expected, "replace stale runtime header", text)
+        generated.unlink()
+        generated.mkdir()
+        code, text = run([lonexe, "--gen-runtime-header"], cwd=lone)
+        require(code == 1 and generated.is_dir() and not list(lone.glob("runtime_inline.h.*.tmp")),
+                "failed header replacement and temporary file cleanup", text)

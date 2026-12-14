@@ -99,7 +99,7 @@ inline int JitFrame(void *, void *, const char *file, int line, const char *func
     string_view path = file;
     auto goose = path.size() > 6 && path.substr(path.size() - 6) == ".goose";
     if (!goose && !msg) return 1;
-    auto slash = path.find_last_of("/\\");
+    auto slash = path.find_last_of(HostSeparators);
     if (slash != string_view::npos) path = path.substr(slash + 1);
     fprintf(stderr, "  at %s (%.*s:%d)\n", name.c_str(), (int)path.size(), path.data(), line);
     return 1;

@@ -24,10 +24,8 @@ inline string ProjectSlashes(string path) {
 }
 
 #ifdef _WIN32
-inline constexpr string_view HostSeparators = "/\\";
 inline string ForwardSlashes(string path) { return ProjectSlashes(std::move(path)); }
 #else
-inline constexpr string_view HostSeparators = "/";
 inline string ForwardSlashes(string path) { return path; }
 #endif
 

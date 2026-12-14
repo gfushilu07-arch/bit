@@ -7,10 +7,9 @@
 
 namespace goose {
 
-// In main.cpp: the runtime's text hash, the runtime object's C, and a path's directory.
+// In main.cpp: the runtime's text hash and the runtime object's C.
 string RuntimeVersion();
 string RuntimeObjectSource();
-string DirOf(const string &path);
 
 struct BuildOptions {
     bool debug = false;       // --debug: GS_DEBUG=1, debug information, no C optimization

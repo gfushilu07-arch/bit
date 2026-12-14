@@ -46,3 +46,9 @@ python3 test/project_doc.py --exe build/bit
 ### 2026-12-14 复验
 
 macOS arm64（Clang）、Windows x64（中文版 MSVC）和 Ubuntu 22.04 WSL x64（GCC）使用同一份运行时源码，标识为 `268dbc0a6f4f`。三端均通过路径、UTF-8 解码、目录枚举和 `projtest` 的 JIT 与原生 `-O0/-O2` 对照，借用负例、命令行路径、工程清单与锁、测试选择、独立 LSP 和 `bit doc` 回归也通过。WSL 在 Linux 文件系统上实际创建了非 UTF-8 工程名和测试文件名。macOS 本地打包后，用包内的 `projtest` 验证 SQLite 工程，结果为两项通过。此次未生成托管候选。
+
+### 2026-12-14 源文件名复审
+
+在 POSIX 上，编译 `one\two.goose` 时，原先的 `src_file()` 返回 `two.goose`，`embed_file("data")` 会选中同目录下的 `one\data`。默认构建目标也会与 `two.goose` 的产物重名。对照 [Go 1.25 filepath](https://github.com/golang/go/blob/go1.25.0/src/path/filepath/path.go#L5) 和 [CPython 3.14 posixpath](https://github.com/python/cpython/blob/v3.14.0/Lib/posixpath.py#L86)，驱动、源码位置、嵌入资源和 JIT 栈统一按宿主分隔符取目录及文件名。POSIX 上依赖旧截断结果的脚本可以用 `bit build -o` 显式指定产物名称。Windows 保留两种分隔符。
+
+复验时还发现重复生成内容相同的运行时头文件会导致下一次构建重新编译驱动。参照 [CMake 4.1 configure_file](https://cmake.org/cmake/help/v4.1/command/configure_file.html)，生成器在内容相同时保留时间戳。内容有变时复用缓存设置的同目录临时文件写入和替换逻辑，检查写入、关闭和替换结果。[命令行回归](../../test/cli_paths.py)在隔离目录核对同名资源、原有相邻程序、重复生成、修复过期内容和替换失败后的清理。

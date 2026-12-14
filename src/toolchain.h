@@ -112,11 +112,6 @@ inline string Hex8(const string &s) {
     return buf;
 }
 
-inline string BaseName(const string &path) {
-    auto pos = path.find_last_of("/\\");
-    return pos == string::npos ? path : path.substr(pos + 1);
-}
-
 inline string LowerNoExe(string name) {
     for (auto &c : name) c = (char)tolower((unsigned char)c);
     if (name.size() > 4 && name.compare(name.size() - 4, 4, ".exe") == 0)
@@ -147,6 +142,27 @@ inline std::error_code RenamePath(const string &from, const string &to) {
             }
         #endif
         return ec;
+    }
+}
+
+// Use an exclusive sibling so a failed write (including ENOSPC on close)
+// leaves the previous file intact. A probe only tests the write and removes
+// its own temporary file. Serialize read-modify-write operations separately.
+inline void ReplaceFileContents(const string &path, const string &text, bool probe = false) {
+    auto tmp = cat(path, ".", (long long)chrono::steady_clock::now().time_since_epoch().count(), ".tmp");
+    auto file = fopen(tmp.c_str(), "wbx");
+    if (!file) throw CompileError { cat("cannot create temporary file for ", path, ": ", strerror(errno)) };
+    int error = 0;
+    if (fwrite(text.data(), 1, text.size(), file) != text.size()) error = errno ? errno : EIO;
+    if (fclose(file) && !error) error = errno ? errno : EIO;
+    std::error_code ec;
+    if (error) ec = error_code(error, generic_category());
+    else if (probe) filesystem::remove(filesystem::path(tmp), ec);
+    else ec = RenamePath(tmp, path);
+    if (ec) {
+        std::error_code ignored;
+        filesystem::remove(filesystem::path(tmp), ignored);
+        throw CompileError { cat("cannot save ", path, ": ", ec.message(), " (error ", ec.value(), ")") };
     }
 }
 

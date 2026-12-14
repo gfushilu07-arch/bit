@@ -250,9 +250,27 @@ inline bool LoadFile(const string &path, string &dest) {
     return ok;
 }
 
+// Source paths come from the host. Only portable manifest entries and
+// test selectors unconditionally recognize both separators.
+#ifdef _WIN32
+inline constexpr string_view HostSeparators = "/\\";
+#else
+inline constexpr string_view HostSeparators = "/";
+#endif
+
+inline string DirOf(const string &path) {
+    auto pos = path.find_last_of(HostSeparators);
+    return pos == string::npos ? "" : path.substr(0, pos + 1);
+}
+
+inline string BaseName(const string &path) {
+    auto pos = path.find_last_of(HostSeparators);
+    return pos == string::npos ? path : path.substr(pos + 1);
+}
+
 // A path's file name without its directory and extension.
 inline string PathStem(const string &path) {
-    auto base = path.substr(path.find_last_of("/\\") + 1);
+    auto base = BaseName(path);
     auto dot = base.find_last_of('.');
     return dot == string::npos ? base : base.substr(0, dot);
 }

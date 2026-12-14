@@ -29,11 +29,11 @@ inline int ShaderStageOf(const string &path) {
 // Where embed_shader(`lit`) in the file `from` finds its shader: relative to
 // that file's directory, the way `import .x` resolves, unless absolute.
 inline string EmbeddedShaderPath(const string &from, string_view lit) {
-    auto absolute = (!lit.empty() && (lit[0] == '/' || lit[0] == '\\')) ||
-                    (lit.size() > 1 && lit[1] == ':');
-    if (absolute) return string(lit);
-    auto pos = from.find_last_of("/\\");
-    return cat(pos == string::npos ? string() : from.substr(0, pos + 1), lit);
+    if (!lit.empty() && HostSeparators.find(lit.front()) != string_view::npos) return string(lit);
+#ifdef _WIN32
+    if (lit.size() > 1 && lit[1] == ':') return string(lit);
+#endif
+    return cat(DirOf(from), lit);
 }
 
 // The blob (src/gfx_blob.h) for the GLSL `source` of a shader for

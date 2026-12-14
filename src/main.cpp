@@ -82,11 +82,6 @@ const char *CompilerVersion();
 const char *SunbitVersion();
 const char *GooseBaseline();
 
-string DirOf(const string &path) {
-    auto pos = path.find_last_of(HostSeparators);
-    return pos == string::npos ? "" : path.substr(0, pos + 1);
-}
-
 string ExePath(const char *argv0);
 
 static bool FileExists(const string &path) {
@@ -914,10 +909,12 @@ void GenRuntimeHeader(const char *exe) {
     }
     out += "};\n\n}  // namespace goose\n";
     auto path = cat(dir, "../runtime_inline.h");
-    auto f = fopen(path.c_str(), "wb");
-    if (!f) throw CompileError { cat("cannot write ", path) };
-    fwrite(out.data(), 1, out.size(), f);
-    fclose(f);
+    string previous;
+    if (LoadFile(path, previous) && previous == out) {
+        printf("unchanged %s (%d bytes)\n", path.c_str(), (int)out.size());
+        return;
+    }
+    ReplaceFileContents(path, out);
     printf("wrote %s (%d bytes)\n", path.c_str(), (int)out.size());
 }
 
@@ -2530,8 +2527,7 @@ int Main(int argc, char **argv) {
         filename = file;
         outfile = outname;
         if (multitest && !outfile.empty()) {
-            auto base = file.substr(file.find_last_of("/\\") + 1);
-            auto stem = base.substr(0, base.find_last_of('.'));
+            auto stem = PathStem(file);
             for (auto pos = outfile.find('%'); pos != string::npos;
                  pos = outfile.find('%', pos + stem.size()))
                 outfile.replace(pos, 1, stem);
