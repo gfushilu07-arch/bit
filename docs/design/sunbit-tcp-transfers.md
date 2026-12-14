@@ -48,3 +48,7 @@ python3 bench/async_io/countctl.py --exe build/bit --before 16c9737f --runs 11
 | JIT 耗时（毫秒） | 60.909 | 63.310 |
 
 两层帧各减少 12,150 字节。该组进程耗时没有显示出提速。这次测量只覆盖 macOS arm64，未生成跨平台候选。
+
+### 2026-12-14 复审
+
+对照 [libuv 1.53.0 流接口](https://github.com/libuv/libuv/blob/v1.53.0/docs/src/stream.rst#L182)、[Go 1.25 对异常写入量的处理](https://github.com/golang/go/blob/go1.25.0/src/io/io.go#L427)和本仓库文件写回收路径，用测试驱动模拟四字节请求回报五字节。原先定长读在复制时越界，完整写将错误数量当作零进度。现在[运行时](../../src/runtime/runtime_task_io.h)在收取结果时按本次提交的长度检查。读端拒收异常的一段，写端对超额或自相矛盾的数量报告进度未知。两端均返回 `-EIO`，先前已确认的前缀仍可用。真实负错误码与零进展语义不变。该情形由可控驱动注入，未在 libuv 实际连接上观测到。

@@ -302,7 +302,7 @@ async fn writing_all<B>(domain: u64, id: u64, data: B, size: i64) -> WriteAllRes
             if unknown == 0 { progress = Progress.Known { count: sent }; }
             return WriteAllResult.WriteError { code: n, confirmed: sent, progress: progress };
         }
-        if n == 0 || n > request { return WriteAllResult.NoProgress { count: sent }; }
+        if n == 0 { return WriteAllResult.NoProgress { count: sent }; }
         sent += n;
         if sent < size {
             let reason = task::cancel_reason();

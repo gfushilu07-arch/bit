@@ -81,7 +81,24 @@ async fn script() -> bool {
             }
             let part = await net::read_exact<u8[4]>(peer);
             match part.status {
-                ReadError e => { return e.code == -56 && part.count == 2 && part.bytes[..2] == "xy"; },
+                ReadError e => { assert(e.code == -56 && part.count == 2 && part.bytes[..2] == "xy"); },
+                _ => { return false; },
+            }
+            let invalid = await net::read_exact<u8[4]>(peer);
+            match invalid.status {
+                ReadError e => { assert(e.code < 0 && invalid.count == 2 && invalid.bytes[..2] == "xy"); },
+                _ => { return false; },
+            }
+            match await net::read_some(peer) {
+                ReadError e => { assert(e.code < 0); },
+                _ => { return false; },
+            }
+            match await net::write_all(peer, "qrst") {
+                WriteError e => { assert(e.code < 0 && e.confirmed == 2 && e.progress == net::Progress.Unknown); },
+                _ => { return false; },
+            }
+            match await net::write_some(peer, "abcd") {
+                WriteError e => { return e.code < 0 && e.progress == net::Progress.Unknown; },
                 _ => { return false; },
             }
         },

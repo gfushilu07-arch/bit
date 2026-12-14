@@ -1628,7 +1628,7 @@ return `WriteAllResult` after the await.
 | --- | --- |
 | `Written` | The local transport accepted all `count` bytes. Peer receipt is a separate protocol concern. |
 | `WriteError` | `code` is the raw error. `confirmed` bytes were accepted. `progress` is either the exact total `Known(count)` or `Unknown` if the last submission may have sent more. Never replay an uncertain suffix automatically. |
-| `NoProgress` | A nonempty request returned zero or an invalid count. The loop stopped at the last confirmed `count`. |
+| `NoProgress` | A nonempty request returned zero. The loop stopped at the last confirmed `count`. |
 | `Interrupted` | Cancellation met a committed short write. Observe `count` and `reason` synchronously. Cancellation continues at the next checkpoint. |
 | `InvalidSize` | The slice exceeds the chosen capacity. No write was submitted. |
 
@@ -1637,6 +1637,10 @@ read lengths return `InvalidSize` without reading. Each host request is at
 most 4096 bytes, even for larger arrays. Choose a bounded frame size or send
 a stream in blocks. A larger N also increases task storage. `read_some`
 and `write_some` remain available for a single operation.
+
+If a backend reports more bytes than requested, the runtime returns a
+read or write error with code `-EIO`. A contradictory write count leaves
+progress unknown. Only previously confirmed bytes count toward the prefix.
 
 A deadline covers the enclosing async scope. A cancelled wait propagates
 `task::Outcome.Cancelled` with reason `task::REQUESTED` or `task::DEADLINE`.

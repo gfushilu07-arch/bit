@@ -217,6 +217,9 @@ GS_API int64_t gs_io_read_take(void *bytes) {
     gs_task_slot *s = gs_task_lookup(gs_tasks.current);
     if (!s || !s->io || s->io->opening || s->io->request) abort();
     int64_t n = s->io->result;
+    /* A short final frame can request much less than the host buffer.
+       Reject an inconsistent completion before exposing any of its bytes. */
+    if (s->io->net.kind == GS_NET_READ && n > s->io->net.size) n = -EIO;
     if (n > (int64_t)sizeof s->io->bytes) abort();
     if (n > 0) memcpy(bytes, s->io->bytes, (size_t)n);
     gs_io_dispose(s);
@@ -330,6 +333,11 @@ GS_API int64_t gs_net_finish(uint8_t *unknown) {
     if (!job || !job->io || job->io->request) abort();
     int64_t result = job->io->result;
     *unknown = job->io->net.unknown_progress;
+    if (job->io->net.kind == GS_NET_WRITE && result >= 0 &&
+        (*unknown || result > job->io->net.size)) {
+        result = -EIO;
+        *unknown = 1;
+    }
     gs_io_dispose(job);
     return result;
 }

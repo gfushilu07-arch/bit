@@ -13,7 +13,7 @@ static int cancelled, live, scripted, step;
 static void *start(gs_io_completion cb) { complete = cb; return &live; }
 static void stop(void *host) { if (host != &live || live || pending) abort(); }
 static void close_peer(void *socket) {
-    if (socket != &live || !live || pending || (scripted && step != 10)) abort();
+    if (socket != &live || !live || pending || (scripted && step != 16)) abort();
     live = 0;
 }
 static void cancel(void *req) { if (!pending || req != pending || cancelled) abort(); cancelled = 1; }
@@ -51,10 +51,21 @@ static int64_t submit(void *host, uint64_t d, uint64_t j, uint64_t n, gs_net_ope
             op->committed = results[i] > 0 || op->unknown_progress;
             return results[i];
         }
-        if (op->kind != GS_NET_READ || i > 9 || op->size != (i == 8 ? 4u : 2u)) abort();
-        if (i == 9) return -56;
-        memcpy(op->bytes, "xy", 2);
-        return 2;
+        if (i < 13) {
+            if (op->kind != GS_NET_READ) abort();
+            if (i == 12) return 4097;
+            if (op->size != (i % 2 ? 2u : 4u)) abort();
+            if (i == 9) return -56;
+            if (i == 11) return 3; /* more than the remaining two bytes */
+            memcpy(op->bytes, "xy", 2);
+            return 2;
+        }
+        if (i > 15 || op->kind != GS_NET_WRITE || op->size != (i == 14 ? 2u : 4u)) abort();
+        op->committed = 1;
+        if (i == 13) return 2;
+        if (i == 14) return 3;
+        op->unknown_progress = 1;
+        return 1; /* a positive count cannot also be unknown */
     }
     pending = op;
     *req = op;
