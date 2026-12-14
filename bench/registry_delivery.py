@@ -70,8 +70,15 @@ def exercise(bit, work, server, count, repeats):
         if sample:
             assert peak[0] and not list(scratch.iterdir())
             row["peakTempBytes"] = peak[0]
-        if name in ("hotCheck", "offlineSearch"):
-            assert row["requests"] == 0
+        expected = {
+            "coldSearch": {lab.index.name, lab.copies[0].name},
+            "hotSearch": {lab.index.name},
+            "offlineSearch": set(),
+            "fetch": {"packindex.git"},
+            "hotCheck": set(),
+        }
+        if name in expected:
+            assert set(server.visits) == expected[name], (name, server.visits)
         if name not in ("apply", "fetch"):
             assert not row["sourceBytes"]
         if name == "fetch":
@@ -138,6 +145,13 @@ def exercise(bit, work, server, count, repeats):
         vendor=size(vendor)), samples=results)
 
 
+def validate(runs):
+    assert len({run["source"] for run in runs}) == 1
+    for query in ("coldSearch", "hotSearch", "offlineSearch"):
+        starts = {row["git"] for run in runs for row in run["samples"][query]}
+        assert len(starts) == 1 and min(starts) > 0, (query, starts)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
@@ -158,5 +172,9 @@ if __name__ == "__main__":
             work = Path(tmp).resolve()
             with fixture(work) as server:
                 data["runs"].append(exercise(bit, work, server, count, opts.repeat))
-        assert len({run["source"] for run in data["runs"]}) == 1
-        opts.output.write_text(json.dumps(data, indent=2) + "\n")
+    validate(data["runs"])
+    # A failed larger run must not leave a partial report in place of the previous baseline.
+    with TemporaryDirectory(dir=opts.output.parent) as tmp:
+        report = Path(tmp) / "results.json"
+        report.write_text(json.dumps(data, indent=2) + "\n")
+        report.replace(opts.output)

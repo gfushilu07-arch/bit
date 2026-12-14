@@ -6,6 +6,8 @@
 
 在隔离工程中，`packstat` 和 `packwhere` 从不同只读索引安装了相同的 `packindex`。同样验证了 `blobput` 和 `blobget` 对 SQLite 的依赖。客户端从作者仓库直取源码。官方索引、两个副本都只保留索引历史，客户端源码流量没有经过它们。回环服务模拟三个索引站点，真实平台仍待 [SUNB-14](https://multica.ai/sunbit/issues/01a25588-e910-7871-ab01-940c11909ecf) 验证。
 
+基准逐项核对冷搜索访问主站和指定副本、热搜索仅访问主站、冷取仅访问作者。各规模和轮次的同类搜索必须有可用的 Git 进程计数且数量一致，全部通过后才替换旧报告。
+
 在 1 万条发布记录下，联网热搜索仍需确认主站，Git 调用次数没有随包数量增长。当前保留 Git 浅裸库和批量对象读取。试验中的 SQLite 表适合比较同一提交上的重复前缀查询，不能直接替代多版本排序、部分匹配或撤回核验。未把 SQLite 加入 `bit` 的依赖。
 
 ## 从源码复验
@@ -20,7 +22,11 @@ python3 -I test/registry_handoff.py --exe build/bit --handoff "$work/apps"
 python3 -I bench/registry_delivery.py --exe build/bit --output "$work/results.json"
 ```
 
-首条命令加 `--previous /完整旧工具链/bit` 可复验跨版本回退。省略时仅验证当前编译器回退到旧锁。第二条命令也可以在另一台机器执行，复制 [消费端验收脚本](../../test/registry_handoff.py) 和 `apps` 即可。交接目录只包含四个应用的入口、测试、清单、锁，以及使用方保存的两个作者 Git bundle。它与[官方索引备份](sunbit-registry-recovery.md)分开，不含编译器、签名身份或预热缓存。
+首条命令加 `--previous /完整旧工具链/bit` 可复验跨版本回退。省略时仅验证当前编译器回退到旧锁。第二条命令也可以在另一台机器执行，复制 [消费端验收脚本](../../test/registry_handoff.py) 和 `apps` 即可。交接目录只包含四个应用的入口、测试、清单、锁，使用方保存的两个作者 Git bundle 和一份覆盖这 18 个文件的 `SHA256SUMS`。它与[官方索引备份](sunbit-registry-recovery.md)分开，不含编译器、签名身份或预热缓存。
+
+发送端在原锁恢复、撤回和库存核对成功后才导出，并打印 `SHA256SUMS` 自身的 SHA-256。跨机时通过独立渠道取得该值，接收端在第二条命令末尾追加 `--expected-sha256 摘要`。不传该参数时只能发现交接内容与随附清单不一致。摘要不证明发布者身份。旧演练目录缺少清单时请重新导出。
+
+接收端只复制约定路径到临时目录，先验摘要，再从两个独立的 [Git 2.52.0 bundle](https://github.com/git/git/blob/v2.52.0/Documentation/git-bundle.adoc) 恢复作者仓库。逐工程锁定冷取，禁用 Git 传输后构建应用、检查 `--help` 中的命令名，并分别核对两种后端的测试汇总。最后再验 18 份输入。CI 另对合法锁追加空白，要求在冷取前拒绝。
 
 ### 交付与回退
 

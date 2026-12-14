@@ -178,7 +178,12 @@ jobs:
             delivery=$(mktemp -d)
             python -I test/registry_delivery.py --exe "$compiler" --handoff "$delivery/apps"
             python -I test/registry_handoff.py --exe "$compiler" --handoff "$delivery/apps"
-            python -I bench/registry_delivery.py --exe "$compiler" --sizes 100 --repeat 1 --output "$delivery/sample.json"
+            printf '\n' >> "$delivery/apps/packstat/bit.lock"
+            if python -I test/registry_handoff.py --exe "$compiler" --handoff "$delivery/apps" 2>"$delivery/error"; then
+              exit 1
+            fi
+            grep -F 'handoff inputs differ from SHA256SUMS' "$delivery/error"
+            python -I bench/registry_delivery.py --exe "$compiler" --sizes 12 100 --repeat 1 --output "$delivery/sample.json"
           fi
           python test/cache_dir.py --exe "$compiler"
           python test/project_cache.py --exe "$compiler"

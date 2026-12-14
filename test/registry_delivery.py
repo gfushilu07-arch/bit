@@ -1,6 +1,7 @@
 """From signed Git publication to four independent applications over loopback HTTPS."""
 import argparse
 import filecmp
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "test"))
 from registry_lab import Registry
+from registry_handoff import PAIRS, checksums, inputs
 from registry_https import fixture
 from registry_mirrors import WIDTH_TEST, manifest
 from setup_sqlite_projects import CONTRACT
@@ -99,12 +101,12 @@ def install(lab, name, package, oid, head, site):
     assert all(node[k] == v for k, v in item.items() if k != "requires"), node
     definition(bit, app, local, package, oid)
     for mode in ("--jit", "--native"):
-        assert "1 passed" in lab.run(bit, "test", *LOCKED, mode, cwd=app, scope=local)
+        assert lab.run(bit, "test", *LOCKED, mode, cwd=app, scope=local).splitlines()[-1:] == ["1 passed, 0 failed"]
     if name == "packstat":
         lab.run(bit, "vendor", *LOCKED, cwd=app, scope=local)
         clean = offline(lab.client("vendored"))
         lab.run(bit, "check", "--vendored", cwd=app, scope=clean)
-        assert "1 passed" in lab.run(bit, "test", "--vendored", cwd=app, scope=clean)
+        assert lab.run(bit, "test", "--vendored", cwd=app, scope=clean).splitlines()[-1:] == ["1 passed, 0 failed"]
     elif package == "sqlite":
         lab.run(bit, "vendor", *LOCKED, cwd=app, scope=local, error=b"native package sqlite.build")
     assert not server.visits and state(app) == saved
@@ -141,7 +143,7 @@ def scopes(lab, first, newer):
     lab.run(lab.bit, "lock", cwd=case, scope=env)
     graph = json.loads((case / "bit.lock").read_bytes())
     assert not graph["application"]["packages"] and graph["tests"]["packages"][0]["commit"] == first
-    assert "1 passed" in lab.run(lab.bit, "test", *LOCKED, cwd=case, scope=offline(env))
+    assert lab.run(lab.bit, "test", *LOCKED, cwd=case, scope=offline(env)).splitlines()[-1:] == ["1 passed, 0 failed"]
     # A path dependency has its own source requirement for the direct package.
     (case / "local").mkdir()
     mid = case / "local/mid.goose"
@@ -212,7 +214,7 @@ def upgrades(lab, client, previous):
     local = offline(env)
     for compiler, cache in rollback:
         lab.run(compiler, "check", *LOCKED, cwd=app, scope=cache)
-        assert "1 passed" in lab.run(compiler, "test", *LOCKED, "--jit", cwd=app, scope=cache)
+        assert lab.run(compiler, "test", *LOCKED, "--jit", cwd=app, scope=cache).splitlines()[-1:] == ["1 passed, 0 failed"]
         assert state(app) == original
     print("Explicit 1.4.2 applied, incompatible 1.6.0 refused, 1.4.0 restored",
           lab.run(previous, "version") if previous else "(current toolchain only)")
@@ -234,7 +236,7 @@ def upgrades(lab, client, previous):
     server.offline.add("packindex.git")
     lab.run(lab.bit, "fetch", "--locked", cwd=app, scope=lab.client("absent"), error=first.encode())
     server.visits.clear()
-    assert "1 passed" in lab.run(lab.bit, "test", *LOCKED, cwd=app, scope=local)
+    assert lab.run(lab.bit, "test", *LOCKED, cwd=app, scope=local).splitlines()[-1:] == ["1 passed, 0 failed"]
     assert not server.visits and state(app) == original
     return good, bad
 
@@ -242,28 +244,35 @@ def upgrades(lab, client, previous):
 def exercise(bit, work, server, previous, handoff):
     lab = Registry(bit, work, server)
     clients, sources = {}, {}
-    pairs = {"packindex": ("packstat", "packwhere"), "sqlite": ("blobput", "blobget")}
-    for package in pairs:
+    for package in PAIRS:
         oid = sources[package] = lab.author(package, "1.4.0")
         head = lab.submit(package, "1.4.0", oid)
     lab.sync(head)
-    for package, names in pairs.items():
+    for package, names in PAIRS.items():
         for site, name in enumerate(names):
             clients[name] = install(lab, name, package, sources[package], head, site)
         assert clients[names[0]][2] == clients[names[1]][2]
     outputs(lab, clients)
     if handoff:
-        # Consumer-controlled transfer, deliberately outside the index and its backup.
-        handoff.mkdir()
-        for name, (app, _, _) in clients.items():
-            (handoff / name / "tests").mkdir(parents=True)
-            contract = "tests/width_test.goose" if name in pairs["packindex"] else CONTRACT
-            for rel in ("bit.project", "bit.lock", "main.goose", contract):
-                shutil.copyfile(app / rel, handoff / name / rel)
-        for package in pairs:
-            lab.git(work / (package + ".git"), "bundle", "create", handoff / (package + ".bundle"), "refs/heads/main")
+        # Capture 1.4.0 before the author advances main. Export only after rollback passes.
+        if handoff.exists():
+            raise FileExistsError(handoff)
+        for package in PAIRS:
+            lab.git(work / (package + ".git"), "bundle", "create", work / (package + ".bundle"), "refs/heads/main")
     good, bad = upgrades(lab, clients["packstat"], previous)
     lab.check_inventory(*sources.values(), good, bad)
+    if handoff:
+        with TemporaryDirectory(dir=handoff.parent) as tmp:
+            stage = Path(tmp) / "apps"
+            for rel in inputs():
+                (stage / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(work / rel, stage / rel)
+            receipt = checksums(stage)
+            (stage / "SHA256SUMS").write_bytes(receipt)
+            if handoff.exists():
+                raise FileExistsError(handoff)
+            stage.rename(handoff)
+            print("SHA256SUMS", hashlib.sha256(receipt).hexdigest())
     print("Withdrawal, empty cache, unavailable author, warm rollback and main-only object inventories passed")
 
 
