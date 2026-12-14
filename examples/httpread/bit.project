@@ -1,0 +1,4 @@
+format = 1;
+name = "httpread";
+entry = "main.goose";
+paths = [["http1", "../http1"]];

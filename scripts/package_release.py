@@ -22,6 +22,8 @@ directory:
   examples/projtest/    offline multi-project test runner
   examples/tlsecho/     verified TLS path package, optional backend and echo client
   examples/tlsprobe/    independent raw client of the same TLS package
+  examples/http1/       incremental HTTP/1.1 GET response parser and offline tests
+  examples/httpread/    independent file-based consumer of the HTTP package
   examples/dbtables/    read-only SQLite client and its platform library mappings
   examples/blobput/     transactional writer and scoped SQLite path package
   examples/blobget/     independent read-only consumer of the same package
@@ -259,7 +261,9 @@ def stage_release(build, config, exe, suffix, out):
                 "scripts/check_registry.py", "scripts/registry-review.yml",
                 "scripts/public_registry_pre_receive.py", "scripts/verify_registry_restore.py"):
         copy_file(REPO_ROOT / rel, out / rel)
-    for name in (*EXAMPLE_PROGRAMS, "filescan", "tcp-loopback", "filecopy", "countd", "countctl", "dbtables", "packstat", "packwhere", "sumcheck", "projtest", "tlsecho", "tlsprobe", "blobput", "blobget"):
+    for name in (*EXAMPLE_PROGRAMS, "filescan", "tcp-loopback", "filecopy", "countd", "countctl",
+                 "dbtables", "packstat", "packwhere", "sumcheck", "projtest", "tlsecho", "tlsprobe",
+                 "http1", "httpread", "blobput", "blobget"):
         copy_tracked(f"examples/{name}", out)
     collect_licenses(REPO_ROOT / "third_party", out / "licenses")
 

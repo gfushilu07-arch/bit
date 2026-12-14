@@ -177,6 +177,7 @@ jobs:
           python test/process_capture.py --exe "$package/bit$suffix"
           python test/safety_boundaries.py --exe "$package/bit$suffix"
           python test/projtest_cli.py --exe "$package/bit$suffix" --project "$package/examples/projtest"
+          python test/http1_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           python test/sqlite_batch_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           cmake -S "$package/examples/tlsecho/backend" -B tls-pilot -DCMAKE_BUILD_TYPE=Release
           cmake --build tls-pilot --target sunbit_tls --config Release --parallel 4
