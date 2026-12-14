@@ -82,6 +82,8 @@ Git 2.51 的 [insteadOf](https://github.com/git/git/blob/v2.51.0/Documentation/c
 
 整个取回操作沿用规范 URL 和提交号对应的文件锁。每个镜像尝试使用独立目录，下一次持锁的进程会清理中断留下的临时目录。子仓库的 Git 数据随工作树一起移动，避免保存指向临时位置的绝对路径。根入口和全部子模块通过验证才整体改名。已有缓存命中时只核对检出内容，移除镜像配置也可继续离线使用。普通 Git 原有的子模块检出保留原流程。
 
+复审时用 [Git 2.52.0 的 `absorbgitdirs`](https://github.com/git/git/blob/v2.52.0/Documentation/git-submodule.adoc) 迁移子模块元数据。原实现从首个子模块的 `.git` 类型推断检出方式，迁移后改写孙模块 origin 仍会通过离线检查。现在按该层 gitlink 对应的已提交地址选择校验方式。可用规范 HTTPS 表达的整层逐个检查 origin，接受内嵌目录和 Git 管理的 gitfile。普通检出中含其他协议的层仍使用 Git 的递归状态校验。回归先只迁移内层，再迁移整棵树，最后改变内层来源，两个合法状态均应离线通过，来源不符应报检出已修改。
+
 [本地验收程序](../../test/registry_fetch.py)在回环 HTTPS 服务上生成带版本的索引、来源和只读测试副本。执行 `python3 -I test/registry_fetch.py --exe build/bit`。除同名标签、跨对象格式失败、两级子模块及并发中断外，还从独立语言服务请求定义，并对离线交付目录重复验证。使用 [Git Trace2](https://git-scm.com/docs/api-trace2) 统计由 `bit` 直接启动的 Git 进程，排除 Git 自己启动的助手。请求数取自测试服务收到的实际 GET 和 POST，不含建立 TLS 隧道。
 
 2026-12-14 在 macOS arm64（Git 2.52.0）、Windows x64（Git 2.49.0.windows.1）和 WSL Linux x64（Git 2.34.1）用同一份单包样例测得以下结果。先创建锁，再让索引与源码主站不可用。冷取时第一个副本含所需对象。此表不包含子模块和重试成本。

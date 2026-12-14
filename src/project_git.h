@@ -133,18 +133,20 @@ inline bool VerifyGitCheckout(const string &git, const string &dir, const Packag
     vector<GitLink> links;
     if (!OrdinaryGitIndex(entries, oid.size(), &links)) return false;
     if (links.empty()) return true;
-    // Mirror children are embedded repositories. Ordinary submodule update
-    // creates gitfiles instead and keeps its existing recursive checks below.
-    std::error_code ec;
-    if (stage || depth || (MirrorUrl(s.url) &&
-            filesystem::is_directory(cat(dir, "/", links.front().path, "/.git"), ec))) {
-        if (depth >= 32) throw CompileError { "mirror submodule nesting exceeds 32 levels" };
-        auto urls = SubmoduleUrls(git, dir, s.url);
+    // Git can absorb embedded .git directories into the parent at any time.
+    // Select verification from the pinned URLs, never from the storage layout.
+    map<string, string> urls;
+    bool verify_urls = stage || MirrorUrl(s.url);
+    if (verify_urls) {
+        urls = SubmoduleUrls(git, dir, s.url);
         string missing;
         for (auto &link : links) {
             auto &url = urls[link.path];
-            if (!MirrorUrl(url))
-                throw CompileError { "submodule requires an unambiguous HTTPS URL in .gitmodules" };
+            if (!MirrorUrl(url)) {
+                if (stage) throw CompileError { "submodule requires an unambiguous HTTPS URL in .gitmodules" };
+                verify_urls = false;
+                break;
+            }
             if (stage) {
                 link.rule = MirrorFor("source", url);
                 if (!link.rule)
@@ -152,6 +154,10 @@ inline bool VerifyGitCheckout(const string &git, const string &dir, const Packag
             }
         }
         if (!missing.empty()) throw CompileError { cat("missing submodule mirror rules:", missing) };
+    }
+    if (verify_urls) {
+        std::error_code ec;
+        if (depth >= 32) throw CompileError { "mirror submodule nesting exceeds 32 levels" };
         if (stage) {
             auto init = RunQuietProcess({ git, "-C", dir, "submodule", "init", "-q" });
             if (!init.started || init.code) throw CompileError { "cannot initialize submodule metadata" };
@@ -168,7 +174,8 @@ inline bool VerifyGitCheckout(const string &git, const string &dir, const Packag
                         throw CompileError { "expected an empty submodule directory" };
                     if (auto error = RenamePath(repo, child)) throw CompileError { error.message() };
                 }
-                if (!filesystem::is_directory(filesystem::symlink_status(child + "/.git", ec)) ||
+                auto metadata = filesystem::symlink_status(child + "/.git", ec);
+                if ((!filesystem::is_directory(metadata) && !filesystem::is_regular_file(metadata)) ||
                     !VerifyGitCheckout(git, child, GitPackageSource(url, link.oid), link.oid, stage, depth + 1))
                     throw CompileError { "submodule checkout differs from the pinned source" };
             } catch (const CompileError &error) {
@@ -177,6 +184,7 @@ inline bool VerifyGitCheckout(const string &git, const string &dir, const Packag
         }
         return true;
     }
+    // Ordinary Git also supports transports outside the mirror URL grammar.
     std::istringstream modules(line({ "submodule", "status", "--recursive" }));
     for (string row; std::getline(modules, row);)
         if (row.empty() || row.front() != ' ') return false;

@@ -238,8 +238,21 @@ def check(bit, work, server):
     cli("run", "--locked", "--offline", scope=offline)
     cli("vendor", "--locked", "--offline", "--output", "nested", scope=offline)
     cli("check", "--vendored=nested", scope=empty)
-    git(checkout / "sub/inner", "remote", "set-url", "origin", base + "wrong.git")
-    cli("check", "--locked", "--offline", scope=offline, error=b"modified checkout")
+
+    def changed_origin():
+        git(checkout / "sub/inner", "remote", "set-url", "origin", base + "wrong.git")
+        cli("check", "--locked", "--offline", scope=offline, error=b"modified checkout")
+        git(checkout / "sub/inner", "remote", "set-url", "origin", base + "leaf.git")
+
+    changed_origin()
+    # Git may relocate submodule metadata without changing the pinned tree.
+    git(checkout / "sub", "submodule", "absorbgitdirs")
+    assert (checkout / "sub/inner/.git").is_file()
+    cli("check", "--locked", "--offline", scope=offline)
+    git(checkout, "submodule", "absorbgitdirs")
+    assert all((checkout / path / ".git").is_file() for path in ("sub", "sub/inner"))
+    cli("check", "--locked", "--offline", scope=offline)
+    changed_origin()
     assert not visits
     print("Recursive: two explicit mappings, relative URL, pinned gitlinks, vendor and changed origin passed")
 
