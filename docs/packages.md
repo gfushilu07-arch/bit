@@ -835,6 +835,31 @@ leave a worker running and a temporary directory under `upgrade/` in the
 cache. A retry uses a fresh directory. Remove an abandoned directory only
 after its workers exit.
 
+#### Preparing an offline rollback
+
+Before adopting an update, save the application sources, manifest, lock,
+tests and the previous toolchain with its matching standard library.
+Keep the earlier toolchain's own cache available. For example, in a clean
+copy of the original project, use an absolute path for `OLD_BIT` and a
+dedicated directory for `OLD_HOME`.
+
+```sh
+(
+  set -eu
+  unset SUNBIT_CACHE_DIR
+  export SUNBIT_HOME="$OLD_HOME"
+  "$OLD_BIT" fetch --locked
+  "$OLD_BIT" check --locked --offline
+  "$OLD_BIT" test --locked --offline
+)
+```
+
+Preserve that home directory. After rollback, restore the original project
+and use the same home and executable for the two offline commands. A newer
+toolchain's cached checkout may be invisible to an earlier version.
+See the [two-library delivery and rollback exercise](design/sunbit-registry-delivery.md)
+for the tested SQLite and source-only examples.
+
 ### Exporting locked sources
 
 Use [`snapshot-039c79b`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464) or a later compatible toolchain.

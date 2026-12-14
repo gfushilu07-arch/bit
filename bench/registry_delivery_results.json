@@ -1,0 +1,545 @@
+{
+  "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+  "python": "3.14.4",
+  "sqlite": "3.53.3",
+  "git": "git version 2.52.0",
+  "bit": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build v2026.4-485-g1cdd7c36-dirty, runtime 61e1c269807b)",
+  "nodeOnPath": false,
+  "repeat": 3,
+  "runs": [
+    {
+      "records": 100,
+      "head": "be071e4edb4a78fff2af19e9ec15a6db58553595",
+      "source": "d6a0a17226446e58bb663217b6db99342a1a0940",
+      "syncMs": 1132.807,
+      "bytes": {
+        "primary": 36685,
+        "replicas": [
+          21532,
+          21532
+        ],
+        "bundle": 13553,
+        "shallow": 21308,
+        "derived": 20480,
+        "sourceCache": 31312,
+        "vendor": 3327
+      },
+      "samples": {
+        "review": [
+          {
+            "ms": 694.606,
+            "git": 31,
+            "requests": 5,
+            "indexBytes": 13301,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 667.949,
+            "git": 31,
+            "requests": 5,
+            "indexBytes": 13306,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 653.856,
+            "git": 31,
+            "requests": 5,
+            "indexBytes": 13301,
+            "sourceBytes": 0
+          }
+        ],
+        "apply": [
+          {
+            "ms": 1836.047,
+            "git": 41,
+            "requests": 11,
+            "indexBytes": 13904,
+            "sourceBytes": 1448,
+            "peakTempBytes": 42332
+          }
+        ],
+        "coldSearch": [
+          {
+            "ms": 354.706,
+            "git": 10,
+            "requests": 4,
+            "indexBytes": 13740,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 356.092,
+            "git": 10,
+            "requests": 4,
+            "indexBytes": 13745,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 364.171,
+            "git": 10,
+            "requests": 4,
+            "indexBytes": 13740,
+            "sourceBytes": 0
+          }
+        ],
+        "hotSearch": [
+          {
+            "ms": 174.778,
+            "git": 7,
+            "requests": 2,
+            "indexBytes": 283,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 178.063,
+            "git": 7,
+            "requests": 2,
+            "indexBytes": 283,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 176.532,
+            "git": 7,
+            "requests": 2,
+            "indexBytes": 283,
+            "sourceBytes": 0
+          }
+        ],
+        "offlineSearch": [
+          {
+            "ms": 56.218,
+            "git": 5,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 57.216,
+            "git": 5,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 62.539,
+            "git": 5,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          }
+        ],
+        "fetch": [
+          {
+            "ms": 458.198,
+            "git": 9,
+            "requests": 3,
+            "indexBytes": 0,
+            "sourceBytes": 1513
+          },
+          {
+            "ms": 490.684,
+            "git": 9,
+            "requests": 3,
+            "indexBytes": 0,
+            "sourceBytes": 1513
+          },
+          {
+            "ms": 479.971,
+            "git": 9,
+            "requests": 3,
+            "indexBytes": 0,
+            "sourceBytes": 1513
+          }
+        ],
+        "hotCheck": [
+          {
+            "ms": 79.354,
+            "git": 4,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 65.25,
+            "git": 4,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 168.19,
+            "git": 4,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          }
+        ],
+        "deriveMs": [
+          44.758,
+          43.089,
+          39.573
+        ],
+        "derivedQueryMs": [
+          0.262,
+          0.304,
+          0.225
+        ]
+      }
+    },
+    {
+      "records": 1000,
+      "head": "835a5c359e40c341332021d66b23e77923520cc6",
+      "source": "d6a0a17226446e58bb663217b6db99342a1a0940",
+      "syncMs": 1213.957,
+      "bytes": {
+        "primary": 225064,
+        "replicas": [
+          188022,
+          188022
+        ],
+        "bundle": 122443,
+        "shallow": 187797,
+        "derived": 131072,
+        "sourceCache": 31312,
+        "vendor": 3327
+      },
+      "samples": {
+        "review": [
+          {
+            "ms": 1094.281,
+            "git": 31,
+            "requests": 5,
+            "indexBytes": 122236,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 1030.616,
+            "git": 31,
+            "requests": 5,
+            "indexBytes": 122241,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 909.862,
+            "git": 31,
+            "requests": 5,
+            "indexBytes": 122256,
+            "sourceBytes": 0
+          }
+        ],
+        "apply": [
+          {
+            "ms": 1754.304,
+            "git": 41,
+            "requests": 11,
+            "indexBytes": 122855,
+            "sourceBytes": 1448,
+            "peakTempBytes": 346815
+          }
+        ],
+        "coldSearch": [
+          {
+            "ms": 247.298,
+            "git": 10,
+            "requests": 4,
+            "indexBytes": 122694,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 245.379,
+            "git": 10,
+            "requests": 4,
+            "indexBytes": 122694,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 244.515,
+            "git": 10,
+            "requests": 4,
+            "indexBytes": 122694,
+            "sourceBytes": 0
+          }
+        ],
+        "hotSearch": [
+          {
+            "ms": 117.099,
+            "git": 7,
+            "requests": 2,
+            "indexBytes": 283,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 115.638,
+            "git": 7,
+            "requests": 2,
+            "indexBytes": 283,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 113.645,
+            "git": 7,
+            "requests": 2,
+            "indexBytes": 283,
+            "sourceBytes": 0
+          }
+        ],
+        "offlineSearch": [
+          {
+            "ms": 41.988,
+            "git": 5,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 39.88,
+            "git": 5,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 40.121,
+            "git": 5,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          }
+        ],
+        "fetch": [
+          {
+            "ms": 303.657,
+            "git": 9,
+            "requests": 3,
+            "indexBytes": 0,
+            "sourceBytes": 1513
+          },
+          {
+            "ms": 286.032,
+            "git": 9,
+            "requests": 3,
+            "indexBytes": 0,
+            "sourceBytes": 1513
+          },
+          {
+            "ms": 291.983,
+            "git": 9,
+            "requests": 3,
+            "indexBytes": 0,
+            "sourceBytes": 1513
+          }
+        ],
+        "hotCheck": [
+          {
+            "ms": 41.823,
+            "git": 4,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 41.094,
+            "git": 4,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 40.535,
+            "git": 4,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          }
+        ],
+        "deriveMs": [
+          51.52,
+          45.283,
+          43.687
+        ],
+        "derivedQueryMs": [
+          0.147,
+          0.154,
+          0.135
+        ]
+      }
+    },
+    {
+      "records": 10000,
+      "head": "915ebfb09477e2b77c247c1cc137a9ba5a2b94db",
+      "source": "d6a0a17226446e58bb663217b6db99342a1a0940",
+      "syncMs": 1633.27,
+      "bytes": {
+        "primary": 2112707,
+        "replicas": [
+          1855911,
+          1855911
+        ],
+        "bundle": 1214332,
+        "shallow": 1855669,
+        "derived": 1249280,
+        "sourceCache": 31312,
+        "vendor": 3327
+      },
+      "samples": {
+        "review": [
+          {
+            "ms": 1639.475,
+            "git": 31,
+            "requests": 5,
+            "indexBytes": 1214788,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 1845.271,
+            "git": 31,
+            "requests": 5,
+            "indexBytes": 1214803,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 1744.993,
+            "git": 31,
+            "requests": 5,
+            "indexBytes": 1214793,
+            "sourceBytes": 0
+          }
+        ],
+        "apply": [
+          {
+            "ms": 3492.092,
+            "git": 41,
+            "requests": 11,
+            "indexBytes": 1214808,
+            "sourceBytes": 1448,
+            "peakTempBytes": 3654810
+          }
+        ],
+        "coldSearch": [
+          {
+            "ms": 336.128,
+            "git": 10,
+            "requests": 4,
+            "indexBytes": 1215241,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 409.35,
+            "git": 10,
+            "requests": 4,
+            "indexBytes": 1215216,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 371.727,
+            "git": 10,
+            "requests": 4,
+            "indexBytes": 1215196,
+            "sourceBytes": 0
+          }
+        ],
+        "hotSearch": [
+          {
+            "ms": 137.759,
+            "git": 7,
+            "requests": 2,
+            "indexBytes": 283,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 153.219,
+            "git": 7,
+            "requests": 2,
+            "indexBytes": 283,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 143.483,
+            "git": 7,
+            "requests": 2,
+            "indexBytes": 283,
+            "sourceBytes": 0
+          }
+        ],
+        "offlineSearch": [
+          {
+            "ms": 58.777,
+            "git": 5,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 49.254,
+            "git": 5,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 55.905,
+            "git": 5,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          }
+        ],
+        "fetch": [
+          {
+            "ms": 346.348,
+            "git": 9,
+            "requests": 3,
+            "indexBytes": 0,
+            "sourceBytes": 1513
+          },
+          {
+            "ms": 360.004,
+            "git": 9,
+            "requests": 3,
+            "indexBytes": 0,
+            "sourceBytes": 1513
+          },
+          {
+            "ms": 317.142,
+            "git": 9,
+            "requests": 3,
+            "indexBytes": 0,
+            "sourceBytes": 1513
+          }
+        ],
+        "hotCheck": [
+          {
+            "ms": 46.524,
+            "git": 4,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 46.794,
+            "git": 4,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          },
+          {
+            "ms": 44.09,
+            "git": 4,
+            "requests": 0,
+            "indexBytes": 0,
+            "sourceBytes": 0
+          }
+        ],
+        "deriveMs": [
+          247.086,
+          260.856,
+          260.597
+        ],
+        "derivedQueryMs": [
+          0.212,
+          0.227,
+          0.223
+        ]
+      }
+    }
+  ]
+}

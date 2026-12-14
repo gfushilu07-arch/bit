@@ -175,6 +175,10 @@ jobs:
             python -I test/registry_proposal.py --exe "$compiler"
             python -I test/registry_accept.py --exe "$compiler"
             python -I test/registry_replicas.py --exe "$compiler"
+            delivery=$(mktemp -d)
+            python -I test/registry_delivery.py --exe "$compiler" --handoff "$delivery/apps"
+            python -I test/registry_handoff.py --exe "$compiler" --handoff "$delivery/apps"
+            python -I bench/registry_delivery.py --exe "$compiler" --sizes 100 --repeat 1 --output "$delivery/sample.json"
           fi
           python test/cache_dir.py --exe "$compiler"
           python test/project_cache.py --exe "$compiler"
