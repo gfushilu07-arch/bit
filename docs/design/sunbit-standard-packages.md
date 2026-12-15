@@ -50,6 +50,8 @@
 
 ### 从 snapshot-039c79b 升级
 
+2026-12-15，四个目标分别用 [`snapshot-54c07c9` 的解包件](sunbit-v1-review.md#snapshot-54c07c9-四平台验收) 和原配标准库完成以下声明对照与样例检查。共用工程在两版使用同一份锁。使用新增模块的工程回退时要恢复旧源码。
+
 [上一候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)没有 `bit doc`。用当前查询器读取它的原配源码，固定首次核准的 759 条声明摘要。新版包含 28 个公开模块、1 个内部模块和 839 条公开声明。下表计入重载、字段、枚举分支和分支字段。两版共有的接口没有检测到声明删除或签名变化。
 
 | 模块 | 增量 | 升级与回退 |
@@ -62,7 +64,7 @@
 | `process` | 2 | 需要受管子进程时显式选择 `run_managed`。保留旧版 `run` 调用时应核对退出与清理要求。 |
 | `std` | 1 | `utf8::valid` 提供严格校验。回退时保留旧校验逻辑。 |
 
-本地 macOS arm64 使用 SHA-256 为 `33d5be6d20b9efa6f676bad23b78804a54cd4bde32c7d80c25b883e34782e82f` 的旧归档。共用工程保留旧锁，分别在新旧工具链离线检查，以 JIT 和原生的 `-O0`、`-O2` 输出 `core ok`。新接口工程用新版生成锁，旧版报 `cannot find the module path`，新版输出 `current ok`。有界记录工程在旧版报 `cannot find the module records`，新版两后端在两个优化级别均输出 `bounded ok`。日历工程在旧版报 `cannot find the module datetime`，新版输出 `calendar ok`。升级时配套替换编译器、标准库和运行时，回退时恢复旧源码与原锁。[复验命令](../testing.md)也用于 B09，四平台是否通过以对应候选的实际报告为准。
+本地 macOS arm64 使用 SHA-256 为 `33d5be6d20b9efa6f676bad23b78804a54cd4bde32c7d80c25b883e34782e82f` 的旧归档。共用工程保留旧锁，分别在新旧工具链离线检查，以 JIT 和原生的 `-O0`、`-O2` 输出 `core ok`。新接口工程用新版生成锁，旧版报 `cannot find the module path`，新版输出 `current ok`。有界记录工程在旧版报 `cannot find the module records`，新版两后端在两个优化级别均输出 `bounded ok`。日历工程在旧版报 `cannot find the module datetime`，新版输出 `calendar ok`。升级时配套替换编译器、标准库和运行时，回退时恢复旧源码与原锁。[复验命令](../testing.md)适用于后续候选，比较时应指定相应的上一版归档。
 
 ### 对照方法
 

@@ -4,15 +4,15 @@
 
 ## 源码与下载件的能力对照
 
-2026-12-15 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6) · 已验收的下载件为 [`snapshot-039c79b`](sunbit-v1-review.md#snapshot-039c79b-四平台验收)。右栏列出此后至 `1d2c1567` 的源码变化和复验边界。新候选尚待四个平台分别下载验收。
+2026-12-15 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6) · 当前候选为 [`snapshot-54c07c9`](sunbit-v1-review.md#snapshot-54c07c9-四平台验收)，本轮升级前的基线为 [`snapshot-039c79b`](sunbit-v1-review.md#snapshot-039c79b-四平台验收)。四个平台均已从下载件完成原锁工程升级和回退。归档内的文档保留打包提交时的状态，下载后的验收结果见本表和[平台日志](sunbit-v1-review.md#snapshot-54c07c9-四平台验收)。
 
-| 场景 | 已验收的下载件 | 当前源码和适用范围 |
+| 场景 | `snapshot-039c79b` | `snapshot-54c07c9` 的变化与验证范围 |
 | --- | --- | --- |
-| 建库与查接口 | 旧工具链可以消费已锁依赖，没有 `bit doc` | [工程模式](../packages.md)支持 `bit init --lib`。用 `bit doc` 查本工程或依赖，用 `bit doc --std` 离线查[标准包](sunbit-standard-packages.md)。[records](sunbit-records.md) 处理有界字节记录，[datetime](sunbit-datetime.md) 处理时间戳与固定偏移 |
-| 网络取数 | 旧候选已验证回环 TCP 和 TLS | [TCP 定长读写](sunbit-tcp-transfers.md) 支持分块传输。[getjson](../../examples/getjson/README.md) 在一个截止时间内取回 HTTPS 响应并选取顶层字段。它与 urlresolve 共用独立的 [URL 源码包](sunbit-url.md)，TLS 需要配套后端 |
-| Git 包索引 | 工程可按锁离线重建 | `bit search` 和 `bit info` 查询指定索引。[四工程交付试验](sunbit-registry-delivery.md)用本地服务模拟主站和副本。索引只保存元数据，包源码由客户端从作者仓库获取 |
+| 建库与查接口 | 旧工具链可以消费已锁依赖，没有 `bit doc` | [工程模式](../packages.md)支持 `bit init --lib`。建库与独立消费者通过源码 CI 和 macOS arm64 下载件加测。四平台下载件验证了标准库声明和原锁兼容。用 `bit doc` 查本工程或依赖，用 `bit doc --std path` 等命令离线查[标准包](sunbit-standard-packages.md)。[records](sunbit-records.md) 处理有界字节记录，[datetime](sunbit-datetime.md) 处理时间戳与固定偏移 |
+| 网络取数 | 旧候选已验证回环 TCP 和 TLS | [TCP 定长读写](sunbit-tcp-transfers.md) 支持分块传输。[getjson](../../examples/getjson/README.md) 在一个截止时间内取回 HTTPS 响应并选取顶层字段。它与 urlresolve 共用独立的 [URL 源码包](sunbit-url.md)，四平台下载件已通过带 TLS 后端的回环测试 |
+| Git 包索引 | 工程可按锁离线重建 | 源码 CI 验证 `bit search` 和 `bit info` 查询指定索引。Windows 下载件另通过长路径缓存实测。[四工程交付试验](sunbit-registry-delivery.md)用本地服务模拟主站和副本。索引只保存元数据，包源码由客户端从作者仓库获取 |
 | CLI 和文件处理 | 原锁 `logq`、`packidx` 可离线升级和回退。`filecopy` 排他创建目标 | [同步 Reader](../sunbit-spec.md) 区分 EOF、零上限和读取失败，失败时保留原缓冲区。[filecopy](sunbit-error-propagation.md) 在短写、失败和取消后报告已确认的进度 |
-| 测试与自动化 | `bit test --json` 输出格式 1，旧版 `projtest` 要求测试路径为字符串 | [新版 projtest](../../examples/projtest/README.md) 支持格式 1 的原始路径字节。[逐文件超时](../packages.md#testing-an-application) 配合 `--json=2` 可区分超时与程序主动退出 124。两版 `projtest` 均只读取格式 1 |
+| 测试与自动化 | `bit test --json` 输出格式 1，旧版 `projtest` 要求测试路径为字符串 | [新版 projtest](../../examples/projtest/README.md) 支持格式 1 的原始路径字节。[逐文件超时](../packages.md#testing-an-application) 配合 `--json=2` 可区分超时与程序主动退出 124。四平台新旧工具交叉复验了格式 1。两版 `projtest` 均只读取格式 1 |
 | 借用与清理 | 已覆盖组合句柄解包、等待和取消 | [具名函数返回](../../test/lifetimes/named_return_roots.goose) 可借用调用方持有的切片，递归中改用局部存储仍会报错。[两个 Reader 的移交](sunbit-host-bundles-and-package-scopes.md#双-reader-的冷态移交与隐式等待) 保留先解包、逐项移交的规则 |
 | C 库与 SQLite | [dbtables](../../examples/dbtables/README.md) 覆盖只读查询，`blobput` 和 `blobget` 共享路径包 | [SQLite 回调](sunbit-sqlite-scopes.md) 限制连接和语句的借用范围，分别保留操作和清理错误。[C 包生命周期](jit_backend.md#native-package-lifetime) 的验证支持显式初始化和释放，依赖头文件构造器的程序应使用原生构建 |
 | 依赖交付 | 支持格式 3 的测试依赖、签名索引、显式升级和 [vendor 离线交接](sunbit-vendor.md#sunb-50-候选验收) | [六组双路径约束实验](sunbit-dependency-cache.md#两条依赖路径的复验) 完成，继续由根清单选版。精确版本 `1.4.0` 不会因另一条路径要求 `^1.6.0` 被替换。[注册表离线恢复](sunbit-registry-recovery.md) 已验证密钥交接、撤回历史、缺失源码和原锁重建，公共服务尚未部署 |
@@ -26,7 +26,7 @@
 
 逐个读取 ZIP 和 tar.gz 中的 `bit`、`goose`、`logq`、`packidx`。四个程序各出现一次，Unix 程序须有执行权限。读取 ELF、PE 或 [Mach-O 单架构头](https://github.com/golang/go/blob/go1.25.0/src/debug/macho/macho.go)，在 macOS 实际运行前另用 `lipo` 复核。按[打包规则](../../scripts/package_release.py)比对两个驱动的内容，并核对包内外的 `logq`。这些检查不执行下载的代码。版本自报、离线构建和跨版本行为仍由目标机实测。
 
-复验采用 [`snapshot-039c79b` 的原始下载件](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)，四个归档摘要均与仓库固定值一致。将 x64 下载件改名充当 arm64 并重算清单，原有摘要检查通过，联合检查拒绝。另用[回归用例](../../test/release_rollback.py)单独替换一个程序的 CPU 类型，验证错误能定位到归档里的文件。
+先用 [`snapshot-039c79b` 的原始下载件](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)复验，四个归档摘要均与仓库固定值一致。将 x64 下载件改名充当 arm64 并重算清单，原有摘要检查通过，联合检查拒绝。另用[回归用例](../../test/release_rollback.py)单独替换一个程序的 CPU 类型，验证错误能定位到归档里的文件。
 
 [候选工作流](../../.github/workflows/release.yml) 用 [download-artifact v4](https://github.com/actions/download-artifact/blob/v4/README.md) 按运行编号取回旧包，再按平台核对仓库中固定的 SHA-256。启用 `compare_previous` 后缺少旧归档即失败。[重放命令](../testing.md#running-the-suite) 中的 `--require-reliability` 会从解包目录构建工具，并用两版 `bit` 和各自随包的 `projtest` 交叉验证同一工程。原锁、回退、报告、超时、进程清理、句柄、SQLite 和离线恢复均有独立断言。省略旧包只验证当前工具链，不能据此确认升级和回退。
 

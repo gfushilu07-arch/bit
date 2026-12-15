@@ -6,11 +6,11 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 同时通过源码 CI 和四平台下载件验收的首个 `linear` 工具链为 `snapshot-80ce965`。[候选与逐平台摘要](design/sunbit-project-packages.md#snapshot-80ce965-四平台候选验收)
 
-当前为 **0.1 阶段**，源码默认版本为 `0.1.0`，当前通过四平台验收的工具链为 [`snapshot-039c79b`](design/sunbit-v1-review.md#snapshot-039c79b-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
+Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-54c07c9`](design/sunbit-v1-review.md#snapshot-54c07c9-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
 
-[源码与下载件的能力对照](design/sunbit-0.1-workloads.md#源码与下载件的能力对照)列出本轮源码新增的具名返回借用检查、受管子进程、同步读取结果和 SQLite 作用域规则。工程测试默认仍可使用 `--json` 生成格式 1 报告。逐文件超时的机器可读结果要求显式选择 [`--json=2`](packages.md#reading-a-json-test-report)。[升级与回退边界](design/sunbit-v1-review.md#源码升级与回退边界)
+[源码与下载件的能力对照](design/sunbit-0.1-workloads.md#源码与下载件的能力对照)列出相对 `snapshot-039c79b` 新增的具名返回借用检查、受管子进程、同步读取结果和 SQLite 作用域规则。工程测试默认仍可使用 `--json` 生成格式 1 报告。逐文件超时的机器可读结果要求显式选择 [`--json=2`](packages.md#reading-a-json-test-report)。[升级与回退边界](design/sunbit-v1-review.md#源码升级与回退边界)
 
-源码中的 [`bit publish` 和 `bit yank`](packages.md#proposing-a-public-git-release-or-withdrawal) 可预检并生成 SSH 签名的 Git 提案。命令只生成审阅材料，维护者可用[索引写入工具](design/sunbit-registry-writer.md)独立复核并推进主分支。官方方案只维护索引，包源码由作者托管。工程清单、锁文件及注册表记录格式保持不变。上述候选尚未交付这些新工具。
+[`bit publish` 和 `bit yank`](packages.md#proposing-a-public-git-release-or-withdrawal) 可预检并生成 SSH 签名的 Git 提案。命令只生成审阅材料，维护者可用[索引写入工具](design/sunbit-registry-writer.md)独立复核并推进主分支。官方方案只维护索引，包源码由作者托管。工程清单、锁文件及注册表记录格式保持不变。候选已包含这些命令和索引脚本，公开服务部署另行验收。
 
 0.1 中，移动后访问、跨暂停点清理、线程消息与 C 借用分别由类型检查、执行器和外部 API 契约约束。[检查阶段与可运行的正反例](design/sunbit-safety-boundaries.md)
 
@@ -47,7 +47,7 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 | 源码与类型 | 以 Goose 的 §1–8 比较求值顺序、数据布局、线性类型、引用和函数特化。对已知不会返回的调用，Sunbit 仍按声明检查结果类型。 |
 | 存储与执行 | 采用 §9–11 的引用有效期、全程序编译和带类型消息的线程。数组改变表示时，按实际相对引用检查将要移除的长度头。 |
 | 线性资源与协程 | 池的取得和释放遵循 Goose §5.5。宿主资源要求显式移交。手动帧使用 `yields`、`receives` 和 `coro::resume`。异步任务沿用 Sunbit 的取消和清理规则。 |
-| 工具与包 | `bit` 和兼容入口 `goose` 使用同一编译器。`bit` 使用 `SUNBIT_HOME`，默认缓存为 `~/.sunbit`。工程依赖按锁文件解析。源码版可用 [`bit cache dir`](packages.md#5-the-cache) 将缓存放到其他盘，优先级为 `SUNBIT_CACHE_DIR`、持久选择、主目录。锁文件不记录缓存路径。 |
+| 工具与包 | `bit` 和兼容入口 `goose` 使用同一编译器。`bit` 使用 `SUNBIT_HOME`，默认缓存为 `~/.sunbit`。工程依赖按锁文件解析。可用 [`bit cache dir`](packages.md#5-the-cache) 将缓存放到其他盘，优先级为 `SUNBIT_CACHE_DIR`、持久选择、主目录。锁文件不记录缓存路径。 |
 
 ## 工程模式预览的兼容范围与升级 · 2026-12-03
 
@@ -78,19 +78,21 @@ bit build --locked --offline -o app
 
 提交 `bit.project`、`bit.lock` 和本仓库内的路径包。在新的检出目录运行 `bit fetch --locked`，即可使用同一份锁离线构建。要更新某个 Git 标签，运行 `bit lock --update 包名`，评审锁的差异并重跑应用。仍需支持旧工具链时，保留入口中的来源声明，继续用 `bit build main.goose`。遇到缺失的提交，从仍保有它的仓库或缓存恢复；路径包则恢复对应版本的源码。[工程命令与缓存](packages.md) · [两版对照和性能数据](design/sunbit-direction.md#m4--工程模式预览的前后版本对照)
 
-### 源码版的库工程入口
+### 库工程与标准模块
 
-`bit init --lib [--name NAME] [DIRECTORY]` 生成格式 1 的清单与锁、同名库源码和一个独立测试。库用 `bit check` 和 `bit test`，应用用自己的入口运行或构建。导入库时沿用现有的包名、源码目录和依赖规则，消费方不会继承库的测试依赖。此命令尚未通过四平台候选验收。[建库示例](packages.md#create-and-consume-a-library) · [选型与兼容性](design/sunbit-project-packages.md#独立库与消费工程)
+`snapshot-54c07c9` 已包含下列命令和标准模块。四平台解包验收覆盖标准库声明对照与原锁重建。建库、独立消费者和工程文档查询通过了源码 CI 和 macOS arm64 下载件加测，完整的四平台试用由 [SUNB-72](https://multica.ai/sunbit/issues/01a26e9f-7136-731d-95ab-3989da610d04) 跟踪。
 
-源码版 [`bit doc`](command_line.md#bit-doc) 可离线查询当前工程、应用锁里的可达依赖或单个标准库模块。命令按声明输出签名、注释和示例，支持格式 1 JSON。项目查询沿用原锁和 `--vendored` 校验。`--std` 仅展示[审定的标准库公开接口](design/sunbit-standard-packages.md#标准模块的公开接口与升级)，该筛选不改变编译器的访问检查。该命令尚未进入已验收的四平台下载件。
+`bit init --lib [--name NAME] [DIRECTORY]` 生成格式 1 的清单与锁、同名库源码和一个独立测试。库用 `bit check` 和 `bit test`，应用用自己的入口运行或构建。导入库时沿用现有的包名、源码目录和依赖规则，消费方不会继承库的测试依赖。[建库示例](packages.md#create-and-consume-a-library) · [选型与兼容性](design/sunbit-project-packages.md#独立库与消费工程)
 
-源码版 [`path` 标准库](stdlib.md#path) 提供主机路径和显式 POSIX、Windows 两种语法。拼接返回独立数组，文件名和父目录借用输入。POSIX 上传给 `--project` 的本机目录保留反斜杠和非 UTF-8 字节。清单内部和单文件重跑选择器继续接受两种分隔符，工程锁与 `projtest` 报告使用 `/` 表示层级。现有工程不需要更新原锁。新版 `projtest` 需要配套的标准库和运行时。[边界与验收](design/sunbit-path.md)
+[`bit doc`](command_line.md#bit-doc) 可离线查询当前工程、应用锁里的可达依赖或单个标准库模块。命令按声明输出签名、注释和示例，支持格式 1 JSON。项目查询沿用原锁和 `--vendored` 校验。`--std` 仅展示[审定的标准库公开接口](design/sunbit-standard-packages.md#标准模块的公开接口与升级)，该筛选不改变编译器的访问检查。
 
-源码版 [`records` 标准库](stdlib.md#records) 按 LF、CRLF 或 1 至 32 字节的字面分隔符切分分块输入。调用方的缓冲区长度限定记录净载荷。超长记录在边界处报告一次，下一次从剩余字节继续。读错误和取消由输入方处理。现有 `std`、`os` 和 `logq` 行为不变。此模块尚未进入四平台候选。[接口选择与验证](design/sunbit-records.md)
+[`path` 标准库](stdlib.md#path) 提供主机路径和显式 POSIX、Windows 两种语法。拼接返回独立数组，文件名和父目录借用输入。POSIX 上传给 `--project` 的本机目录保留反斜杠和非 UTF-8 字节。清单内部和单文件重跑选择器继续接受两种分隔符，工程锁与 `projtest` 报告使用 `/` 表示层级。现有工程不需要更新原锁。新版 `projtest` 需要配套的标准库和运行时。[边界与验收](design/sunbit-path.md)
 
-源码版 [`datetime` 标准库](stdlib.md#datetime) 用整秒和非负纳秒表示 Unix 时间戳。日历采用固定 UTC 偏移，解析 RFC 3339 的纳秒子集，格式化结果可以跨越 `await`。`datetime::now()` 读取宿主墙钟，协程期限仍要求 `task::Instant`，虚拟时钟不影响日志时间。旧版工程无需改锁。尚未进入四平台候选。[时间范围与迁移](design/sunbit-datetime.md)
+[`records` 标准库](stdlib.md#records) 按 LF、CRLF 或 1 至 32 字节的字面分隔符切分分块输入。调用方的缓冲区长度限定记录净载荷。超长记录在边界处报告一次，下一次从剩余字节继续。读错误和取消由输入方处理。现有 `std`、`os` 和 `logq` 行为不变。[接口选择与验证](design/sunbit-records.md)
 
-按 [§11.1](goose_spec.md) 解析标准库时，源码版仅使用一个目录。`--stdlib` 优先于非空的 `GOOSE_STDLIB`，自动查找选择首个含 `std.goose` 的目录。缺少模块时报错，避免在回退时混入其他版本。使用局部覆盖目录的工程应改用完整配套库。[查找顺序](command_line.md#12-environment-and-files)
+[`datetime` 标准库](stdlib.md#datetime) 用整秒和非负纳秒表示 Unix 时间戳。日历采用固定 UTC 偏移，解析 RFC 3339 的纳秒子集，格式化结果可以跨越 `await`。`datetime::now()` 读取宿主墙钟，协程期限仍要求 `task::Instant`，虚拟时钟不影响日志时间。旧版工程无需改锁。[时间范围与迁移](design/sunbit-datetime.md)
+
+按 [§11.1](goose_spec.md) 解析标准库时，编译器仅使用一个目录。`--stdlib` 优先于非空的 `GOOSE_STDLIB`，自动查找选择首个含 `std.goose` 的目录。缺少模块时报错，避免在回退时混入其他版本。使用局部覆盖目录的工程应改用完整配套库。[查找顺序](command_line.md#12-environment-and-files)
 
 ### 新工程测试与发行摘要工具的最低已验收版本
 
@@ -118,7 +120,7 @@ Sunbit C1 支持顶层手动协程。声明 `coro fn f(...) yields Y -> R`，调
 
 工作区的同步文件接口可用 `import file;` 导入。`file::open_reader(path)` 返回 `file::OpenResult`，用 `match take result` 消费命名结果。成功分支绑定一个 `linear file::Reader`，失败分支绑定宿主错误码。把 Reader 传给消费形参或从函数返回时写 `take r`。调用 `file::read_into(r, bytes, max)` 可以短借用它。每条可达出口都须移交 Reader 或执行一次关闭，`defer file::close(take r);` 可以在当前作用域登记关闭。手动协程也可接收或取得 Reader。如果仍持有它，须在暂停前登记关闭。[文件接口](../stdlib/file.goose) · [带非局部返回和循环的可执行示例](../test/stdlib/file_reader.goose) · [资源检查与限制](design/sunbit-linear-resources-and-coroutines.md#r1-同步文件原型)
 
-源码版新增 `file::read_into_checked(r, bytes, max)`，默认上限为 65536 字节，沿用 `read_into` 的短借用规则。结果类型为 `file::ReadResult`。只要成功追加了字节，即使读到文件末尾也返回 `Data`，其中 `len` 是本次追加量。正上限下没有读到数据且已到末尾才返回 `Eof`。零上限返回 `ZeroLimit`，负上限返回 `InvalidLimit`，两者都不读取文件。读取失败返回 `ReadError`，其中 `code` 保存宿主 C 运行库的错误码，无法取得时为 0。只有 `Data` 改变缓冲区。错误发生前文件位置可能已改变，重新读取完整文件应从头打开。原有 `read_into` 签名保留，零上限和 EOF 都返回 0，非法上限和读取失败都返回 -1。[示例与结果对照](stdlib.md#file) · [故障回归](../test/runtime_io.py)
+`snapshot-54c07c9` 提供 `file::read_into_checked(r, bytes, max)`，默认上限为 65536 字节，沿用 `read_into` 的短借用规则。结果类型为 `file::ReadResult`。只要成功追加了字节，即使读到文件末尾也返回 `Data`，其中 `len` 是本次追加量。正上限下没有读到数据且已到末尾才返回 `Eof`。零上限返回 `ZeroLimit`，负上限返回 `InvalidLimit`，两者都不读取文件。读取失败返回 `ReadError`，其中 `code` 保存宿主 C 运行库的错误码，无法取得时为 0。只有 `Data` 改变缓冲区。错误发生前文件位置可能已改变，重新读取完整文件应从头打开。原有 `read_into` 签名保留，零上限和 EOF 都返回 0，非法上限和读取失败都返回 -1。[示例与结果对照](stdlib.md#file) · [故障回归](../test/runtime_io.py)
 
 在异步函数内，`await io::open_reader(path)` 返回与同步文件模块相同的拥有型打开结果，可直接匹配或绑定后用 `match take` 消费。调用方可直接 `await io::read_at(r, offset, max)`，按给定偏移读取已登记清理的 Reader。有效长度为 1 到 4096，默认 4096；返回 Data、Eof 或 ReadError。Data 中只有前 len 个字节是本次读取的内容。等待完成后，Reader 的顺序读取位置保持原值。取消须等宿主交还请求再执行资源清理。[定位读及其宿主契约](design/sunbit-coroutines.md#c4-已接通的文件定位读取)
 
@@ -128,7 +130,7 @@ Sunbit C1 支持顶层手动协程。声明 `coro fn f(...) yields Y -> R`，调
 
 可用 `net::listen`、`accept` 和 `connect` 在所属执行器中领取 `linear net::Listener` 或 `linear net::Socket`。在等待前登记 `defer net::close(take peer);`，读、写与半关闭直接 await。写的成功结果带有实际字节数，已提交的写遇到取消时先交付进度，随后在下个检查点传播取消。[TCP 接口及验收](design/sunbit-coroutines.md#c4-的-tcp-接口)
 
-源码版支持由套接字持有者直接等待 `net::read_exact<u8[4]>(peer)` 与 `net::write_all(peer, bytes)`。定长读保留有效前缀，区分空流与中途截断。完整写只在已知短写时发送剩余字节，进度未知时报告已确认前缀。默认容量为 4096 字节，显式指定固定数组类型可跨多个宿主请求。旧的单次读写仍可用。新接口和新版 `countctl` 需要配套的源码版编译器与标准库，工程锁格式保持不变。[标准库接口](stdlib.md#tcp-frame-transfers) · [设计与验证](design/sunbit-tcp-transfers.md)
+套接字持有者可以直接等待 `net::read_exact<u8[4]>(peer)` 与 `net::write_all(peer, bytes)`。定长读保留有效前缀，区分空流与中途截断。完整写只在已知短写时发送剩余字节，进度未知时报告已确认前缀。默认容量为 4096 字节，显式指定固定数组类型可跨多个宿主请求。旧的单次读写仍可用。新接口和新版 `countctl` 需要同一候选中的编译器与标准库，工程锁格式保持不变。[标准库接口](stdlib.md#tcp-frame-transfers) · [设计与验证](design/sunbit-tcp-transfers.md)
 
 系统服务可在真实执行器中用 `io::enable_stop()` 订阅运维停止通知，再 `await io::wait_stop()`。POSIX 支持 SIGINT/SIGTERM，Windows 支持控制台 Ctrl+C/Ctrl+Break。执行器退出时撤销订阅。四平台下载件从 `snapshot-cad2e06` 起通过此接口的停机与清理验收。[来源掩码、取消规则和宿主边界](design/sunbit-stop-notifications.md)。
 
