@@ -78,7 +78,8 @@ The projects and their local Git repositories are disposable.
 To replay a new run, download its artifacts into `dist/` with the directories
 merged. Set `VERSION` to the candidate name, `TARGET` to the matching host
 platform and `PREVIOUS` to the pinned older toolchain archive outside `dist/`.
-To check a successor to `snapshot-69be123`, use that snapshot as `PREVIOUS`.
+To check a successor to `snapshot-6196c60`, use that snapshot as `PREVIOUS`.
+To replay SUNB-82 (`snapshot-6196c60`), use `snapshot-69be123` as `PREVIOUS`.
 To replay SUNB-72 (`snapshot-69be123`), use `snapshot-54c07c9` as `PREVIOUS`.
 To replay SUNB-63 (`snapshot-54c07c9`), use `snapshot-039c79b` as `PREVIOUS`.
 The upgrade check rejects the same version even in separate directories.
@@ -94,18 +95,18 @@ works with `VERSION=snapshot-039c79b` and its original eight files and manifest.
 
 ```sh
 set -e
-python3 test/release_inventory.py --assets dist --version "$VERSION"
+python3 test/release_inventory.py --assets dist --version "$VERSION" --require-registry
 (cd dist && shasum -a 256 -c vendor-handoff.sha256)
 python3 test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
   --vendor-sha256 "$(cut -d' ' -f1 dist/vendor-handoff.sha256)" \
   --previous-archive "$PREVIOUS" --upgrade-from previous/examples \
   --countd-baseline previous/examples/countd --require-threaded-jit \
   --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
-  --require-reliability --require-applications --stdlib-report stdlib-report.txt
+  --require-reliability --require-applications --require-registry --stdlib-report stdlib-report.txt
 ```
 
-For SUNB-82 and newer packages, add `--require-registry` to **both**
-commands above that run Python. The inventory checks for complete, unique
+For SUNB-82 and newer packages, keep `--require-registry` on **both**
+Python commands above. The inventory checks for complete, unique
 registry files in all four archives. Project acceptance runs the
 [packaged drill](packages.md#running-the-packaged-registry-drill) with an
 isolated Python import path. With `--previous-archive` it also requires five

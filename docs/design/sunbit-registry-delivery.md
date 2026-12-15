@@ -21,6 +21,23 @@
 3. 在同一用户目录切换到第二个副本，确认查包访问主站和指定副本。撤回后，新工具链用不同空缓存按锁取回依赖。公共索引工程和直接 Git 工程均只访问作者。禁用 Git 传输后运行五组用例，并原生编译运行公共索引工程。空 SHA-256 索引应显示 0 个对象、0 个宽偏移、1096 字节。
 4. 恢复原镜像文件并由原工具链读回，模拟站点离线。两版对照时由旧工具链使用自己的缓存重跑五组。逐次核对清单、锁、应用源码、路径库和交付目录。每种来源的锁摘要在同一轮的三个阶段须一致。临时文件 URL 和签名会随轮次变化。
 
+### 四平台候选复验
+
+2026-12-15 · [`snapshot-6196c60` 下载](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281) · [归档摘要与架构核对](sunbit-v1-review.md#snapshot-6196c60-四平台验收) · [对照下载件 `snapshot-69be123`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590)
+
+在每台托管机器上，旧工具链、候选和回退各运行五组，合计 60 次离线检查。每种来源的三次锁摘要一致，原镜像配置已恢复。签名提案在临时主索引复核，两个副本只保存元数据。回环请求日志确认按公共索引原锁冷取时只访问作者。日志中的工具版本是本次运行环境的实测值。
+
+| 目标 | Git | Python | OpenSSH | OpenSSL | 完整日志 |
+| --- | --- | --- | --- | --- | --- |
+| windows-x64 | 2.56.1.windows.2 | 3.15.2 | OpenSSH_10.6p2 | 4.1.0 | [三阶段与锁摘要](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152392639112) |
+| linux-x64 | 2.56.1 | 3.15.2 | OpenSSH_8.9p1 | 3.0.2 | [三阶段与锁摘要](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152392639123) |
+| macos-arm64 | 2.56.1 | 3.15.2 | OpenSSH_9.9p2 | 1.1.1w | [三阶段与锁摘要](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152392639104) |
+| macos-x64 | 2.55.0 | 3.15.2 | OpenSSH_9.9p2 | 1.1.1w | [三阶段与锁摘要](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152392639040) |
+
+另用相同下载件在 Windows 11 x64 实机和 Ubuntu 22.04 WSL 各重跑 15 次，前者使用 Git 2.49.0.windows.1，后者使用 Git 2.34.1。macOS arm64 也从下载件复验了整套工程。测试未访问真实的第三方索引服务。若要回退，请恢复 `snapshot-69be123` 整套工具链和原工程、锁、镜像设置及旧缓存。Git 2.34.1 上的运营人员需保留新版副本和恢复脚本，或升级 Git。
+
+旧版能力对照基于 macOS arm64 归档。`snapshot-039c79b` 支持 `vendor`，缺少 `search`、`info`、`registry mirror`、`publish` 和 `yank`。本次比较中，最早能用原配工具和外加脚本运行五组检查的是 [`snapshot-54c07c9`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49469272440)。`snapshot-6196c60` 首次内置演练脚本。
+
 ### 本地验证范围
 
 | 运行环境 | Git / Python / OpenSSH | 已验证的组合 |
@@ -30,7 +47,7 @@
 | Windows x64 实机 | 2.49.0.windows.1 / 3.13.15 / 10.0p2 | B09 编译器与新脚本，单版。另用四工程回归验证 CRLF 升级预览 |
 | Linux x64，Ubuntu 22.04 WSL | 2.34.1 / 3.10.12 / 8.9p1 | B09 编译器与新脚本，单版。另验 SHA-1 和 SHA-256 副本与恢复 |
 
-B09 指 `snapshot-69be123`。已经包含 `search`、`info`、`registry mirror`、`publish` 和 `yank`。本轮增加包内演练和旧版 Git 适配，工程格式、命令和锁均不变。B09 的运营脚本遇到不支持 `--no-recurse` 的 Git 时，可使用支持此选项的 Git，或整套换用新工具链的运营脚本。消费者仍可保留原版编译器与缓存。新候选四平台托管验收、公开站点部署和 v1 决策分别记录。
+B09 指 `snapshot-69be123`。已经包含 `search`、`info`、`registry mirror`、`publish` 和 `yank`。本轮增加包内演练和旧版 Git 适配，工程格式、命令和锁均不变。B09 的运营脚本遇到不支持 `--no-recurse` 的 Git 时，可使用支持此选项的 Git，或整套换用新工具链的运营脚本。消费者仍可保留原版编译器与缓存。托管验收结果见上表。公开站点部署和 v1 决策分别记录。
 
 ### 验证依据
 

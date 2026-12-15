@@ -2,7 +2,7 @@
 
 2026-12-09，维护者在 [Multica SUNB-12](https://multica.ai/sunbit/issues/01a25588-dccb-7991-906a-d3d2be2ec6c7) 的四平台验收通过后决定进入 **0.1**，暂不进入 v1 稳定化。维护者希望等 Sunbit 足以承担完整的开发需求后再评议 v1。CLI、解析器和文件处理是 0.1 已有证据的起点，不作为缩小 v1 目标的决定。
 
-源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前通过四平台验收的候选为 [`snapshot-69be123`](#snapshot-69be123-四平台验收)。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
+源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前通过四平台验收的候选为 [`snapshot-6196c60`](#snapshot-6196c60-四平台验收)。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
 
 | 范围 | 本轮可复验的行为 | 需要维护者界定的边界 |
 | --- | --- | --- |
@@ -25,6 +25,37 @@
 **2026-12-15 本地复验。** 在 macOS arm64 用 `1d2c1567` 构建 `local-1d2c1567`，启用全部内建包，清空编译时标准库和 TinyCC 路径。用解包件与 `snapshot-039c79b` 交叉重建，三个原锁工程的输出和锁摘要与上次一致。两种格式的 vendor 交接工程均通过离线 JIT、原生和故障恢复，未启动 Git。另用[标准库契约检查](sunbit-standard-packages.md)对照旧版 26 个模块、759 条声明和本地版 29 个模块、839 条声明。新增模块为 `path`、`records`、`datetime`。本次四平台[归档核对](sunbit-0.1-workloads.md#候选如何复验)用的是旧候选下载件。
 
 常规编译器的基线通过后，另用全部内建模块的工具链补跑 41 个音频、图形、物理和 UI 用例，全部通过。解包件 33 个样例分别通过 JIT 和原生执行。本机 C 与 Objective-C 编译器默认的最低系统版本不同，重打包时将 SDL 的 Objective-C 目标设为本机的 macOS 27.0，两个驱动的字节均未变化。此结果只覆盖当前主机。
+
+## snapshot-6196c60 四平台验收
+
+2026-12-15 · [SUNB-82](https://multica.ai/sunbit/issues/01a26eb8-a2d6-7d28-8fdf-27f37f62ad5d) · [源码 6196c603](https://github.com/gfushilu07-arch/sunbit/commit/6196c603d812ee28478593915583860b7198dcf0) · [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498893703) · [候选归档和 SHA256SUMS](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281)
+
+同一提交通过五项源码检查和九项候选检查。手动工作流跳过正式发布。对照工具链为 [`snapshot-69be123`](#snapshot-69be123-四平台验收)。两个版本的 29 个标准模块和标准模块目录逐字节相同，公开声明均为 839 条。
+
+下载后先核对 GitHub 外层归档。解包后，按下表验证工具链归档，按下面的清单验证独立程序。`SHA256SUMS` 自身的 SHA-256 为 `1ab2ce13a7cf1bfcaa4f52b20237fa3b5dc8db21fc32a8114bec5f36af6ba155`。四个目标上的 `bit`、`goose`、`logq`、`packidx` 架构符合标注，独立 `logq` 与包内副本相同。每个目标抽查的 158 个文件均与提交一致。
+
+| 目标 | C 编译器 | SQLite 版本整数 | 工具链归档 SHA-256 | 平台日志 |
+| --- | --- | --- | --- | --- |
+| windows-x64 | MSVC 19.44.35230.0 | 3053004 | `28df71889806fe8043008c6e50bf2ab2cbe0f7ef0fa861659ceae5f1dfbb0a3b` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152383997538) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152392639112) |
+| linux-x64 | GNU 11.4.0 | 3037002 | `8fbcf56a1b105f9b3f81b6327fc70ed06579cab03cdc17af9c537399a64980db` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152383997758) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152392639123) |
+| macos-arm64 | AppleClang 17.0.0.17000013 | 3043002 | `9e96bbca97f6bbc9325eaba27542b60e58ec30d5d0edb53422ae54d7e012866f` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152383997933) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152392639104) |
+| macos-x64 | AppleClang 17.0.0.17000013 | 3043002 | `bccd6c80e5aa36e9476b53afaf08191023108e4157159a2d0499fb7527df119f` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152383997271) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281/job/152392639040) |
+
+<details>
+<summary>独立 logq 下载件的 SHA-256</summary>
+
+```text
+a71085995cb26ca6bf950994757ed72086d263b2330527427f7a594edcc2a00e  logq-snapshot-6196c60-windows-x64.exe
+b15ae3536b02b61ff78da4fb91c50fa2de6a320857b1d637d2da8943741b8e77  logq-snapshot-6196c60-linux-x64
+3d52b71d200e8c1d76b12fe7dce8ebe9ad5db7de2b6ec265a165d12a06273bcb  logq-snapshot-6196c60-macos-arm64
+332d3ebbf31ea8576c523ed1f4db56dc1e07cad9b27930fb48b1f5d841e7e9b7  logq-snapshot-6196c60-macos-x64
+```
+
+</details>
+
+[包索引验收与工具版本](sunbit-registry-delivery.md#四平台候选复验)记录了无 Node.js 环境下的签名、镜像切换、撤回后冷取和原锁回退。每个平台验收五种来源和三个阶段。标准工程另验 `logq` 的 1、0，`packidx` 的 12、439 和 `countd` 的 0、16、257 与 `STOP 3 0`。Linux 生成的交接包摘要为 `7ebd400fc0eaaabe69302739b00ebb1b5c41edb5f644b9d1e896a76f9a9e6ea3`，格式 1 和 3 的交付目录检查均未启动 Git。
+
+macOS arm64 使用下载件另做完整工程复验。托管 macOS x64 跳过了样例 27 至 31。使用同一 x64 下载件在 Apple Silicon 上经 Rosetta 补跑，全部 33 个样例的 JIT 和原生执行均通过。Windows 未要求硬件 GPU。本轮没有启用真实公共站点，仍处于 0.1 预览阶段。
 
 ## snapshot-69be123 四平台验收
 
@@ -168,7 +199,7 @@ e8076315ea1b4d44520cf85e6c979d05a0d1c2a553c0a7844145c678abfa01e7  logq-snapshot-
 
 ## 从上一个候选升级和回退
 
-以 SUNB-72 为例，将 `snapshot-54c07c9` 和 `snapshot-69be123` 解压到不同目录，各自保留随附的 `stdlib`、TinyCC 运行时和包。先用各自的 SHA256SUMS 检查下载件。取消自定义 `GOOSE_STDLIB`、`GOOSE_TCCLIB` 和 `GOOSE_RUNTIME` 覆盖。复制旧归档中的 `examples/logq` 到独立目录，保留原 `bit.project` 和 `bit.lock`。以下命令适用于 POSIX shell。Windows 使用相应目录中的 `bit.exe` 和输出文件 `.exe`。
+以 SUNB-82 为例，将 `snapshot-69be123` 和 `snapshot-6196c60` 解压到不同目录，各自保留随附的 `stdlib`、TinyCC 运行时和包。先用各自的 SHA256SUMS 检查下载件。取消自定义 `GOOSE_STDLIB`、`GOOSE_TCCLIB` 和 `GOOSE_RUNTIME` 覆盖。复制旧归档中的 `examples/logq` 到独立目录，保留原 `bit.project` 和 `bit.lock`。以下命令适用于 POSIX shell。Windows 使用相应目录中的 `bit.exe` 和输出文件 `.exe`。
 
 ```sh
 # OLD 和 NEW 分别指向同架构的两份已解包工具链，当前目录是旧版 logq 工程副本
@@ -181,7 +212,7 @@ printf '%s\n' '{"level":"error"}' '{"level":"info"}' > records.jsonl
 ./logq-back --level error --count records.jsonl
 ```
 
-三次均应输出 `1`，改查 `debug` 均应输出 `0`。原锁的 SHA-256 为 `5f1ab633055d2d6f990d4fbc4ef95cec1e3d4a2aecbc962341c7c22d617a4340`。自动验收还对旧 `packidx` 使用两个不同对象偏移，检查每阶段的源码、清单和锁字节。依赖新编译器特性的工程回退时，应同时恢复可在旧版构建的源码和原锁。[解包验收程序](../../test/release_project.py) · [snapshot-54c07c9 下载](https://github.com/gfushilu07-arch/sunbit/actions/runs/49469272440)
+三次均应输出 `1`，改查 `debug` 均应输出 `0`。原锁的 SHA-256 为 `5f1ab633055d2d6f990d4fbc4ef95cec1e3d4a2aecbc962341c7c22d617a4340`。自动验收还对旧 `packidx` 使用两个不同对象偏移，检查每阶段的源码、清单和锁字节。依赖新编译器特性的工程回退时，应同时恢复可在旧版构建的源码和原锁。[解包验收程序](../../test/release_project.py) · [snapshot-69be123 下载](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590)
 
 ## 与 Rust 对照，优先补什么
 

@@ -524,8 +524,9 @@ One import name can have only one source across the application and tests.
 
 #### Running the packaged registry drill
 
-From an unpacked toolchain that includes `test/registry_release.py`, run
-the following command. It uses the adjacent compiler, examples, signing
+[**snapshot-6196c60**](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281)
+is the first verified candidate with `test/registry_release.py`. From the
+unpacked directory, run the following command. It uses the adjacent compiler, examples, signing
 helper and operator scripts. No source checkout or hosting account is needed.
 
 ```sh
@@ -538,6 +539,10 @@ Keep both toolchains intact. Use [`snapshot-69be123`](https://github.com/gfushil
 as the older one. It includes the commands and operator scripts but lacks the
 drill itself. On Git 2.34 use the newer replica and recovery tools together.
 The earlier scripts require `git symbolic-ref --no-recurse`.
+Among the macOS arm64 downloads compared, [`snapshot-54c07c9`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49469272440)
+was the earliest to pass with an externally supplied drill.
+`snapshot-039c79b` supports vendor exports but lacks the discovery,
+mirror and signing commands.
 
 | Role | Tools to have available |
 | --- | --- |
@@ -553,8 +558,8 @@ proposal, changes index replicas, withdraws the release and fetches the
 locked source directly from the author. Look for five `offline OK` lines per
 stage and `registry drill passed, original mirror settings restored`. A
 comparison must show the same lock digest for each case in `baseline`,
-`candidate` and `rollback`. See the [platform results](design/sunbit-registry-delivery.md#随包复验)
-for the scope of local validation.
+`candidate` and `rollback`. See the [platform results](design/sunbit-registry-delivery.md#四平台候选复验)
+for the tested tool versions and rollback logs.
 
 #### Running the source checkout tests
 
