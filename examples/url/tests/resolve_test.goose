@@ -36,4 +36,12 @@ fn main() {
     assert(parsed.kind == url::Kind.Ok);
     pair(odd, "", "http://x/a/./b/../file");
     pair(odd, "here", "http://x/a/here");
+    let dirs, good = url::parse("https://x//a/./b/../");
+    assert(good.kind == url::Kind.Ok);
+    pair(dirs, ".", "https://x//a/");
+    pair(dirs, "../c", "https://x//c");
+    pair(dirs, "..//c/..", "https://x///");
+    pair(dirs, "/./", "https://x/");
+    pair(dirs, "//a", "https://a");
+    pair(dirs, "//a/", "https://a/");
 }

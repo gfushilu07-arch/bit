@@ -22,6 +22,17 @@ def run(cmd, cwd, env, *, code=0):
     return p.stdout.replace(b"\r\n", b"\n"), p.stderr.replace(b"\r\n", b"\n")
 
 
+def run_suite(bit, project, env, mode, opt, extra):
+    required = {"url": {"errors", "parts", "resolve"}, "urlresolve": {"resolve"},
+                "getjson": {"request", "selection"}}[project.name]
+    out, _ = run([bit, "test", "--json", mode, opt, *LOCKED], project, env)
+    report = json.loads(out)
+    passed = {t["path"] for t in report["tests"] if t["status"] == "passed" and t["exit_code"] == 0}
+    missing = {f"tests/{name}_test.goose" for name in required | extra} - passed
+    if missing:
+        raise AssertionError(f"{project.name} {mode} {opt} missing passing tests: {sorted(missing)}")
+
+
 def check_examples(bit, work, env):
     lib, cli = work / "url", work / "urlresolve"
     # Only compare the common subset. Empty delimiters, repeated slashes and
@@ -60,9 +71,7 @@ fn main() {
     for opt in ("-O0", "-O2"):
         for mode in ("--jit", "--native"):
             for project in (lib, cli):
-                out, _ = run([bit, "test", mode, opt, *LOCKED], project, env)
-                if project == lib and b"ok tests/oracle_test.goose" not in out:
-                    raise AssertionError(out)
+                run_suite(bit, project, env, mode, opt, {"oracle"} if project == lib else set())
                 if (project / "bit.lock").read_bytes() != locks[project]:
                     raise AssertionError(f"{project.name} changed its lock")
     oracle.unlink()
@@ -141,9 +150,7 @@ def git_consumers(bit, work, env):
             if (pkg["kind"], pkg["url"], pkg["commit"], pkg["ref"]) != ("git", origin.as_uri(), revision, revision):
                 raise AssertionError(pkg)
             run([bit, "check", *LOCKED], app, env_offline)
-            tested, _ = run([bit, "test", "--jit", *LOCKED], app, env_offline)
-            if b"ok tests/revision_test.goose" not in tested:
-                raise AssertionError(tested)
+            run_suite(bit, app, env_offline, "--jit", "-O2", {"revision"})
             exe = app / ("client" + bit.suffix)
             exe.unlink(missing_ok=True)
             run([bit, "build", "-O2", *LOCKED, "-o", exe], app, env_offline)
@@ -156,6 +163,8 @@ def git_consumers(bit, work, env):
                     raise AssertionError("getjson accepted a malformed request target")
             else:
                 argv = [exe, "https://a/b/", "../x?k&%6B=&k=a%26b+c#f"]
+                if run(argv, app, standalone_environment()) != (b"https://a/x?k&%6B=&k=a%26b+c#f\n", b""):
+                    raise AssertionError("lost resolved URL or fragment")
                 if run(argv + ["k"], app, standalone_environment()) != (b"k\n%6B=\nk=a%26b+c\n", b""):
                     raise AssertionError("lost raw query spelling or order")
                 if run([exe, "https://a", "/%2"], app, standalone_environment(), code=1) != (

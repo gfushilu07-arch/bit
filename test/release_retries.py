@@ -73,6 +73,19 @@ def main():
             rel = Path("scripts", name)
             assert (staged / rel).read_bytes() == (ROOT / rel).read_bytes(), rel
 
+        # The generated comparison table can still pass when a whole
+        # package test is missing. Require the shipped negative cases too.
+        from url_cli import run_suite
+        package = staged / "examples/url"
+        (package / "tests/errors_test.goose").unlink()
+        try:
+            run_suite(exe, package, os.environ, "--jit", "-O0", set())
+        except AssertionError as error:
+            if "tests/errors_test.goose" not in str(error):
+                raise
+        else:
+            raise AssertionError("accepted URL package without negative tests")
+
         # Resolve imports with the packaged scripts alone, outside the source tree.
         for name in ("registry_replicas.py", "verify_registry_restore.py"):
             subprocess.run([sys.executable, "-I", staged / "scripts" / name, "--help"],

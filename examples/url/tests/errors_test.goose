@@ -11,6 +11,9 @@ fn main() {
     invalid("https:///x", url::Kind.Host, 8);
     invalid("http://x@y", url::Kind.Host, 8);
     invalid("http://a..b", url::Kind.Host, 9);
+    invalid("http://x-.example", url::Kind.Host, 8);
+    invalid("http://x./path", url::Kind.Host, 8);
+    invalid("http://x.-y", url::Kind.Host, 9);
     invalid("http://-a", url::Kind.Host, 7);
     invalid("http://x%2eo", url::Kind.Host, 8);
     invalid("http://[::1", url::Kind.Host, 11);
@@ -34,6 +37,8 @@ fn main() {
     assert(bytes.len == 0 && err.kind == url::Kind.Escape && err.at == 4);
     let b, e = url::parse("http://a");
     assert(e.kind == url::Kind.Ok && b.port == 80);
+    let invalid_host, host_err = url::resolve(b, "//bad-./");
+    assert(invalid_host.len == 0 && host_err.kind == url::Kind.Host && host_err.at == 5);
     let output, bad = url::resolve(b, "../x?%fe#%");
     assert(bad.kind == url::Kind.Escape && bad.at == 9 && output.len == 0);
 }

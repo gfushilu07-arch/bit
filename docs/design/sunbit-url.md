@@ -47,3 +47,11 @@ python3 test/getjson_cli.py --exe build/bit --backend "$TLS_LIBRARY"
 ```
 
 macOS arm64 本地验证覆盖 JIT、原生及 `-O0`、`-O2`。四种组合的 HTTPS 回环各通过 27 组用例和 3 组超时关闭后重试。服务端逐字节核对 `/a%2Fb?x=1&x=a%26b+c` 的实际请求。四平台结果以 CI 和候选验收各自的实际运行记录为准。
+
+### 2026-12-15 复审
+
+按 [RFC 3986 §5.2.3–4](https://www.rfc-editor.org/rfc/rfc3986#section-5.2.3) 的顺序处理目录合并和点段。对照 [Go 1.25 的 resolvePath](https://github.com/golang/go/blob/go1.25.0/src/net/url/url.go) 和 [rust-url 2.5.7 的 shorten_path](https://github.com/servo/rust-url/blob/v2.5.7/url/src/parser.rs)，将基址目录和引用逐段写入同一结果缓冲区，省去临时合并路径。`..` 可退回基址目录，最多退到主机和端口之后。`%2E` 和空段仍按原字节保留。
+
+用原生 `-O2` 对比 `a8f1f1da`，基址和引用各取三段，每段从空串、`x`、`.`、`..`、`%2E` 选取，排除以 `//` 开头的引用。15,000 组输出逐字节一致。主机名错误位置改为指向实际违规的尾连字符或末尾点，依赖旧偏移的断言需更新。两个消费工程的清单和锁保持原样。
+
+[离线验收](../../test/url_cli.py) 逐文件核对 `bit test --json` 的状态和退出码。移走解包件的 `tests/errors_test.goose` 后，即使其余用例全部通过，验收也必须报告缺少该文件。

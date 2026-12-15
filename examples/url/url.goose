@@ -105,7 +105,8 @@ fn check_name(s: const u8[:]) -> Error {
     for c, i in s {
         if i >= 253 { return Error { kind: Kind.Host, at: i }; }
         if c == '.' {
-            if size == 0 || s[i - 1] == '-' { return Error { kind: Kind.Host, at: i }; }
+            if size == 0 { return Error { kind: Kind.Host, at: i }; }
+            if s[i - 1] == '-' { return Error { kind: Kind.Host, at: i - 1 }; }
             size = 0;
         } else {
             if size >= 63 || (!ascii::is_alnum(c) && !(c == '-' && size > 0)) {
@@ -114,8 +115,8 @@ fn check_name(s: const u8[:]) -> Error {
             size += 1;
         }
     }
-    if size == 0 { return Error { kind: Kind.Host, at: s.len }; }
-    if s[s.len - 1] == '-' { return Error { kind: Kind.Host, at: s.len - 1 }; }
+    if s.len == 0 { return Error { kind: Kind.Host, at: 0 }; }
+    if size == 0 || s[s.len - 1] == '-' { return Error { kind: Kind.Host, at: s.len - 1 }; }
     return Error {};
 }
 
@@ -225,14 +226,15 @@ fn render(v: View) -> u8[>..] {
     return out;
 }
 
-// Process slash-prefixed segments directly in the output. Never cross the
-// authority. Empty segments are significant, and %2E is ordinary data.
-fn append_path(out: u8[>..]&, start: i64, path: const u8[:]) {
+// The leading slash is implicit. For the base, only segments ending
+// in '/' belong to the merged directory. Preserve empty segments and
+// let '..' pop across the join, but never into the authority.
+fn append_segments(out: u8[>..]&, start: i64, path: const u8[:], directory: bool = false) {
     var at = 0;
-    while at < path.len {
-        at += 1;
+    loop {
         let first = at;
         while at < path.len && path[at] != '/' { at += 1; }
+        if directory && at == path.len { break; }
         let part = path[first..at];
         if part == "." || part == ".." {
             if part == ".." {
@@ -246,6 +248,8 @@ fn append_path(out: u8[>..]&, start: i64, path: const u8[:]) {
             out.push('/');
             out.append(part);
         }
+        if at == path.len { break; }
+        at += 1;
     }
 }
 
@@ -265,16 +269,13 @@ fn resolve(base: View, reference: const u8[:]) -> u8[>..], Error {
         if r.has_query { append_query(out, r); }
         else { append_query(out, base); }
     } else {
-        if r.path.len > 0 && r.path[0] != '/' {
-            // Merge the base directory and the reference before removing dots.
-            var n = base.path.len;
-            while n > 0 && base.path[n - 1] != '/' { n -= 1; }
-            var merged: u8[>..] = [];
-            if n == 0 { merged.push('/'); }
-            else { merged.append(base.path[..n]); }
-            merged.append(r.path);
-            append_path(out, start, merged);
-        } else { append_path(out, start, r.path); }
+        if r.path.len > 0 {
+            if r.path[0] == '/' { append_segments(out, start, r.path[1..]); }
+            else {
+                if base.path.len > 0 { append_segments(out, start, base.path[1..], true); }
+                append_segments(out, start, r.path);
+            }
+        }
         append_query(out, r);
     }
     append_fragment(out, r);
