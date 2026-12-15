@@ -78,8 +78,9 @@ The projects and their local Git repositories are disposable.
 To replay a new run, download its artifacts into `dist/` with the directories
 merged. Set `VERSION` to the candidate name, `TARGET` to the matching host
 platform and `PREVIOUS` to the pinned older toolchain archive outside `dist/`.
-To check a successor to `snapshot-54c07c9`, use that snapshot as `PREVIOUS`.
-To replay `snapshot-54c07c9` itself, use `snapshot-039c79b` as `PREVIOUS`.
+To check a successor to `snapshot-69be123`, use that snapshot as `PREVIOUS`.
+To replay SUNB-72 (`snapshot-69be123`), use `snapshot-54c07c9` as `PREVIOUS`.
+To replay SUNB-63 (`snapshot-54c07c9`), use `snapshot-039c79b` as `PREVIOUS`.
 The upgrade check rejects the same version even in separate directories.
 Run from the candidate checkout. Put the three original projects from
 `8bf32123043402adbf19bc42dc657ce60c1d0a7e` under `previous/examples/`.
@@ -175,13 +176,12 @@ same Git revisions with the local origin removed during offline builds.
 For an unpacked toolchain, use its compiler and add
 `--examples "$package/examples"`. [Test scope](design/sunbit-url.md).
 
-For SUNB-63, use the accepted `snapshot-039c79b` archive as `PREVIOUS`.
 Set `compare_previous` on the manual workflow to include the actual rollback.
 The [reliability checks](../test/release_reliability.py) build each archive's
 own `projtest` and run both readers against both compilers. They check an
 ordinary failure with exit code 124 and rejection of format 2 by both.
 The reader in `snapshot-039c79b` must reject byte paths. Both readers must
-preserve them when comparing `snapshot-54c07c9` with its successor.
+preserve them when comparing `snapshot-54c07c9` with `snapshot-69be123`.
 They also exercise timeouts, process cleanup, named returns, handle transfers,
 checked reads, filecopy, native package callbacks and the bundled SQLite examples.
 Use a host with SQLite and a Git installation that supports SSH signing for

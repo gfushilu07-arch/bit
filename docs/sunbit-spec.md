@@ -6,7 +6,7 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 同时通过源码 CI 和四平台下载件验收的首个 `linear` 工具链为 `snapshot-80ce965`。[候选与逐平台摘要](design/sunbit-project-packages.md#snapshot-80ce965-四平台候选验收)
 
-Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-54c07c9`](design/sunbit-v1-review.md#snapshot-54c07c9-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
+Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-69be123`](design/sunbit-v1-review.md#snapshot-69be123-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
 
 [源码与下载件的能力对照](design/sunbit-0.1-workloads.md#源码与下载件的能力对照)列出相对 `snapshot-039c79b` 新增的具名返回借用检查、受管子进程、同步读取结果和 SQLite 作用域规则。工程测试默认仍可使用 `--json` 生成格式 1 报告。逐文件超时的机器可读结果要求显式选择 [`--json=2`](packages.md#reading-a-json-test-report)。[升级与回退边界](design/sunbit-v1-review.md#源码升级与回退边界)
 
@@ -80,7 +80,7 @@ bit build --locked --offline -o app
 
 ### 库工程与标准模块
 
-`snapshot-54c07c9` 已包含下列命令和标准模块。四平台解包验收覆盖标准库声明对照与原锁重建。建库、独立消费者和工程文档查询通过了源码 CI 和 macOS arm64 下载件加测，完整的四平台试用由 [SUNB-72](https://multica.ai/sunbit/issues/01a26e9f-7136-731d-95ab-3989da610d04) 跟踪。
+`snapshot-54c07c9` 已包含下列命令和标准模块。[`snapshot-69be123` 的四平台验收](design/sunbit-v1-review.md#snapshot-69be123-四平台验收)在仓库外完成了建库、测试、两个路径工程和一个固定 Git 修订工程的独立使用、离线接口查询及 SQLite 升级与回退。两版各自随附的 29 份模块源码和公开接口目录相同，已有工程可保留原锁。
 
 `bit init --lib [--name NAME] [DIRECTORY]` 生成格式 1 的清单与锁、同名库源码和一个独立测试。库用 `bit check` 和 `bit test`，应用用自己的入口运行或构建。导入库时沿用现有的包名、源码目录和依赖规则，消费方不会继承库的测试依赖。[建库示例](packages.md#create-and-consume-a-library) · [选型与兼容性](design/sunbit-project-packages.md#独立库与消费工程)
 

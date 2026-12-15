@@ -74,7 +74,7 @@ The [dbtables client](examples/dbtables/README.md) counts tables in an existing 
 ### Try a Sunbit candidate
 
 Sunbit has entered the 0.1 series. Fresh source builds report `0.1.0`.
-Sign in to GitHub to download the verified candidate [`snapshot-54c07c9`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49469272440).
+Sign in to GitHub to download the verified candidate [`snapshot-69be123`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590).
 Use `bit doc --std path` to explore the bundled standard library offline.
 `bit test --json` keeps the format 1 report. For a machine-readable distinction
 between a timeout and exit code 124, use `bit test --timeout-ms 5000 --json=2`
@@ -83,10 +83,11 @@ Use [`bit vendor --locked`](docs/packages.md#exporting-locked-sources) to
 export the dependencies of a locked project. Copy the project, including
 `bit.lock` and `vendor/`, to the receiving machine. Run `bit check --vendored`
 and keep `--vendored` on subsequent build and test commands.
-[Archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-54c07c9-四平台验收)
-cover all four targets. To roll back to [`snapshot-039c79b`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464),
-restore its compiler, runtime and standard library together. Keep the original
-project sources and lock if you adopt new modules such as `path` or `records`.
+[Archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-69be123-四平台验收)
+cover all four targets. To roll back to [`snapshot-54c07c9`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49469272440),
+restore its compiler, runtime and standard library together. Both candidates
+ship the same standard modules. Keep the original project sources and lock
+when trying a dependency upgrade.
 
 Projects pinned to source that still uses `own` can use `snapshot-da4dbf1`
 with its bundled standard library. Keep a copy of the original lock when migrating

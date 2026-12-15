@@ -4,7 +4,20 @@
 
 ## 源码与下载件的能力对照
 
-2026-12-15 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6) · 当前候选为 [`snapshot-54c07c9`](sunbit-v1-review.md#snapshot-54c07c9-四平台验收)，本轮升级前的基线为 [`snapshot-039c79b`](sunbit-v1-review.md#snapshot-039c79b-四平台验收)。四个平台均已从下载件完成原锁工程升级和回退。归档内的文档保留打包提交时的状态，下载后的验收结果见本表和[平台日志](sunbit-v1-review.md#snapshot-54c07c9-四平台验收)。
+2026-12-15 · [SUNB-72](https://multica.ai/sunbit/issues/01a26e9f-7136-731d-95ab-3989da610d04) · 当前候选为 [`snapshot-69be123`](sunbit-v1-review.md#snapshot-69be123-四平台验收)，回退版本为 [`snapshot-54c07c9`](sunbit-v1-review.md#snapshot-54c07c9-四平台验收)。两版之间的改动集中在验收程序、工作流和文档，编译器、运行时、标准库与示例源码保持不变。
+
+| 场景 | [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485984539) | [四平台候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590) | 使用边界 |
+| --- | --- | --- | --- |
+| 建库与接口查询 | 检查建库、测试、CLI 和 LSP 的结果 | 在仓库外运行 `bit init --lib`，两个路径工程和一个锁定 Git 修订的工程使用同一库。可离线查询标准库、本工程、依赖和交接目录 | 已做自动试用，尚无独立团队长期维护的证据 |
+| SQLite 升级 | 验证两个应用从空缓存取得固定修订并执行事务 | 旧版生成原锁。精确版本保持 1.4.0，显式放宽范围后采纳 1.4.1，拒绝改变空 BLOB 语义的 1.6.0。恢复原锁后两版均可离线测试 | 版本号来自测试索引。真实升级应保留应用自己的数据语义测试 |
+| 路径与网络取数 | 对照路径操作、TCP 分块收发、URL 解析及 HTTPS 回环 | 带 TLS 后端时，每平台的 JIT、原生在 `-O0` 和 `-O2` 各通过 27 个 HTTPS 用例。无后端时，URL 解析可独立运行，`getjson` 明确报告缺库 | TLS 库需另行构建。回环结果不覆盖公网部署、代理或长期可用性 |
+| 工程回退 | 检查同版对照、损坏归档和错误诊断会被拒绝 | 两版各有 29 个标准模块、839 条公开声明。`logq`、`packidx`、`countd`、`urlresolve` 和 `getjson` 经升级与回退均保留原锁 | 保留旧工具链和原工程。依赖升级后须另验数据兼容性 |
+
+0.1 可继续用于这些场景的试用。是否扩大生产范围仍需考察 [SUNB-41 连续运行结果](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd)、实际下游需求和[稳定接口的维护范围](sunbit-v1-review.md#与-rust-对照优先补什么)。本次验收不改变 v1 决策。
+
+### 第一批候选的能力变化
+
+2026-12-15 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6) · 下表保留从 [`snapshot-039c79b`](sunbit-v1-review.md#snapshot-039c79b-四平台验收) 升级到 [`snapshot-54c07c9`](sunbit-v1-review.md#snapshot-54c07c9-四平台验收) 时的验证范围。归档内的文档保留打包提交时的状态。
 
 | 场景 | `snapshot-039c79b` | `snapshot-54c07c9` 的变化与验证范围 |
 | --- | --- | --- |
@@ -42,9 +55,8 @@
 | --- | --- |
 | 从 `snapshot-54c07c9` 到本地 `local-b8cd6e68` 再回退，macOS arm64 | 两版各 29 个标准模块、839 条公开声明。建库、接口查询、SQLite 升级与恢复、URL 和无后端诊断通过。单独移除安装脚本或 `datetime` 后检查失败 |
 | macOS arm64 本地解包工具链另配 TLS 库 | JIT 和原生的 `-O0`、`-O2` 各通过 27 个 HTTPS 用例。URL 检查覆盖 4,674 个引用和全部 256 个字节值 |
-| 仅用 `snapshot-54c07c9` 下载件复验新增检查 | Windows x64、WSL Linux x64、macOS arm64 和 Rosetta 下的 macOS x64 均通过单版本检查。这些结果不能证明第二批下载件已通过四平台升级 |
-
-第二批候选的托管验收仍待执行。上方能力表继续以已验收的 `snapshot-54c07c9` 为准。回环测试不覆盖公网部署和连续 48 小时运行。
+| 仅用 `snapshot-54c07c9` 下载件复验新增检查 | Windows x64、WSL Linux x64、macOS arm64 和 Rosetta 下的 macOS x64 均通过单版本检查 |
+| 托管 `snapshot-54c07c9` → `snapshot-69be123` → `snapshot-54c07c9` | 四个目标均通过独立工程检查，macOS arm64 另从下载件完成全程复验。见[编译器版本、摘要和平台日志](sunbit-v1-review.md#snapshot-69be123-四平台验收) |
 
 ## countd 的设计取舍
 

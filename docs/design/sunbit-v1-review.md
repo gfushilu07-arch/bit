@@ -2,7 +2,7 @@
 
 2026-12-09，维护者在 [Multica SUNB-12](https://multica.ai/sunbit/issues/01a25588-dccb-7991-906a-d3d2be2ec6c7) 的四平台验收通过后决定进入 **0.1**，暂不进入 v1 稳定化。维护者希望等 Sunbit 足以承担完整的开发需求后再评议 v1。CLI、解析器和文件处理是 0.1 已有证据的起点，不作为缩小 v1 目标的决定。
 
-源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前通过四平台验收的候选为 [`snapshot-54c07c9`](#snapshot-54c07c9-四平台验收)。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
+源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前通过四平台验收的候选为 [`snapshot-69be123`](#snapshot-69be123-四平台验收)。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
 
 | 范围 | 本轮可复验的行为 | 需要维护者界定的边界 |
 | --- | --- | --- |
@@ -25,6 +25,39 @@
 **2026-12-15 本地复验。** 在 macOS arm64 用 `1d2c1567` 构建 `local-1d2c1567`，启用全部内建包，清空编译时标准库和 TinyCC 路径。用解包件与 `snapshot-039c79b` 交叉重建，三个原锁工程的输出和锁摘要与上次一致。两种格式的 vendor 交接工程均通过离线 JIT、原生和故障恢复，未启动 Git。另用[标准库契约检查](sunbit-standard-packages.md)对照旧版 26 个模块、759 条声明和本地版 29 个模块、839 条声明。新增模块为 `path`、`records`、`datetime`。本次四平台[归档核对](sunbit-0.1-workloads.md#候选如何复验)用的是旧候选下载件。
 
 常规编译器的基线通过后，另用全部内建模块的工具链补跑 41 个音频、图形、物理和 UI 用例，全部通过。解包件 33 个样例分别通过 JIT 和原生执行。本机 C 与 Objective-C 编译器默认的最低系统版本不同，重打包时将 SDL 的 Objective-C 目标设为本机的 macOS 27.0，两个驱动的字节均未变化。此结果只覆盖当前主机。
+
+## snapshot-69be123 四平台验收
+
+2026-12-15 · [SUNB-72](https://multica.ai/sunbit/issues/01a26e9f-7136-731d-95ab-3989da610d04) · [源码 69be1233](https://github.com/gfushilu07-arch/sunbit/commit/69be1233fa7e49f4b350277edb054120bd11aad7) · [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485984539) · [下载候选及 SHA256SUMS](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590)
+
+同一提交通过五项源码检查、四个目标的构建与解包、联合摘要检查和四项工程验收。工作流跳过正式发布。对照版本为 [`snapshot-54c07c9`](#snapshot-54c07c9-四平台验收)。两版均使用 Goose 基线 `052dc6ff` 和运行时 `61e1c269807b`，各自随附 29 个标准模块和 839 条公开声明。
+
+四份归档中的 `bit`、`goose`、`logq`、`packidx` 均符合目标架构。独立 `logq` 与包内副本相同。每份归档抽查的 152 个文件与打包提交一致。下表列出解开 GitHub 外层下载包后应核对的摘要。`SHA256SUMS` 文件的 SHA-256 为 `d46c2e31d5feacd2222da490c9df45a47acce76bcc787ad7593a8f71044f8517`。
+
+| 目标 | C 编译器 | SQLite 版本整数 | 工具链归档 SHA-256 | 平台日志 |
+| --- | --- | --- | --- | --- |
+| windows-x64 | MSVC 19.44.35230.0 | 3053004 | `92a6d0501706e07eb1dfe8638ff92cb4b6653a91889bb3848f759bafb501bdee` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590/job/152340711215) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590/job/152350724394) |
+| linux-x64 | GNU 11.4.0 | 3037002 | `7484bd852b3969d5f078d5d7f840e9f01686fa128930ea8de2417ee2acceced1` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590/job/152340711289) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590/job/152350724443) |
+| macos-arm64 | AppleClang 17.0.0.17000013 | 3043002 | `607c972f2c65dc70e6815d481212e85abe697432ff58df3a51ee33224a10dc4d` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590/job/152340711208) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590/job/152350724385) |
+| macos-x64 | AppleClang 17.0.0.17000013 | 3043002 | `9306a93a48b55b17a4350eadab098c28b2b59155f42948ea7ab856d5061a4502` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590/job/152340710760) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590/job/152350724450) |
+
+<details>
+<summary>独立 logq 下载件的 SHA-256</summary>
+
+```text
+843b4e8d5cd82cb7c94252575ad2b7c1a0db9449b0f7e8f3e63d35386af995ac  logq-snapshot-69be123-windows-x64.exe
+9b071942d99da14589bb41ff573adc7c7d0e6cb53527963cfa3b394a9a27ebcf  logq-snapshot-69be123-linux-x64
+2dc0c87b0e9db4112f384081372dcb97964741a76bb8e66eebb2e9bb9bba0292  logq-snapshot-69be123-macos-arm64
+202baa709996ca14f090d78673dbe4fd69ae6095a9f208d0362f7d9c88f53051  logq-snapshot-69be123-macos-x64
+```
+
+</details>
+
+四个平台均完成[仓库外建库、接口查询、SQLite 升级与网络取数](sunbit-0.1-workloads.md#仓库外的建库升级与网络取数)。旧版、新版、回退三个阶段的 `logq` 输出 1、0，`packidx` 输出 12、439，有限请求版 `countd` 回复 0、16、257 并以 `STOP 3 0` 停机。原锁保持不变。新旧 `bit` 和 `projtest` 四种组合均能读取带 `path_bytes` 的格式 1 报告，两版 `projtest` 均拒绝格式 2。
+
+Linux 生成的跨平台交接包 SHA-256 为 `116f3b1fd6faf431a8b74303fead96ff5bd6e96e0df6a091e799592c6a096b53`。格式 1 和 3 的工程用普通缓存检查时分别启动 Git 7 次和 4 次，改用 `--vendored` 后四个平台均为 0 次。SHA-1 和 SHA-256 索引恢复后，有缓存和无缓存的原锁重建均输出 17，撤回后重新选版输出 11。
+
+macOS arm64 另从下载件重放了完整工程验收。托管 macOS x64 跳过样例 27 至 31，在 Apple Silicon 上使用 Rosetta 补跑同一 x64 下载件，33 个样例的 JIT 与原生执行均通过。Windows 未要求硬件 GPU。连续运行和公网服务能力仍按[场景边界](sunbit-0.1-workloads.md#源码与下载件的能力对照)单独评估。
 
 ## snapshot-54c07c9 四平台验收
 
@@ -135,7 +168,7 @@ e8076315ea1b4d44520cf85e6c979d05a0d1c2a553c0a7844145c678abfa01e7  logq-snapshot-
 
 ## 从上一个候选升级和回退
 
-以 SUNB-63 为例，将 `snapshot-039c79b` 和 `snapshot-54c07c9`解压到不同目录，各自保留随附的 `stdlib`、TinyCC 运行时和包。先用各自的 SHA256SUMS 检查下载件。取消自定义 `GOOSE_STDLIB`、`GOOSE_TCCLIB` 和 `GOOSE_RUNTIME` 覆盖。复制旧归档中的 `examples/logq` 到独立目录，保留原 `bit.project` 和 `bit.lock`。以下命令适用于 POSIX shell。Windows 使用相应目录中的 `bit.exe` 和输出文件 `.exe`。
+以 SUNB-72 为例，将 `snapshot-54c07c9` 和 `snapshot-69be123` 解压到不同目录，各自保留随附的 `stdlib`、TinyCC 运行时和包。先用各自的 SHA256SUMS 检查下载件。取消自定义 `GOOSE_STDLIB`、`GOOSE_TCCLIB` 和 `GOOSE_RUNTIME` 覆盖。复制旧归档中的 `examples/logq` 到独立目录，保留原 `bit.project` 和 `bit.lock`。以下命令适用于 POSIX shell。Windows 使用相应目录中的 `bit.exe` 和输出文件 `.exe`。
 
 ```sh
 # OLD 和 NEW 分别指向同架构的两份已解包工具链，当前目录是旧版 logq 工程副本
@@ -148,7 +181,7 @@ printf '%s\n' '{"level":"error"}' '{"level":"info"}' > records.jsonl
 ./logq-back --level error --count records.jsonl
 ```
 
-三次均应输出 `1`，改查 `debug` 均应输出 `0`。原锁的 SHA-256 为 `5f1ab633055d2d6f990d4fbc4ef95cec1e3d4a2aecbc962341c7c22d617a4340`。自动验收还对旧 `packidx` 使用两个不同对象偏移，检查每阶段的源码、清单和锁字节。依赖新编译器特性的工程回退时，应同时恢复可在旧版构建的源码和原锁。[解包验收程序](../../test/release_project.py) · [snapshot-039c79b 下载](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)
+三次均应输出 `1`，改查 `debug` 均应输出 `0`。原锁的 SHA-256 为 `5f1ab633055d2d6f990d4fbc4ef95cec1e3d4a2aecbc962341c7c22d617a4340`。自动验收还对旧 `packidx` 使用两个不同对象偏移，检查每阶段的源码、清单和锁字节。依赖新编译器特性的工程回退时，应同时恢复可在旧版构建的源码和原锁。[解包验收程序](../../test/release_project.py) · [snapshot-54c07c9 下载](https://github.com/gfushilu07-arch/sunbit/actions/runs/49469272440)
 
 ## 与 Rust 对照，优先补什么
 
