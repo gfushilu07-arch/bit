@@ -189,7 +189,13 @@ For an unpacked toolchain, use its compiler and add
 Set `compare_previous` on the manual workflow to include the actual rollback.
 The [reliability checks](../test/release_reliability.py) build each archive's
 own `projtest` and run both readers against both compilers. They check an
-ordinary failure with exit code 124 and rejection of format 2 by both.
+ordinary failure with exit code 124 and rejection of unsolicited format 2 by
+both default readers. The new reader also runs in explicit file-timeout
+mode against producers with format 2. Run
+`python3 test/projtest_cli.py --exe build/bit --previous-exe previous/bit`
+with an unpacked snapshot-6196c60 to exercise this matrix locally, including
+file and project deadlines and surviving-child markers. Omit the last
+option to test the current toolchain alone.
 The reader in `snapshot-039c79b` must reject byte paths. Both readers must
 preserve them when comparing `snapshot-54c07c9` with `snapshot-69be123`.
 They also exercise timeouts, process cleanup, named returns, handle transfers,

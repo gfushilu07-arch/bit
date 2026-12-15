@@ -219,6 +219,14 @@ the entry exactly for reruns.
 
 The [multi-project runner](../examples/projtest/README.md) preserves this representation
 inside each `report`. Only the outer manifest path uses `project_base64` when needed.
+By default `projtest` requests format 1. Its `--timeout-ms` applies to the
+entire project. To opt into format 2 and limit individual files, run
+`projtest ROOT ABSOLUTE_BIT --file-timeout-ms 5000 --timeout-ms 30000`.
+The file budget includes launching and checking the selected file's project.
+File timeouts leave the other tests runnable. A project timeout produces
+`"status":"timed_out"` and `"report":null` and the next project still runs.
+See the [two deadlines and examples](../examples/projtest/README.md#两级时限).
+
 On POSIX, a Python caller can rerun a single entry from the project directory by
 passing its original path as one argument, even if the name contains a newline.
 

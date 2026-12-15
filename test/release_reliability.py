@@ -74,11 +74,17 @@ def check_reports(bit, previous, work, env, target, run):
 
     def check_suite(code, test):
         expected = dict(format=1, mode="run", tests=[test], passed=1 - code, failed=code)
-        for tool in tools.values():
+        for label, tool in tools.items():
             result = run([tool, *args, "--json"], work, env, code)
             check_report_json(result.stdout, expected)
             for reader in readers.values():
                 consume(reader, project, tool, code, expected)
+            # Keep historical packages replayable. The new reader is opt-in,
+            # and snapshot-039c79b predates format 2 on the producer side.
+            if (bit.parent / "examples/projtest/timed.goose").is_file() and label != "snapshot-039c79b":
+                timed = run([readers["current"], project, tool, "--file-timeout-ms", "30000"], work, env, code)
+                check_report_json(timed.stdout, [dict(project="bit.project", status="exited", code=code,
+                                                      report=dict(expected, format=2))])
             if lock.read_bytes() != original:
                 raise ValueError(f"{tool}: bit test or projtest changed the original project lock")
         return expected

@@ -3,6 +3,7 @@ import json;
 import base64;
 import process;
 import path;
+import timed;
 
 // Collect paths before invoking any tests. Appending a directory to the end of
 // this queue visits siblings in each_dir_entry order without recursive calls.
@@ -68,11 +69,16 @@ fn required_member(item: json::Node&, key: u8[:]) -> json::Node? {
     return first;
 }
 
-fn valid_test_path(item: json::Node&) -> bool {
+fn read_test_path(item: json::Node&, bytes: u8[>..]&) -> bool {
+    bytes.clear();
     let path = required_member(item, "path");
     guard path else { return false; }
     match path.val {
-        Str text => { return !json::member(item, "path_bytes") && test_path(text.s) && utf8::valid(text.s); },
+        Str text => {
+            if json::member(item, "path_bytes") || !test_path(text.s) || !utf8::valid(text.s) { return false; }
+            bytes.append(text.s);
+            return true;
+        },
         Null => {},
         _ => { return false; },
     }
@@ -82,7 +88,6 @@ fn valid_test_path(item: json::Node&) -> bool {
         Arr => {},
         _ => { return false; },
     }
-    var bytes: u8[>..] = [];
     var entry = raw.first;
     while entry {
         let b, integer = json::as_i64(entry);
@@ -93,36 +98,48 @@ fn valid_test_path(item: json::Node&) -> bool {
     return test_path(bytes) && !utf8::valid(bytes);
 }
 
-fn valid_report(bytes: u8[:], code: i64) -> bool {
-    if !utf8::valid(bytes) { return false; }
+// A selected run must describe exactly the requested file. Its producer
+// has no timer of its own, so only the supervisor can report a timeout.
+fn valid_report(bytes: u8[:], code: i64, selected: const u8[:]) -> bool, i64 {
+    if !utf8::valid(bytes) { return false, 0; }
     var nodes:   json::Node[>..] = [];
     var decoded: u8[>..]         = [];
     let root, message = json::parse(bytes, nodes, decoded);
-    if !root { return false; }
+    if !root { return false, 0; }
     let version, v = json::as_i64(required_member(root, "format"));
     let mode, m = json::as_string(required_member(root, "mode"));
     let passed, p = json::as_i64(required_member(root, "passed"));
     let failed, f = json::as_i64(required_member(root, "failed"));
-    if !v || version != 1 || !m || mode != "run" || !p || !f || passed < 0 || failed < 0 { return false; }
+    let expected = if selected.len == 0 { 1 } else { 2 };
+    if !v || version != expected || !m || mode != "run" || !p || !f || passed < 0 || failed < 0 { return false, 0; }
     let tests = required_member(root, "tests");
-    guard tests else { return false; }
+    guard tests else { return false, 0; }
     match tests.val {
-        Arr arr => { if passed > arr.count || failed != arr.count - passed { return false; } },
-        _ => { return false; },
+        Arr arr => {
+            if passed > arr.count || failed != arr.count - passed { return false, 0; }
+            if selected.len > 0 && (arr.count != 1 || code != failed) { return false, 0; }
+        },
+        _ => { return false, 0; },
     }
+    var name: u8[>..] = [];
+    var worker_code = 0;
     var successes = 0;
     var item = tests.first;
     while item {
         let status, has_status = json::as_string(required_member(item, "status"));
         let exit_code, has_code = json::as_i64(required_member(item, "exit_code"));
-        if !has_status || !has_code || !valid_test_path(item) { return false; }
+        if !has_status || !has_code || !read_test_path(item, name) { return false, 0; }
+        if selected.len > 0 {
+            if name != selected || json::member(item, "timeout_ms") { return false, 0; }
+            worker_code = exit_code;
+        }
         if exit_code == 0 {
             successes += 1;
-            if status != "passed" { return false; }
-        } else if status != "failed" { return false; }
+            if status != "passed" { return false, 0; }
+        } else if status != "failed" { return false, 0; }
         item .= item.next;
     }
-    return successes == passed && (code == 0) == (failed == 0);
+    return successes == passed && (code == 0) == (failed == 0), worker_code;
 }
 
 fn status_name(status: process::Status) -> const u8[:] {
@@ -138,13 +155,24 @@ fn status_name(status: process::Status) -> const u8[:] {
 }
 
 fn run_project(manifest: const u8[:], bit: const u8[:], path: const u8[:],
-               timeout_ms: i64, out: u8[:], err: u8[:]) -> bool {
+               timeout_ms: i64, file_ms: i64, out: u8[:], err: u8[:]) -> bool {
+    if file_ms > 0 {
+        var summary: u8[>..] = [];
+        let result, valid = run_files(manifest, bit, timeout_ms, file_ms, out, err, summary);
+        return write_project(path, result, valid, summary, err, 2);
+    }
     var command: (const u8[:])[>..] = ["test", "--locked", "--offline", "--json", "--project"];
     command.push(manifest);
     let result = process::run_managed(bit, command, "", timeout_ms, out, err);
-    let status = status_name(result.status);
     let report = out[..result.stdout_len];
-    let valid = status == "exited" && valid_report(report, result.code);
+    if result.status != process::Status.Exited { return write_project(path, result, false, "", err, 1); }
+    let valid, unused = valid_report(report, result.code, "");
+    return write_project(path, result, valid, report, err, 1);
+}
+
+fn write_project(path: const u8[:], result: process::Result, valid: bool, report: const u8[:],
+                 err: u8[:], version: i64) -> bool {
+    let status = status_name(result.status);
     var header: u8[>..] = [];
     header.append("{\"project\":");
     if utf8::valid(path) { json::format_string(header, path); }
@@ -161,26 +189,40 @@ fn run_project(manifest: const u8[:], bit: const u8[:], path: const u8[:],
     if !ok || result.stderr_len > 0 {
         write_stderr(str("projtest: ", path, " (", status, " ", result.code, ")\n"));
         write_stderr(err[..result.stderr_len]);
-        if !valid { write_stderr("projtest: no complete format-1 test report\n"); }
+        if !valid { write_stderr(str("projtest: no complete format-", version, " test report\n")); }
     }
     return ok;
 }
 
+fn usage() {
+    write_stderr("usage: projtest ROOT ABSOLUTE_BIT [--timeout-ms N] [--file-timeout-ms N]\n");
+    exit(2);
+}
+
 fn main() {
     let argv = args();
-    if (argv.len != 3 && argv.len != 5) || argv[1].len == 0 || (argv.len == 5 && argv[3] != "--timeout-ms") {
-        write_stderr("usage: projtest ROOT ABSOLUTE_BIT [--timeout-ms N]\n");
-        exit(2);
-    }
-    var timeout_ms = 300000;
-    if argv.len == 5 {
-        let value, valid = parse_int(argv[4]);
-        if !valid || value < 1 || value > 2147483647 || argv[4][0] == '+' {
-            write_stderr("projtest: --timeout-ms expects one integer in 1..2147483647\n");
+    if argv.len < 3 || argv[1].len == 0 { usage(); }
+    var timeout_ms = 0;
+    var file_ms = 0;
+    var i = 3;
+    while i < argv.len {
+        let key = argv[i];
+        if i + 1 >= argv.len || (key != "--timeout-ms" && key != "--file-timeout-ms") { usage(); }
+        let value, valid = parse_int(argv[i + 1]);
+        if !valid || value < 1 || value > 2147483647 || argv[i + 1][0] == '+' {
+            write_stderr(str("projtest: ", key, " expects one integer in 1..2147483647\n"));
             exit(2);
         }
-        timeout_ms = value;
+        if key == "--timeout-ms" {
+            if timeout_ms != 0 { usage(); }
+            timeout_ms = value;
+        } else {
+            if file_ms != 0 { usage(); }
+            file_ms = value;
+        }
+        i += 2;
     }
+    if timeout_ms == 0 { timeout_ms = 300000; }
     var paths: u8[>..] = [];
     var ok = find_projects(argv[1], paths);
     var out: u8[>..] = [];
@@ -202,7 +244,7 @@ fn main() {
             }
             if !first { write_stdout(",\n"); }
             first = false;
-            if !run_project(manifest, argv[2], relative, timeout_ms, out, err) { ok = false; }
+            if !run_project(manifest, argv[2], relative, timeout_ms, file_ms, out, err) { ok = false; }
         }
     }
     write_stdout("]\n");
