@@ -72,6 +72,21 @@ def check(bit, work):
     assert not run(env, work, bit, "doc", "--std", "slice_pool_internal", "--json",
                    error=b"no public standard module")
 
+    # An explicitly selected older library cannot borrow new modules from
+    # the build tree. A command line override takes priority over the env.
+    old = work / "old stdlib"
+    old.mkdir()
+    (old / "std.goose").touch()
+    full = Path(__file__).resolve().parents[1] / "stdlib"
+    probe = work / "probe.goose"
+    probe.write_text("import datetime;\nfn main() {}\n", encoding="ascii")
+    pinned = dict(env, GOOSE_STDLIB=str(old))
+    run(pinned, work, bit, "doc", "--std", "datetime", "--json", error=b"no standard module datetime")
+    run(pinned, work, bit, "check", probe, error=b"cannot find the module datetime")
+    run(pinned, work, bit, "check", "--stdlib", full, probe)
+    run(dict(env, GOOSE_STDLIB=str(full)), work, bit, "check", "--stdlib", old, probe,
+        error=b"cannot find the module datetime")
+
     def std(module, symbol):
         doc = json.loads(command("doc", "--std", module, symbol, "--json"))
         assert (doc["format"], doc["scope"], doc["package"]) == (1, "std", module)
@@ -98,7 +113,13 @@ def check(bit, work):
     example, = (s for item in joins for s in item["examples"])
     (work / "path_example.goose").write_bytes(example.encode())
     assert command("run", "path_example.goose").splitlines() == [b"app/bit.project"]
-    for module, hidden in (("file", "native_open"), ("file", "finish_open"), ("file", "Reader.token"),
+    parse, = std("datetime", "parse_rfc3339")
+    assert parse["returns"] == ["Timestamp", "bool"]
+    assert std("datetime", "format_rfc3339")[0]["returns"] == ["u8[..35]", "bool"]
+    example, = parse["examples"]
+    (work / "datetime_example.goose").write_bytes(example.encode())
+    assert command("run", "datetime_example.goose").splitlines() == [b"1970-01-01T00:00:00Z"]
+    for module, hidden in (("datetime", "year_start"), ("file", "native_open"), ("file", "finish_open"), ("file", "Reader.token"),
                            ("task", "enter"), ("channel", "message_width"), ("net", "backend"),
                            ("net", "reading_exact"), ("net", "writing_all"), ("net", "collect_into"),
                            ("io", "backend"), ("io", "Payload"), ("task", "Wait.IO"),

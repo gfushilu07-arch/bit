@@ -17,7 +17,7 @@ from release_target import RELEASE_TARGETS, check_release_target, standalone_env
 FIXTURES = Path(__file__).resolve().with_suffix("") / "fixtures"
 CATALOG = Path(__file__).resolve().parents[1] / "docs/stdlib-modules.tsv"
 INTERNAL = "slice_pool_internal"
-SAMPLES = {"core": None, "current": "path", "bounded": "records"}
+SAMPLES = {"core": None, "current": "path", "bounded": "records", "calendar": "datetime"}
 # 039c79b has no doc command. Freeze its *reviewed* surface independently:
 # dropping a name from the new reader must not silently drop it on both sides.
 BASE_039C79B = "e13c83d0221027451471153de93e7d30f2e95abd4726d5e18586a177aca9286d"

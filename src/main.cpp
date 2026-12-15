@@ -166,17 +166,8 @@ static string IncludePath(const string &name, const string &outfile, bool embedd
     return header.string();
 }
 
-// Where the standard library lives (§11.1): an explicit --stdlib or
-// GOOSE_STDLIB, else a `stdlib/` directory found by walking up from the
-// executable (a release's, or the source tree's for a build inside it), else
-// the one CMake was configured with (GOOSE_STDLIB_PATH: the source tree's, or
-// a package's install location). A directory more than one of those name is
-// in the list once, as the first named it.
-vector<string> StdlibDirs(const string &stdlibdir, const string &exe) {
+static vector<string> StdlibCandidates(const string &exedir) {
     vector<string> cands;
-    if (!stdlibdir.empty()) cands.push_back(cat(stdlibdir, "/"));
-    if (auto env = getenv("GOOSE_STDLIB")) cands.push_back(cat(env, "/"));
-    auto exedir = DirOf(exe);
     cands.push_back(cat(exedir, "stdlib/"));
     cands.push_back(cat(exedir, "../stdlib/"));
     cands.push_back(cat(exedir, "../../stdlib/"));
@@ -185,16 +176,22 @@ vector<string> StdlibDirs(const string &stdlibdir, const string &exe) {
         if (*GOOSE_STDLIB_PATH) cands.push_back(cat(GOOSE_STDLIB_PATH, "/"));
     #endif
     cands.push_back("stdlib/");
-    vector<string> dirs;
-    set<string> seen;
-    for (auto &dir : cands) {
-        std::error_code ec;
-        auto canon = filesystem::weakly_canonical(filesystem::path(dir), ec);
-        // Normalized: its files' paths are what diagnostics and runtime errors print.
-        if (seen.insert(ec ? dir : canon.string()).second)
-            dirs.push_back(filesystem::path(dir).lexically_normal().generic_string());
+    return cands;
+}
+
+// Choose a single library (§11.1). A missing module in an older release
+// must not be silently supplied by the compiler's build tree or cwd.
+vector<string> StdlibDirs(const string &stdlibdir, const string &exe) {
+    auto normalized = [](const string &dir) {
+        return filesystem::path(dir).lexically_normal().generic_string();
+    };
+    if (!stdlibdir.empty()) return {normalized(cat(stdlibdir, "/"))};
+    if (auto env = getenv("GOOSE_STDLIB"); env && *env) return {normalized(cat(env, "/"))};
+    for (auto &dir : StdlibCandidates(DirOf(exe))) {
+        auto path = normalized(dir);
+        if (FileExists(cat(path, "std.goose"))) return {path};
     }
-    return dirs;
+    return {};
 }
 
 // A package the root file declared with `import name from "source";`
@@ -553,7 +550,8 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
                                     }
                                 if (!havestd) {
                                     Append(msg, "\nand found no standard library, looking in");
-                                    for (auto &dir : stdlibdirs)
+                                    auto searched = stdlibdirs.empty() ? StdlibCandidates(exedir) : stdlibdirs;
+                                    for (auto &dir : searched)
                                         Append(msg, "\n    ", ForwardSlashes(AbsolutePath(dir)));
                                     Append(msg, "\nset --stdlib or GOOSE_STDLIB to its directory");
                                 }

@@ -122,6 +122,12 @@ whole-block and single-byte feeds using the locked `logq` reader and query.
 The `stdlib_records` and `tcp_records` fixtures exercise arbitrary boundaries
 and socket reads in the baseline suite. [Method and sample results](design/sunbit-records.md).
 
+Run `python3 test/datetime_cli.py --exe build/bit --stdlib stdlib` to compare
+log timestamp conversions with an independent Gregorian calendar under
+`UTC0` and `EST5`. Omit `--stdlib` for an unpacked toolchain. The standard
+library gate also checks wall time across a virtual service timeout.
+[Range and test cases](design/sunbit-datetime.md).
+
 For SUNB-63, use the accepted `snapshot-039c79b` archive as `PREVIOUS`.
 Set `compare_previous` on the manual workflow to include the actual rollback.
 The [reliability checks](../test/release_reliability.py) build each archive's

@@ -33,6 +33,15 @@ inline const set<string_view> &StandardDocNames(string_view module) {
         { "csv", {
             "csv::each_record", "csv::format_field"
         } },
+        { "datetime", {
+            "datetime::Timestamp", "datetime::Timestamp.seconds", "datetime::Timestamp.nanosecond",
+            "datetime::Calendar", "datetime::Calendar.year", "datetime::Calendar.month",
+            "datetime::Calendar.day", "datetime::Calendar.hour", "datetime::Calendar.minute",
+            "datetime::Calendar.second", "datetime::Calendar.nanosecond", "datetime::Calendar.offset_minutes",
+            "datetime::now", "datetime::from_unix_ns", "datetime::to_unix_ns",
+            "datetime::from_calendar", "datetime::to_calendar", "datetime::parse_rfc3339",
+            "datetime::format_rfc3339"
+        } },
         { "dictionary", {
             "dictionary", "dictionary.count", "get", "contains", "insert", "get_or_insert", "update",
             "remove", "clear", "reserve", "each"

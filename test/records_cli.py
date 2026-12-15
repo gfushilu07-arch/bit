@@ -72,8 +72,8 @@ def main():
     parser.add_argument("--measure", action="store_true")
     args = parser.parse_args()
     bit = args.exe.resolve(strict=True)
-    # The driver searches multiple library directories, including its build
-    # tree. Check the selected tree itself before it can fall back to another.
+    # Check the selected tree directly. Older drivers could borrow missing
+    # modules from the build tree even when GOOSE_STDLIB was set.
     library = bit.parent / "stdlib"
     if not library.is_dir() and any((p / "CMakeCache.txt").is_file() for p in (bit.parent, bit.parent.parent)):
         library = ROOT / "stdlib"

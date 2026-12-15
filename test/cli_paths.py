@@ -111,12 +111,12 @@ def check_cli_paths(exe, cc, base, *, jit=True):
                 "a standard library file's path in a diagnostic", text)
         # The source tree's standard library, named by --stdlib, as stdlib/ in
         # the working directory and, for a compiler in its build tree, beside
-        # the compiler: it is looked in once. An installed compiler's own
-        # standard library is another place, listed too.
+        # the compiler: only the explicitly selected directory is searched.
         stdlib = Path(__file__).resolve().parent.parent / "stdlib"
         code, text = run([exe, "check", "--stdlib", stdlib, root / "missing.goose"],
                          cwd=stdlib.parent)
-        require(code == 1 and text.count(f"{stdlib.as_posix()}/no_such_module.goose") == 1,
+        require(code == 1 and text.count(f"{stdlib.as_posix()}/no_such_module.goose") == 1 and
+                text.count("no_such_module.goose") == 2,
                 "an import resolving nowhere, with the standard library found three ways", text)
 
         (root / "adir").mkdir()

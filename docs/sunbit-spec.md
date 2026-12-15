@@ -88,6 +88,10 @@ bit build --locked --offline -o app
 
 源码版 [`records` 标准库](stdlib.md#records) 按 LF、CRLF 或 1 至 32 字节的字面分隔符切分分块输入。调用方的缓冲区长度限定记录净载荷。超长记录在边界处报告一次，下一次从剩余字节继续。读错误和取消由输入方处理。现有 `std`、`os` 和 `logq` 行为不变。此模块尚未进入四平台候选。[接口选择与验证](design/sunbit-records.md)
 
+源码版 [`datetime` 标准库](stdlib.md#datetime) 用整秒和非负纳秒表示 Unix 时间戳。日历采用固定 UTC 偏移，解析 RFC 3339 的纳秒子集，格式化结果可以跨越 `await`。`datetime::now()` 读取宿主墙钟，协程期限仍要求 `task::Instant`，虚拟时钟不影响日志时间。旧版工程无需改锁。尚未进入四平台候选。[时间范围与迁移](design/sunbit-datetime.md)
+
+按 [§11.1](goose_spec.md) 解析标准库时，源码版仅使用一个目录。`--stdlib` 优先于非空的 `GOOSE_STDLIB`，自动查找选择首个含 `std.goose` 的目录。缺少模块时报错，避免在回退时混入其他版本。使用局部覆盖目录的工程应改用完整配套库。[查找顺序](command_line.md#12-environment-and-files)
+
 ### 新工程测试与发行摘要工具的最低已验收版本
 
 | 功能 | 首次通过四平台解包验收的组合 |

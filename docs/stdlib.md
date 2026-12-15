@@ -14,6 +14,7 @@
 - [math](#math)
 - [file](#file)
 - [path](#path)
+- [datetime](#datetime)
 - [os](#os)
 - [ffi](#ffi)
 - [net — numeric IP addresses](#numeric-ip-addresses)
@@ -32,7 +33,7 @@
 </details>
 
 This reference covers `std`,
-`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `file`, `os`, `ffi`, `binary`,
+`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `file`, `datetime`, `os`, `ffi`, `binary`,
 `sha256`, `base64`, `records`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
@@ -1289,6 +1290,55 @@ These functions preserve literal `.` and `..` components. They never open
 files or resolve links. A successful join says nothing about whether a
 file exists, fits a system length limit, or resides inside the base directory.
 See the [design and regression cases](design/sunbit-path.md).
+
+## datetime
+
+Use `datetime` for timestamps in logs and messages. Use `time::after_ms`
+and `task::Instant` for deadlines. Only the latter clock follows the
+executor's virtual time.
+
+```goose
+import datetime;
+
+fn main() {
+    let t, ok = datetime::parse_rfc3339("1970-01-01T07:59:59.999999999+08:00");
+    assert(ok);
+    let ns, fits = datetime::to_unix_ns(t);
+    assert(fits && ns == -1);
+    let utc, valid = datetime::format_rfc3339(t);
+    assert(valid && utc == "1969-12-31T23:59:59.999999999Z");
+    let local, projected = datetime::to_calendar(t, 480);
+    assert(projected && local.year == 1970 && local.hour == 7);
+}
+```
+
+* `datetime::now()` reads the host wall clock through `time_ns()` from
+  `os`. The clock can jump. Its resolution depends on the host.
+  `from_unix_ns(n)` converts a signed `i64` count to a `Timestamp`
+  with whole Unix `seconds` rounded down and a `nanosecond` field
+  from 0 through 999999999. `to_unix_ns(t)` returns the count and
+  a success flag. Overflow or an invalid fraction gives zero and false.
+* `from_calendar(c)` and `to_calendar(t, offset_minutes = 0)` return
+  a value and a success flag. Check the flag before using the value.
+  A `Calendar` holds `year`, `month`, `day`, `hour`, `minute`, `second`,
+  `nanosecond` and `offset_minutes`. The default is the Unix epoch at
+  UTC. Offsets are minutes east of UTC, from -1439 through 1439.
+  Both UTC and local dates must fit years 0000 through 9999 of the
+  proleptic Gregorian calendar. Invalid dates fail without rolling over.
+* `parse_rfc3339(text)` returns a timestamp and a success flag. Supply
+  a date, T, a time through seconds, and Z or a signed HH:MM offset.
+  Lowercase t and z work. A fractional part starts with a dot and has
+  1 to 9 digits. Missing offsets, leap seconds, extra digits, whitespace
+  and named zones fail. Parsing keeps the instant only. Z, +00:00 and
+  -00:00 all map to UTC.
+* `format_rfc3339(t, offset_minutes = 0)` returns owned `u8[..35]` bytes
+  and a success flag. Invalid input yields empty bytes and false.
+  Output uses T, Z at offset zero, and the shortest exact fraction.
+  You can keep this value across `await`. Pass the offset explicitly to
+  display a fixed local time. No host time zone settings are consulted.
+
+See [design and verification](design/sunbit-datetime.md) for the accepted
+RFC 3339 subset and migration examples.
 
 ## os
 

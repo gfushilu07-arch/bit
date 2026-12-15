@@ -583,12 +583,20 @@ or, for the shell at hand, `source <(goose completion bash)`.
 | `CLICOLOR_FORCE` | Set to anything but 0: color, even when stderr is not a terminal. |
 | `GOOSE_TCCLIB` | Where TinyCC's headers and support library are, for a compiler moved away from both its installation and its build tree. |
 
-Without `--stdlib` or `GOOSE_STDLIB`, the compiler looks for the standard
+The compiler selects one standard library per invocation. An explicit
+`--stdlib` directory takes priority over a nonempty `GOOSE_STDLIB`. If
+the selected library lacks a module, the compiler reports the missing
+import. To customize a library, start with the complete matching version
+and apply your changes there.
+
+Without either setting, the compiler looks for the standard
 library in a `stdlib` directory beside its executable, then in the parent
 directories up to three levels above it, which finds a release's and a
 source tree's, then in the directory it was built to use (the `stdlib`
 of its source tree, wherever the build directory is, or where a package
-installs it, CMake's `GOOSE_STDLIB_PATH`), and last in `./stdlib`.
+installs it, CMake's `GOOSE_STDLIB_PATH`), and last in `./stdlib`. The
+first directory containing `std.goose` wins. This choice does not change
+the precedence of local files or declared packages.
 
 `GOOSE_HOME/config` holds settings that apply to every build. It is written
 like a sidecar, and its one setting is the C compiler:

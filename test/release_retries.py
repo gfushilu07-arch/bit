@@ -113,6 +113,11 @@ def main():
         assert not list(root.rglob(".sunbit-*"))
         # The checkout must not mask a missing module in an installed toolchain.
         (out / "stdlib/records.goose").unlink()
+        probe = root / "probe.goose"
+        probe.write_text("import records;\nfn main() {}\n", encoding="ascii")
+        check = subprocess.run([out / exe.name, "check", probe], cwd=ROOT,
+                               env=dict(os.environ, GOOSE_STDLIB=""), capture_output=True, timeout=30)
+        assert check.returncode == 1 and b"cannot find the module records" in check.stderr, check
         missing = subprocess.run([sys.executable, "-I", ROOT / "test/records_cli.py", "--exe", out / exe.name],
                                  env=dict(os.environ, GOOSE_STDLIB=str(ROOT / "stdlib")),
                                  capture_output=True, timeout=30)
