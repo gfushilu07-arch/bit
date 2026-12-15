@@ -20,10 +20,13 @@ def archive_name(version, target):
     return f"sunbit-{version}-{target}{ext}"
 
 
+def standalone_name(version, target):
+    return f"logq-{version}-{target}" + (".exe" if target == "windows-x64" else "")
+
+
 def check_assets(assets, version):
     names = {archive_name(version, target) for target in RELEASE_TARGETS}
-    names.update(f"logq-{version}-{target}" + (".exe" if target == "windows-x64" else "")
-                 for target in RELEASE_TARGETS)
+    names.update(standalone_name(version, target) for target in RELEASE_TARGETS)
     checked = {}
     for row in (assets / "SHA256SUMS").read_text(encoding="ascii").splitlines():
         match = re.fullmatch(r"([a-f0-9]{64})  (.+)", row)
@@ -232,7 +235,7 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     suffix = ".exe" if target == "windows-x64" else ""
     bit = package / ("bit" + suffix)
     check_release_target(bit, target)
-    logq_name = f"logq-{version}-{target}{suffix}"
+    logq_name = standalone_name(version, target)
     with (package / ("logq" + suffix)).open("rb") as packed:
         if hashlib.file_digest(packed, "sha256").hexdigest() != digests[logq_name]:
             raise ValueError(f"{logq_name}: downloaded executable differs from the copy in the archive")

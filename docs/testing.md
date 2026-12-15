@@ -81,8 +81,16 @@ platform and `PREVIOUS` to the pinned older toolchain archive outside `dist/`.
 Run from the candidate checkout. Put the three original projects from
 `8bf32123043402adbf19bc42dc657ce60c1d0a7e` under `previous/examples/`.
 
+Run the inventory check once on any host. It reads all eight downloads,
+checks the four archives for the expected executables and CPU types, and
+prints their checksums. Compare those values with the **Candidate checksums**
+job summary for that commit. The per-platform replay still needs the matching
+host to run the programs and verify the reported version. The inventory also
+works with `VERSION=snapshot-039c79b` and its original eight files and manifest.
+
 ```sh
 set -e
+python3 test/release_inventory.py --assets dist --version "$VERSION"
 (cd dist && shasum -a 256 -c vendor-handoff.sha256)
 python3 test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
   --vendor-sha256 "$(cut -d' ' -f1 dist/vendor-handoff.sha256)" \
@@ -294,6 +302,16 @@ rejects duplicate names.
 | Goose `-O0` and `-O2` through the in-process TinyCC backend, plus `GS_DEBUG=1` on the same selected fixtures, over every test and every sample | Check the generated C against a third, very different C implementation, and check that a program behaves the same whichever backend builds it. |
 | One Linux Clang ASan/UBSan job | Instrument the C++ compiler, generated C, selected debug-runtime cases, all samples and the direct runtime tests (`runtime_threads_lifecycle.c`, `runtime_trim_memory.c`). |
 | Goose-in-Goose bootstrap, both profiles | Build stage 1 with the real compiler, stage 2 with stage 1, and stage 3 with stage 2. Build all three executables, compare stage-2/stage-3 C, and run two self-checks in stage 2 while stage 3 is emitted and built (the fixed point makes stage 2 the same compiler as stage 3). The baseline profile requires the same self-compiled C across host/native O0 and O2 and across JIT/native execution; the sanitize profile instruments every native stage. |
+
+The debug and dump runs compile generated C directly. For fixtures in
+`test/async_io/`, the runner supplies the bundled I/O archive and the
+link response file for the selected C compiler. This preserves the test
+profile's optimization, debug defines and sanitizer flags. See the separate
+target and link flags in [LLVM 20.1.8's runtime tests](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/compiler-rt/test/asan/lit.cfg.py).
+Use `dump-runtime` only for dumps that are valid standalone inputs.
+An expanded dump of an async program lacks the original standard library
+import identity required by `task`. Use the ordinary roundtrip check and
+`runtime-debug` for those programs.
 
 Run just the bootstrap with
 `python test/run_tests.py --goose-in-goose-only --exe <goose> --cc native`.

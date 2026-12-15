@@ -353,6 +353,7 @@ class Fixture:
         # package fixture with transitive native code, or a program using
         # the bundled host I/O driver.
         self.needs_driver_link = False
+        self.needs_async_io = False
 
 
 class Runner:
@@ -761,7 +762,8 @@ class Runner:
         program writes, still happen one after another."""
         res = Fixture()
         res.line = line = first_line(f)
-        res.needs_driver_link = f.with_suffix(".build").exists() or f.parent.name in ("packages", "async_io")
+        res.needs_async_io = f.parent.name == "async_io"
+        res.needs_driver_link = res.needs_async_io or f.with_suffix(".build").exists() or f.parent.name == "packages"
         bce = has_bce_annotations(f)
         with self.into(res.front):
             res.dumped = self.front(f, line, bce, res)
@@ -1001,6 +1003,19 @@ class Runner:
                 return
             self.check_outputs(f, "jit", runs)
 
+    def compile_variant(self, res, key, exe):
+        # Dump and debug tests must compile the generated C with this
+        # profile's flags. Supply the host I/O libraries that 'build'
+        # would normally add, without regenerating the original program.
+        opt, defines = self.build_options(key)
+        try:
+            libs = tc.async_driver_link(self.exe, self.cc) if res.needs_async_io else ()
+        except RuntimeError as error:
+            return False, str(error)
+        return self.cc.compile(res.c[key], exe, opt=opt, defines=defines, libs=libs,
+                               extra=self.extra, strict_decls=True, runtime=self.runtime,
+                               log=res.c[key].with_suffix(".cc.log"))
+
     def dump_program(self, f, res, argv):
         """A stable dump can still change grouping and therefore semantics:
         the dumped program runs against the original expectations. Its C is
@@ -1012,10 +1027,7 @@ class Runner:
             return
         if not argv:
             argv = [self.gendir / f"{f.stem}-dump{tc.EXE_SUFFIX}"]
-            opt, defines = self.build_options("dump")
-            ok, log = self.cc.compile(res.c["dump"], argv[0], opt=opt, defines=defines,
-                                      extra=self.extra, strict_decls=True, runtime=self.runtime,
-                                      log=self.gendir / f"{f.stem}-dump.cc.log")
+            ok, log = self.compile_variant(res, "dump", argv[0])
             if not ok:
                 self.fail(f"cc-dump {dumpfile.name}", log)
                 return
@@ -1034,10 +1046,7 @@ class Runner:
             return
         if not argv:
             argv = [self.gendir / f"{name}-debug{tc.EXE_SUFFIX}"]
-            opt, defines = self.build_options("debug")
-            ok, log = self.cc.compile(res.c["debug"], argv[0], opt=opt, defines=defines,
-                                      extra=self.extra, strict_decls=True, runtime=self.runtime,
-                                      log=self.gendir / f"{name}-debug.cc.log")
+            ok, log = self.compile_variant(res, "debug", argv[0])
             if not ok:
                 self.fail(f"cgen-debug-cc {f.name}", "\n".join(log.splitlines()[:8]))
                 return

@@ -22,6 +22,10 @@
 
 **本地验证范围。** 2026-12-13 在 macOS arm64 解包 `c1595519` 的本地构建，与已验收的 `snapshot-039c79b` 交叉运行。三个阶段的 `logq` 输出 1、0，`packidx` 输出 12、439，有限版 `countd` 回复 0、16、257 并打印 `STOP 3 0`，原锁均未变。两版消费者均能保留普通失败的退出码 124，均拒绝格式 2。格式 1 的字节路径由新消费者保留，旧消费者拒绝。本地构建未启用音频、图形、物理和 UI 模块。四平台候选验收仍待完成。
 
+**2026-12-15 本地复验。** 在 macOS arm64 用 `1d2c1567` 构建 `local-1d2c1567`，启用全部内建包，清空编译时标准库和 TinyCC 路径。用解包件与 `snapshot-039c79b` 交叉重建，三个原锁工程的输出和锁摘要与上次一致。两种格式的 vendor 交接工程均通过离线 JIT、原生和故障恢复，未启动 Git。另用[标准库契约检查](sunbit-standard-packages.md)对照旧版 26 个模块、759 条声明和本地版 29 个模块、839 条声明。新增模块为 `path`、`records`、`datetime`。本次四平台[归档核对](sunbit-0.1-workloads.md#候选如何复验)用的是旧候选下载件。
+
+常规编译器的基线通过后，另用全部内建模块的工具链补跑 41 个音频、图形、物理和 UI 用例，全部通过。解包件 33 个样例分别通过 JIT 和原生执行。本机 C 与 Objective-C 编译器默认的最低系统版本不同，重打包时将 SDL 的 Objective-C 目标设为本机的 macOS 27.0，两个驱动的字节均未变化。此结果只覆盖当前主机。
+
 ## snapshot-039c79b 四平台验收
 
 2026-12-13 · [SUNB-50](https://multica.ai/sunbit/issues/01a26976-6517-77f5-b43b-1c800cc41c96) · [源码 039c79b5](https://github.com/gfushilu07-arch/sunbit/commit/039c79b5fb1067db6ed70251c8d4413f76f069ee) · [CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072604927) · [下载候选及 SHA256SUMS](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)

@@ -248,6 +248,17 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /test/release_inventory.py
+            /test/release_project.py
+            /test/release_target.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -263,6 +274,15 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: sha256sum *.zip *.tar.gz logq-* > SHA256SUMS
+
+      - name: Check all four archives before running the downloaded toolchains
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          python test/release_inventory.py --assets dist --version "$VERSION" > inventory.md
+          echo "### [Candidate downloads]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) at \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          cat inventory.md >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:

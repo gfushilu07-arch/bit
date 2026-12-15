@@ -1,14 +1,18 @@
 """Check rollback identities and cross-runner fixtures before extraction."""
 from collections import Counter
 import hashlib
+import io
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
 
+from release_inventory import inventory
 from release_preview import ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package, rollback_asset
-from release_project import archive_name, check_assets
+from release_project import archive_name, check_assets, standalone_name
 from release_reliability import check_report_json, require_previous_reader
 from release_target import RELEASE_TARGETS
 from release_vendor import HANDOFF, unpack
@@ -41,6 +45,68 @@ def check_manifest(root):
                 raise
         else:
             raise AssertionError("invalid release inventory accepted")
+
+
+def check_programs(root):
+    # Keep the directory and filename correct even when a single program
+    # targets a different CPU. The outer archive checksum cannot catch that.
+    arm = struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 0, 0, 0, 0)
+    x64 = struct.pack("<8I", 0xFEEDFACF, 0x01000007, 3, 2, 0, 0, 0, 0)
+    elf = struct.pack("<7s9xHH44x", bytes.fromhex("7f454c46020101"), 3, 62)
+    # DOS prefix, PE offset, signature, COFF and PE32+ magic.
+    pe = struct.pack("<2s58xI4sH14xHHH", b"MZ", 64, b"PE", 0x8664, 2, 2, 0x20B)
+    headers = {"linux-x64": elf, "macos-x64": x64, "macos-arm64": arm, "windows-x64": pe}
+    downloads = []
+
+    def programs(header):
+        return [("bit", header), ("goose", header), ("logq", header + b"logq"), ("packidx", header)]
+
+    def write(target, entries, *, mode=0o755):
+        folder = f"sunbit-test-{target}"
+        archive = root / archive_name("test", target)
+        if target == "windows-x64":
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
+                for name, data in entries:
+                    out.writestr(f"{folder}/{name}.exe", data)
+        else:
+            with tarfile.open(archive, "w:gz") as out:
+                for name, data in entries:
+                    item = tarfile.TarInfo(f"{folder}/{name}")
+                    item.mode = mode
+                    item.size = len(data)
+                    out.addfile(item, io.BytesIO(data))
+        return archive
+
+    def verify():
+        records = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in downloads]
+        (root / "SHA256SUMS").write_bytes("".join(records).encode())
+        return inventory(root, "test")
+
+    for target, header in headers.items():
+        logq = root / standalone_name("test", target)
+        logq.write_bytes(header + b"logq")
+        downloads.extend([write(target, programs(header)), logq])
+    summary = verify()
+    if any(f"| {target} |" not in summary for target in headers):
+        raise AssertionError(f"incomplete release summary: {summary}")
+
+    def reject(entries, reason, **kwargs):
+        write("macos-arm64", entries, **kwargs)
+        try:
+            verify()
+        except ValueError as error:
+            if reason not in str(error):
+                raise
+        else:
+            raise AssertionError(f"accepted invalid archive: {reason}")
+
+    valid = programs(arm)
+    reject(valid, "missing owner execute", mode=0o644)
+    reject(valid[:-1], "missing programs")
+    reject(valid + [valid[0]], "duplicate")
+    reject(valid[:-1] + [("packidx", x64)], "packidx: expected a macos-arm64")
+    reject([("bit", arm + b"other")] + valid[1:], "bit and goose differ")
+    reject(valid[:2] + [("logq", arm), valid[3]], "logq differs")
 
 
 def check_handoff(root):
@@ -157,6 +223,7 @@ def main():
         check_report_contract(root)
         check_handoff(root)
         check_manifest(root)
+        check_programs(root)
         # The original manifest and lock also describe other, valid implementations.
         # A successful build of one of those is not an upgrade of the finite service.
         (root / "bit.project").write_bytes(b'format = 1;\nname = "countd";\nentry = "main.goose";\n')

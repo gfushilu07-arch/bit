@@ -4,10 +4,13 @@
 
 ## 源码与下载件的能力对照
 
-2026-12-13 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6) · 已验收的下载件为 [`snapshot-039c79b`](sunbit-v1-review.md#snapshot-039c79b-四平台验收)。右栏列出此后至 `c1595519` 的源码变化和复验边界。新候选尚待四个平台分别下载验收。
+2026-12-15 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6) · 已验收的下载件为 [`snapshot-039c79b`](sunbit-v1-review.md#snapshot-039c79b-四平台验收)。右栏列出此后至 `1d2c1567` 的源码变化和复验边界。新候选尚待四个平台分别下载验收。
 
 | 场景 | 已验收的下载件 | 当前源码和适用范围 |
 | --- | --- | --- |
+| 建库与查接口 | 旧工具链可以消费已锁依赖，没有 `bit doc` | [工程模式](../packages.md)支持 `bit init --lib`。用 `bit doc` 查本工程或依赖，用 `bit doc --std` 离线查[标准包](sunbit-standard-packages.md)。[records](sunbit-records.md) 处理有界字节记录，[datetime](sunbit-datetime.md) 处理时间戳与固定偏移 |
+| 网络取数 | 旧候选已验证回环 TCP 和 TLS | [TCP 定长读写](sunbit-tcp-transfers.md) 支持分块传输。[getjson](../../examples/getjson/README.md) 在一个截止时间内取回 HTTPS 响应并选取顶层字段。它与 urlresolve 共用独立的 [URL 源码包](sunbit-url.md)，TLS 需要配套后端 |
+| Git 包索引 | 工程可按锁离线重建 | `bit search` 和 `bit info` 查询指定索引。[四工程交付试验](sunbit-registry-delivery.md)用本地服务模拟主站和副本。索引只保存元数据，包源码由客户端从作者仓库获取 |
 | CLI 和文件处理 | 原锁 `logq`、`packidx` 可离线升级和回退。`filecopy` 排他创建目标 | [同步 Reader](../sunbit-spec.md) 区分 EOF、零上限和读取失败，失败时保留原缓冲区。[filecopy](sunbit-error-propagation.md) 在短写、失败和取消后报告已确认的进度 |
 | 测试与自动化 | `bit test --json` 输出格式 1，旧版 `projtest` 要求测试路径为字符串 | [新版 projtest](../../examples/projtest/README.md) 支持格式 1 的原始路径字节。[逐文件超时](../packages.md#testing-an-application) 配合 `--json=2` 可区分超时与程序主动退出 124。两版 `projtest` 均只读取格式 1 |
 | 借用与清理 | 已覆盖组合句柄解包、等待和取消 | [具名函数返回](../../test/lifetimes/named_return_roots.goose) 可借用调用方持有的切片，递归中改用局部存储仍会报错。[两个 Reader 的移交](sunbit-host-bundles-and-package-scopes.md#双-reader-的冷态移交与隐式等待) 保留先解包、逐项移交的规则 |
@@ -18,6 +21,12 @@
 ## 候选如何复验
 
 [Go 1.25 的 distpack](https://github.com/golang/go/blob/go1.25.0/src/cmd/distpack/test.go) 在写出归档前检查必要成员和意外文件。[Go 工具链复现说明](https://go.dev/blog/rebuild) 还区分了功能验证与重新构建出逐字节相同的工具链。Sunbit 当前核对下载摘要、架构、原锁及程序输出，未承诺编译器可逐字节复现。
+
+生成清单时，命名错误的归档也能得到有效摘要。参考 [Rust 1.90 的发行清单](https://github.com/rust-lang/rust/blob/1.90.0/src/tools/build-manifest/src/main.rs)按目标关联文件和摘要，Sunbit 在四台机器分别运行程序前，先在一台机器上[联合核验八份下载件](../../test/release_inventory.py)。沿用原来的 `SHA256SUMS` 格式，工作流摘要另列运行链接、提交和各目标的两个摘要。
+
+逐个读取 ZIP 和 tar.gz 中的 `bit`、`goose`、`logq`、`packidx`。四个程序各出现一次，Unix 程序须有执行权限。读取 ELF、PE 或 [Mach-O 单架构头](https://github.com/golang/go/blob/go1.25.0/src/debug/macho/macho.go)，在 macOS 实际运行前另用 `lipo` 复核。按[打包规则](../../scripts/package_release.py)比对两个驱动的内容，并核对包内外的 `logq`。这些检查不执行下载的代码。版本自报、离线构建和跨版本行为仍由目标机实测。
+
+复验采用 [`snapshot-039c79b` 的原始下载件](https://github.com/gfushilu07-arch/sunbit/actions/runs/49072606464)，四个归档摘要均与仓库固定值一致。将 x64 下载件改名充当 arm64 并重算清单，原有摘要检查通过，联合检查拒绝。另用[回归用例](../../test/release_rollback.py)单独替换一个程序的 CPU 类型，验证错误能定位到归档里的文件。
 
 [候选工作流](../../.github/workflows/release.yml) 用 [download-artifact v4](https://github.com/actions/download-artifact/blob/v4/README.md) 按运行编号取回旧包，再按平台核对仓库中固定的 SHA-256。启用 `compare_previous` 后缺少旧归档即失败。[重放命令](../testing.md#running-the-suite) 中的 `--require-reliability` 会从解包目录构建工具，并用两版 `bit` 和各自随包的 `projtest` 交叉验证同一工程。原锁、回退、报告、超时、进程清理、句柄、SQLite 和离线恢复均有独立断言。省略旧包只验证当前工具链，不能据此确认升级和回退。
 
