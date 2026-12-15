@@ -61,7 +61,9 @@ def wire_case(cmd, env, work, source, data, reply, error=None, *, hold_open=Fals
                     if i:
                         time.sleep(.03)
                     peer.sendall(part)
-                if not hold_open:
+                # Byte five must fail without waiting for EOF. With unread
+                # bytes the client can reset TCP before we could shut down.
+                if not hold_open and sum(map(len, reply)) <= 4:
                     peer.shutdown(socket.SHUT_WR)
                 # The network deadline starts between process launch and accept.
                 # Include JIT startup only in the conservative lower bound.

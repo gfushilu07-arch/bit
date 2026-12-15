@@ -38,3 +38,5 @@ Windows PowerShell 可用 `[IO.File]::WriteAllBytes("$PWD/request.bin", [byte[]]
 [SUNB-32](https://multica.ai/sunbit/issues/01a25efd-6f0c-73ec-ad15-ada295b640c4) 采用严格十进制 IPv4 和网络字节序的 IPv6，覆盖压缩和末尾的 IPv4。Go 的 netip 也区分数值解析与名称解析，Rust 的 SocketAddrV6 支持数字 scope ID。libuv 的 IPv6 转换会跳过 zone 后缀；Sunbit 在标准库里显式校验并保留这个字段，解析过程无需创建执行器或加载宿主网络库。[Go 1.25 netip](https://github.com/golang/go/blob/go1.25.0/src/net/netip/netip.go) · [Rust 1.90 地址解析](https://github.com/rust-lang/rust/blob/1.90.0/library/core/src/net/parser.rs) · [libuv 1.53.0 inet](https://github.com/libuv/libuv/blob/v1.53.0/src/inet.c)
 
 在仓库根目录运行 `python3 test/countctl_cli.py --exe /path/to/bit`。测试从空缓存离线构建独立客户端和服务端，并用另一个可控制回复的 TCP 对端检查载荷字节、分段、截断、多余字节、拒绝标记和超时。
+
+收到第 5 个字节时，客户端已经能判定回复过长。测试对端发出 5 字节、重复的 4 字节计数或分段的多余字节后保持连接打开，要求客户端自行报错并退出。这样也避免了客户端带着未读数据关闭时，[Linux 6.12 发送复位](https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp.c#L3089-L3095)与对端再次调用 [shutdown](https://man7.org/linux/man-pages/man2/shutdown.2.html) 的时序冲突。恰好 4 字节仍需等到 EOF 才能成功，缺少 EOF 的超时用例仍检查五秒期限。
