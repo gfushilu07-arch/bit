@@ -52,7 +52,7 @@ fn main() {}
 """
 
 
-def check(bit, work):
+def check(bit, work, stdlib):
     env = isolated(work)
     offline = dict(env, GIT_ALLOW_PROTOCOL="")
     lib, client = work / "我的 库", work / "应用 app"
@@ -77,14 +77,13 @@ def check(bit, work):
     old = work / "old stdlib"
     old.mkdir()
     (old / "std.goose").touch()
-    full = Path(__file__).resolve().parents[1] / "stdlib"
     probe = work / "probe.goose"
     probe.write_text("import datetime;\nfn main() {}\n", encoding="ascii")
     pinned = dict(env, GOOSE_STDLIB=str(old))
     run(pinned, work, bit, "doc", "--std", "datetime", "--json", error=b"no standard module datetime")
     run(pinned, work, bit, "check", probe, error=b"cannot find the module datetime")
-    run(pinned, work, bit, "check", "--stdlib", full, probe)
-    run(dict(env, GOOSE_STDLIB=str(full)), work, bit, "check", "--stdlib", old, probe,
+    run(pinned, work, bit, "check", "--stdlib", stdlib, probe)
+    run(dict(env, GOOSE_STDLIB=str(stdlib)), work, bit, "check", "--stdlib", old, probe,
         error=b"cannot find the module datetime")
 
     def std(module, symbol):
@@ -238,5 +237,9 @@ if __name__ == "__main__":
         raise RuntimeError("interface checks require Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--unpacked", action="store_true", help="use only the standard library beside bit")
+    args = parser.parse_args()
+    bit = args.exe.resolve(strict=True)
+    root = bit.parent if args.unpacked else Path(__file__).resolve().parents[1]
     with TemporaryDirectory(prefix="Sunbit doc ") as tmp:
-        check(parser.parse_args().exe.resolve(), Path(tmp).resolve())
+        check(bit, Path(tmp).resolve(), root / "stdlib")

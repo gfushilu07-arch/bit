@@ -30,6 +30,22 @@
 
 [候选工作流](../../.github/workflows/release.yml) 用 [download-artifact v4](https://github.com/actions/download-artifact/blob/v4/README.md) 按运行编号取回旧包，再按平台核对仓库中固定的 SHA-256。启用 `compare_previous` 后缺少旧归档即失败。[重放命令](../testing.md#running-the-suite) 中的 `--require-reliability` 会从解包目录构建工具，并用两版 `bit` 和各自随包的 `projtest` 交叉验证同一工程。原锁、回退、报告、超时、进程清理、句柄、SQLite 和离线恢复均有独立断言。省略旧包只验证当前工具链，不能据此确认升级和回退。
 
+## 仓库外的建库、升级与网络取数
+
+[SUNB-72](https://multica.ai/sunbit/issues/01a26e9f-7136-731d-95ab-3989da610d04) 将归档成员检查和实际使用分开。[Go 1.25 的归档规则](https://github.com/golang/go/blob/go1.25.0/src/cmd/distpack/test.go#L133-L171)能发现漏装文件。[Cargo 0.91.0 的验证流程](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/cargo_package/verify.rs#L34-L78)还会把打好的包解到独立目录再编译。Sunbit 沿用现有 Git、SQLite 与 Python 测试环境，验收目录只取测试脚本和固定夹具。标准库、SQLite 安装脚本和示例由下载件提供，防止源码目录里恰好存在的文件掩盖漏装。
+
+[应用验收](../../test/release_applications.py)用新工具链建库、运行测试、查询接口，分别从两个路径工程和一个锁定 Git 修订的工程消费。比较两版时，用旧版生成 SQLite 原锁，验证精确版本不漂移，再显式放宽范围并试用 1.4.1。测试用的 1.6.0 把空 BLOB 写成 NULL，JIT 和原生测试均须拒绝这次升级，已采用的锁保持不变。恢复 1.4.0 的原锁后，两版都要通过离线测试。同一版本的两个副本不能用来证明升级或回退。
+
+网络检查分两次进行。打包后在解包目录外构建可选 TLS 库，用回环服务验证 HTTPS 取数、超时与重试。下载后保留默认的无后端环境。对旧工程依次用旧版、新版、旧版重建，每次使用独立缓存和输出目录。`urlresolve` 必须保留查询串的原始编码，`getjson` 必须退出 1、标准输出为空，并指明对应平台的 TLS 库。普通连接失败不能通过这项检查。[复验命令与历史版本选项](../testing.md#running-the-suite)
+
+| 2026-12-15 验证范围 | 已观察到的结果 |
+| --- | --- |
+| 从 `snapshot-54c07c9` 到本地 `local-b8cd6e68` 再回退，macOS arm64 | 两版各 29 个标准模块、839 条公开声明。建库、接口查询、SQLite 升级与恢复、URL 和无后端诊断通过。单独移除安装脚本或 `datetime` 后检查失败 |
+| macOS arm64 本地解包工具链另配 TLS 库 | JIT 和原生的 `-O0`、`-O2` 各通过 27 个 HTTPS 用例。URL 检查覆盖 4,674 个引用和全部 256 个字节值 |
+| 仅用 `snapshot-54c07c9` 下载件复验新增检查 | Windows x64、WSL Linux x64、macOS arm64 和 Rosetta 下的 macOS x64 均通过单版本检查。这些结果不能证明第二批下载件已通过四平台升级 |
+
+第二批候选的托管验收仍待执行。上方能力表继续以已验收的 `snapshot-54c07c9` 为准。回环测试不覆盖公网部署和连续 48 小时运行。
+
 ## countd 的设计取舍
 
 [libuv v1.53.0 TCP 示例](https://github.com/libuv/libuv/blob/v1.53.0/docs/code/tcp-echo-server/main.c) 展示按连接处理 EOF、写入完成和关闭回调。Sunbit 已封装同版本的 libuv，本例只使用公开的 `net` 和 `task` 接口，以 `defer` 登记资源清理。[Tokio mini-redis 的 server.rs](https://github.com/tokio-rs/mini-redis/blob/3d93b42bc363220f85af4fc9e1bebd35b588a4a3/src/server.rs) 独立管理监听、每个连接及关闭通知。[Tokio 的停机说明](https://tokio.rs/tokio/topics/shutdown) 把接收停止条件、通知任务、等待任务结束分开。这次在独立客户端测试中分别观察请求清理和进程退出，无需为工程增加第三方依赖。

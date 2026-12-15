@@ -308,6 +308,10 @@ jobs:
           sparse-checkout: |
             /docs/trials/bytecount/
             /test/project_lsp.py
+            /test/project_library.py
+            /test/project_doc.py
+            /test/sqlite_package.py
+            /test/release_applications.py
             /test/cache_dir.py
             /test/project_edit.py
             /test/project_transactions.py
@@ -410,7 +414,7 @@ jobs:
             extra+=(--previous-archive "rollback/$ROLLBACK_ARCHIVE" --countd-baseline previous/examples/countd)
           fi
           python test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
-            --stdlib-report stdlib-report.txt --vendor-sha256 "$VENDOR_SHA256" --require-reliability \
+            --stdlib-report stdlib-report.txt --vendor-sha256 "$VENDOR_SHA256" --require-reliability --require-applications \
             --require-threaded-jit --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
             --upgrade-from previous/examples "${extra[@]}"
         shell: bash

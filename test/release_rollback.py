@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import zipfile
 
+from release_applications import check_missing_tls
 from release_inventory import inventory
 from release_preview import ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package, rollback_asset
 from release_project import archive_name, check_assets, standalone_name
@@ -182,6 +183,22 @@ def check_report_contract(root):
     require_previous_reader("snapshot-039c79b", root)
 
 
+def check_backend_diagnostic():
+    libraries = {"windows-x64": b"C:\\app\\lib\\sunbit_tls.dll", "linux-x64": b"/app/lib/libsunbit_tls.so",
+                 "macos-arm64": b"/app/lib/libsunbit_tls.dylib", "macos-x64": b"/app/lib/libsunbit_tls.dylib"}
+    for target in RELEASE_TARGETS:
+        error = b"cannot load tls (" + libraries[target] + b"): check the library location"
+        check_missing_tls(subprocess.CompletedProcess([], 1, b"", error), target)
+        other = error.replace(b"sunbit_tls", b"other")
+        for code, out, err in ((0, b"", error), (1, b"partial", error), (1, b"", b"cannot connect"),
+                               (1, b"", other), (1, b"", other + b"\n" + error.replace(b"load tls", b"load net"))):
+            try:
+                check_missing_tls(subprocess.CompletedProcess([], code, out, err), target)
+            except ValueError:
+                continue
+            raise AssertionError(f"{target}: accepted unrelated TLS failure {code, out, err}")
+
+
 def check_standard_changes():
     first = ("fn", "f", "fn f(n: i64)")
     second = ("fn", "f", "fn f(n: bool)")
@@ -217,6 +234,7 @@ def check_standard_changes():
 
 
 def main():
+    check_backend_diagnostic()
     check_standard_changes()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

@@ -100,7 +100,35 @@ python3 test/release_project.py --assets dist --platform "$TARGET" --version "$V
   --previous-archive "$PREVIOUS" --upgrade-from previous/examples \
   --countd-baseline previous/examples/countd --require-threaded-jit \
   --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
-  --require-reliability --stdlib-report stdlib-report.txt
+  --require-reliability --require-applications --stdlib-report stdlib-report.txt
+```
+
+For SUNB-72, `--require-applications` exercises library creation, live path
+consumers, a pinned Git consumer, offline interface queries and the SQLite
+package installed from the archive. It runs URL resolution and checks the
+missing TLS diagnostic on JIT `-O0` and native `-O2`. A comparison uses the
+previous archive's original client projects and the previous compiler to
+create and retest the SQLite lock. Both versions must include the URL examples.
+Omit this option when replaying SUNB-63 against `snapshot-039c79b` or earlier.
+Without `--previous-archive` it checks only the current toolchain.
+
+To isolate failures, set `BIT` and `OLD_BIT` to different versions of
+the unpacked `bit` or `bit.exe` for the host. Keep each archive's directory
+layout intact. Omit `--previous-exe` for a single-toolchain SQLite test.
+
+```sh
+python3 test/project_library.py --exe "$BIT"
+python3 test/project_doc.py --exe "$BIT" --unpacked
+python3 test/sqlite_package.py --exe "$BIT" --unpacked --previous-exe "$OLD_BIT"
+```
+
+The release build also tests HTTPS before upload. Set `package` to the
+unpacked directory and `TLS_LIBRARY` to the client library built separately
+from its `examples/tlsecho/backend`. Keep the archive free of that library.
+
+```sh
+python3 test/getjson_cli.py --exe "$BIT" --examples "$package/examples" --backend "$TLS_LIBRARY"
+python3 test/url_cli.py --exe "$BIT" --examples "$package/examples" --backend "$TLS_LIBRARY"
 ```
 
 The standard library gate also runs on its own. From the source checkout,

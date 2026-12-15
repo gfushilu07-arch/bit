@@ -231,7 +231,7 @@ def check_upgrade(bit, work, examples, target, env, *, previous_bit=None, source
 def exercise(package, work, assets, target, version, digests, require_threaded_jit, require_package_scopes,
              upgrade_from, require_preview=False, previous_archive=None, require_countd=False, require_stop=False,
              require_concurrency=False, countd_baseline=None, vendor_sha256=None, require_reliability=False,
-             stdlib_report=None):
+             stdlib_report=None, require_applications=False):
     suffix = ".exe" if target == "windows-x64" else ""
     bit = package / ("bit" + suffix)
     check_release_target(bit, target)
@@ -269,6 +269,9 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     if stdlib_report is not None:
         from stdlib_contract import check_contract
         check_contract(bit, package / "stdlib", work / "standard library", previous_bit, stdlib_report)
+    if require_applications:
+        from release_applications import check_applications
+        check_applications(bit, previous_bit, work / "applications", env, target, run)
     if vendor_sha256 is not None:
         from release_vendor import check_dependencies
         for member in ("docs/design/sunbit-vendor.md", "bench/vendor_delivery_results.json"):
@@ -401,6 +404,8 @@ def main():
                         help="require the public standard library contract and write its migration report")
     parser.add_argument("--require-reliability", action="store_true",
                         help="require package scopes, restore, lifecycle, report, Reader and SQLite checks")
+    parser.add_argument("--require-applications", action="store_true",
+                        help="test library creation, offline docs, SQLite upgrades and clients without TLS")
     parser.add_argument("--upgrade-from", type=Path, metavar="EXAMPLES",
                         help="rebuild logq and packidx from the original snapshot-80ce965 examples directory")
     parser.add_argument("--require-preview", action="store_true",
@@ -437,7 +442,7 @@ def main():
                  args.require_threaded_jit, args.require_package_scopes, args.upgrade_from, args.require_preview,
                  args.previous_archive, args.require_countd, args.require_stop, args.require_concurrency,
                  args.countd_baseline, args.vendor_sha256, require_reliability=args.require_reliability,
-                 stdlib_report=args.stdlib_report)
+                 stdlib_report=args.stdlib_report, require_applications=args.require_applications)
 
 
 if __name__ == "__main__":
