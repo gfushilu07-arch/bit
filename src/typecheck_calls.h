@@ -4377,8 +4377,18 @@ inline FnSpec *TypeCheck::EnsureThreadSpec(SFunction *sf, Line l) {
             Error(l, cat("thread_fn ", sf->name, " needs fully typed parameters"));
         auto t = Subst(p.type);
         ValidateType(t, p.line.line ? p.line : sf->line, VT_PARAM);
-        if (!IsFlat(t))
-            Error(l, cat("thread_fn parameters must be flat (§11.2), not ", TypeStr(t)));
+        if (!IsFlat(t)) {
+            auto loc = p.line.line ? NameLoc(p.line, p.name) : LocOf(sf->line);
+            vector<Diagnostic::Related> notes;
+            auto msg = cat("thread_fn parameters must be flat (§11.2), not ", TypeStr(t),
+                           ThreadTransferDetail(t, notes));
+            // A spawn and the independent root check visit the same declaration.
+            // Only a diagnostic actually emitted counts (a probe can discard it).
+            for (auto &d : ast.errors)
+                if (d.where.fileidx == loc.fileidx && d.where.line == loc.line &&
+                    d.where.col == loc.col && d.message == msg) throw Abandoned {};
+            ErrorIn(loc, msg, Chain(ActiveExpansionTrace()), std::move(notes));
+        }
         spec->argtypes.push_back(t);
     }
     spec->roots.resize(spec->argtypes.size());

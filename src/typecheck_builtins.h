@@ -150,7 +150,7 @@ inline Val TypeCheck::CheckBuiltin(Call *c, const BuiltinDef &d, vector<Node *> 
             auto av = CheckValue(args[0], nullptr);
             NoUntypedEmptyArray(av, args[0], d.name);
             if (av.type->kind == TY_VOID || av.type->kind == TY_FN || !IsFlat(av.type))
-                Error(c, cat("queue elements must be flat (§11.2), not ", TypeStr(av.type)));
+                QueueTypeError(c, av.type);
             if (HoldsIndexT(av.type)) ThreadIndexError(c, av.type);
             NoteQueue(true, av.type, c);
             // false when the queue is full (§11.2); a call statement drops it.
@@ -166,7 +166,7 @@ inline Val TypeCheck::CheckBuiltin(Call *c, const BuiltinDef &d, vector<Node *> 
             auto t = Subst(c->tyargs[0]);
             ValidateType(t, c->line, VT_LOCAL);
             if (!IsFlat(t))
-                Error(c, cat("queue elements must be flat (§11.2), not ", TypeStr(t)));
+                QueueTypeError(c, t);
             if (HoldsIndexT(t)) ThreadIndexError(c, t);
             // A limit, or a wait's milliseconds.
             if (!args.empty()) CheckArg(args[0], ast.inttypes[IS_I64]);
@@ -2446,11 +2446,81 @@ inline void TypeCheck::NoteGlobalBinding(VarDef *gd, const Roots &roots, bool by
     }
 }
 
+// Explain a rejected copy only. Follow the first offending field in declaration
+// order, using the instantiated payload (including just the selected variant).
+// Flatness stops at references. Index checks only run on already flat types,
+// so neither walk crosses a reference into a recursive type.
+inline string TypeCheck::ThreadTransferDetail(TypeExpr *t, vector<Diagnostic::Related> &notes,
+                                              bool index) {
+    // [] denotes an element, never an index equal to the array's length.
+    auto base = t;
+    while (base->kind == TY_ARRAY && !base->lq) base = base->arr->sub;
+    auto path = TypeStr(base);
+    auto part = t;
+    while (true) {
+        if (!index && !IsHandleBundle(part) &&
+            (part->lq || IsResource(part) ||
+             (part->kind == TY_STRUCT && (part->struc->st->isroot || part->struc->st->coroframe))))
+            break;
+        if (part->kind == TY_ARRAY) {
+            path += "[]";
+            part = part->arr->sub;
+            continue;
+        }
+        auto runs = FieldRuns(part);
+        TypeExpr *next = nullptr;
+        for (size_t vi = 0; vi < runs.size() && !next; ++vi) {
+            auto &run = runs[vi];
+            for (size_t i = 0; i < run.ftypes->size(); ++i) {
+                auto ft = (*run.ftypes)[i];
+                if (!ft || (index ? !HoldsIndexT(ft) : IsFlat(ft))) continue;
+                if (part->kind == TY_ENUM) path += cat(".", part->enu->en->variants[vi].name);
+                auto &f = (*run.fields)[i];
+                path += cat(".", f.name);
+                notes.push_back({ NameLoc(f.line, f.name),
+                                  cat("field '", f.name, "' declared at ", Where(f.line), ":", f.line.col) });
+                next = ft;
+                break;
+            }
+        }
+        if (!next) break;
+        part = next;
+    }
+    if (index && part == t) return {};
+    auto subject = part == t ? string("This type") : cat(path, " (", TypeStr(part), ")");
+    const char *why;
+    if (index) why = "is an index into a thread-local copy of the array";
+    else if (IsResource(part)) why = "owns a resource that cannot be copied between threads";
+    else if (part->lq) why = "is linear and cannot be copied between threads";
+    else if (part->kind == TY_SLICE)
+        why = "is a borrowed slice. Send a copy of the elements and their length";
+    else if (IsRelRef(part)) why = "is a relative reference tied to its original storage";
+    else if (part->kind == TY_REF) why = "is a reference to borrowed storage";
+    else if (part->kind == TY_FN) why = "is a function value, which cannot be queued";
+    else if (part->kind == TY_VOID) why = "has no value to queue";
+    else if (part->kind == TY_STRUCT && part->struc->st->isroot)
+        why = "is a root struct with independently stored fields";
+    else if (part->kind == TY_STRUCT && part->struc->st->coroframe)
+        why = "is a coroutine frame that cannot be copied between threads";
+    else why = "has no flat representation for a thread copy";
+    return cat(". ", subject, " ", why);
+}
+
+inline void TypeCheck::QueueTypeError(Node *at, TypeExpr *t) {
+    vector<Diagnostic::Related> notes;
+    auto msg = cat("queue elements must be flat (§11.2), not ", TypeStr(t),
+                   ThreadTransferDetail(t, notes));
+    Error(at, msg, std::move(notes));
+}
+
 // Each thread program has a copy of the globals of its own, which grow apart
 // once it runs, so an index of one copy says nothing about another (§3.11).
 inline void TypeCheck::ThreadIndexError(Node *at, TypeExpr *t) {
-    Error(at, cat(TypeStr(t), " cannot pass between threads: it holds an index type, and each "
-                  "thread program's copy of the array it names grows on its own (§3.11)"));
+    vector<Diagnostic::Related> notes;
+    auto msg = cat(TypeStr(t), " cannot pass between threads: it holds an index type, and each "
+                   "thread program's copy of the array it names grows on its own (§3.11)",
+                   ThreadTransferDetail(t, notes, true));
+    Error(at, msg, std::move(notes));
 }
 
 // A shrink of global array vd, or of what vd only bounds, for

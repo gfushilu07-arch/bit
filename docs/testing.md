@@ -382,6 +382,12 @@ bootstrap contain their own runtime and link none. Every TinyCC run compiles
 the single-unit form, which `--standalone` writes; the benchmarks build that
 form too.
 
+Run `python3 -I test/thread_diagnostics.py --exe build/bit` to check thread
+parameters and queue operations in CLI text, JSON and standalone LSP diagnostics.
+The test compares field locations across files and UTF-8 and UTF-16 positions,
+then runs the [logstore query fixture](../test/runtime/fixtures/logstore_query.goose)
+on JIT and native at `-O0` and `-O2`, including the byte limit and overflow.
+
 The direct `test/threads/runtime_threads_lifecycle.c` regression checks allocations,
 mappings and Windows handles across worker churn, including unjoined workers,
 concurrent/repeated waits, children outliving their parents and contained

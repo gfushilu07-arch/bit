@@ -583,6 +583,15 @@ struct TypeCheck {
         return cat(ast.sources[l.fileidx].first, ":", l.line);
     }
 
+    static DiagLoc NameLoc(Line l, string_view name) {
+        auto loc = LocOf(l);
+        if (l.col > 0 && !name.empty()) {
+            loc.endline = l.line;
+            loc.endcol = l.col + (int)name.size();
+        }
+        return loc;
+    }
+
     // Whether declared type t names type variable `name` where Subst replaces
     // it, so that the substituted type shows what the variable is bound to.
     static bool NamesGeneric(const TypeExpr *t, string_view name) {
@@ -2962,6 +2971,8 @@ struct TypeCheck {
     };
     vector<GlobalShrink> globalshrinks;
     void NoteGlobalShrink(Node *at, const string &prefix, VarDef *vd, TypeExpr *bound);
+    string ThreadTransferDetail(TypeExpr *t, vector<Diagnostic::Related> &notes, bool index = false);
+    [[noreturn]] void QueueTypeError(Node *at, TypeExpr *t);
     [[noreturn]] void ThreadIndexError(Node *at, TypeExpr *t);
     void CheckGlobalShrinks();
     void CheckLinkReuse();
