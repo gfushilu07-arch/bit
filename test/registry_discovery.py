@@ -147,10 +147,21 @@ def exercise(bit, root):
     retired = query("info", "dep", *explicit, "--version", "2.0.0")
     assert retired["add"] is None and len(retired["results"]) == 1
     cli("info", "dep", "--version", "7.0.0", *explicit, error=b"no such release")
-    other = query("info", "dep", "--registry", "other", "--project", project / "bit.project")
+    # A SHA-256 snapshot and its pack each contribute 64 hex digits. Even
+    # a short Windows TEMP must exercise a pack path beyond MAX_PATH.
+    other_cache = root / ("sha256-" + "x" * max(0, 80 - len(str(root))))
+    other_env = dict(traced, SUNBIT_CACHE_DIR=str(other_cache))
+    lookup = ("info", "dep", "--registry", "other", "--project", project / "bit.project")
+    trace.write_bytes(b"")
+    other = query(*lookup, scope=other_env)
     assert other["indexCommit"] == other_tip and other["results"][0]["version"] == "9.0.0"
     assert other["add"][-2:] == ["--project", str(project / "bit.project")]
-    text = cli("info", "dep", "--registry", "other", "--project", project / "bit.project")
+    batch, = [c for c in calls() if "--batch" in c]
+    assert "core.longpaths=true" in batch and "--no-replace-objects" in batch, batch
+    assert not list(other_cache.rglob("*.tmp"))
+    cached = query(*lookup, "--offline", scope=dict(other_env, GIT_ALLOW_PROTOCOL=""))
+    assert cached == dict(other, freshness="offline-possibly-stale"), cached
+    text = cli(*lookup, scope=other_env)
     def lock_command(report):
         return shlex.split(report.split("then run ")[1].removesuffix(".\n"))
 

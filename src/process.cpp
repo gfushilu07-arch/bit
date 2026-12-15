@@ -198,10 +198,17 @@ void RunProcessSession(const vector<string> &argv, const function<void(FILE *, F
         });
         exchange(p.stdin_file, p.stdout_file);
     } catch (...) {
-        // A partially consumed object may still be filling the output pipe.
+        // Git for Windows can launch the actual writer through a wrapper.
+        // Terminating the wrapper alone leaves the writer blocked on a full
+        // stdout pipe while our stderr reader waits for that writer to exit.
+        fclose(p.stdout_file);
+        p.stdout_file = nullptr;
         subprocess_terminate(&p);
         subprocess_join(&p, nullptr);
         if (drain.joinable()) drain.join();
+        // subprocess_destroy closes stderr only when stdout is still set.
+        fclose(p.stderr_file);
+        p.stderr_file = nullptr;
         subprocess_destroy(&p);
         throw;
     }

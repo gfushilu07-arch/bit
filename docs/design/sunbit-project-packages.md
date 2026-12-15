@@ -122,6 +122,14 @@ Git 2.51 的 [insteadOf](https://github.com/git/git/blob/v2.51.0/Documentation/c
 
 在 macOS arm64、Git 2.52.0 上运行 `python3 -I test/registry_discovery.py --exe build/bit`。同一热索引有 125 个匹配名称，返回 1 项和 100 项均记录 6 次顶层 Git 调用。各含一次目录遍历和一次批量读取。两份独立工程分别用文本命令和 JSON 参数添加精确版本、导入、锁定，离线 JIT 和原生测试通过。再测查询后撤回，应用已有导入时 `bit add` 失败，先声明后导入时 `bit lock` 失败。两次失败均保留命令执行前的清单和锁。镜像、仅镜像和两种 Git 对象格式的线上路径由[本机 HTTPS 回归](../../test/registry_index.py)覆盖。
 
+#### Windows 上的长索引路径
+
+2026-12-15 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6)。[Windows CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49462991759/job/152264425091) 在查询 SHA-256 索引时报告 `cannot read registry blob`。提交目录和 Git 包文件名各含 64 位十六进制摘要。在 Git for Windows 2.49.0.windows.1 上，同一份缓存的包文件路径分别达到 260 和 268 个字符时，`cat-file --batch` 返回 `missing`，给该命令加上 `-c core.longpaths=true` 后能读到同一个对象。另一次冷获取在重命名临时包时失败，当时该配置已经启用。
+
+按照 [Git for Windows 的长路径说明](https://github.com/git-for-windows/git-for-windows.github.io/blob/main/content/faq.md)和已有的 [vendor 批量读取](../../src/vendor.cpp)，查包只为本次 Git 进程启用长路径。获取索引时在原有的索引刷新锁内使用较短的 `fetch.tmp`，每次尝试仍有独立子目录。验证通过后才移入以完整提交号命名的目录。全局 Git 配置、缓存位置和工程锁均不变。[查询回归](../../test/registry_discovery.py)覆盖冷获取、离线复读、批量读取参数和临时目录清理。
+
+同一轮实机复验还发现，遇到大于 1 MiB 的记录，客户端在读完长度后立即拒绝。此时 [Git for Windows 启动器](https://github.com/git-for-windows/MINGW-packages/blob/main/mingw-w64-git/git-wrapper.c)启动的写入进程可能仍在等待管道空间，并持有标准错误流。参照 [Python 3.13 的管道关闭顺序](https://docs.python.org/3.13/library/subprocess.html#replacing-shell-pipeline)，[交互式子进程](../../src/process.cpp)在异常时先关闭不再消费的输出读端，再等待进程和错误流。用 1 MiB 加 1 字节的记录核对原始大小诊断，之后仍须能查询正常版本。
+
 ### 已锁源码和递归子模块
 
 2026-12-14 · [SUNB-75](https://multica.ai/sunbit/issues/01a26eb5-4d50-71ff-848e-24c3124f7c94) · [使用说明](../packages.md#projects-with-git-submodules)

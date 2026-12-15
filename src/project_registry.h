@@ -90,20 +90,23 @@ struct RegistrySnapshot {
             snapshot.Validate();
             return snapshot;
         }
-        auto git = ProjectGit(), tmp = dest + ".tmp";
+        // refresh.lock serializes this index. Keep the temporary root short:
+        // Git for Windows may fail to rename a pack under a 64-digit staging
+        // directory even with core.longpaths. Only the published path needs
+        // the full commit ID. Each attempt still has its own child directory.
+        auto git = ProjectGit(), tmp = base + "/fetch.tmp";
         RemoveTree(tmp);
         try {
-            auto staged = tmp;
-            if (rule) {
-                staged = MirrorStage(tmp).Fetch(git, *rule, GitObjectFormat(oid), oid);
-            } else {
-                RunGit(git, { "init", "--bare", "-q", cat("--object-format=", GitObjectFormat(oid)), tmp });
-                RunGit(git, { "-C", tmp, "-c", "fetch.fsckObjects=true", "fetch", "--no-tags", "--depth=1",
+            MirrorStage stage(tmp);
+            auto staged = rule ? stage.Fetch(git, *rule, GitObjectFormat(oid), oid) : stage.root;
+            if (!rule) {
+                RunGit(git, { "init", "--bare", "-q", cat("--object-format=", GitObjectFormat(oid)), staged });
+                RunGit(git, { "-C", staged, "-c", "fetch.fsckObjects=true", "fetch", "--no-tags", "--depth=1",
                               "-q", "--", url, cat(oid, ":refs/bit/index") });
             }
             RegistrySnapshot { staged, oid }.Validate();
             if (auto err = RenamePath(staged, dest)) throw CompileError { err.message() };
-            if (rule) RemoveTree(tmp);
+            RemoveTree(tmp);
         } catch (const CompileError &e) {
             RemoveTree(tmp);
             if (!rule) throw;

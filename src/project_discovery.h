@@ -141,7 +141,8 @@ struct RegistryQuery {
 
     static void Read(const RegistrySnapshot &snapshot, vector<Release> &results) {
         if (results.empty()) return;
-        RunProcessSession({ ProjectGit(), "--no-replace-objects", "-C", snapshot.dir, "cat-file", "--batch" },
+        RunProcessSession({ ProjectGit(), "--no-replace-objects", "-c", "core.longpaths=true",
+                            "-C", snapshot.dir, "cat-file", "--batch" },
             [&](FILE *in, FILE *out) {
                 for (auto &row : results) {
                     auto suffix = cat(row.name, "/", row.version, ".json");
