@@ -197,8 +197,8 @@ def upgrades(lab, client, previous):
     assert state(app)[1] == original[1]
     before = state(app)
     preview = run("upgrade", "packindex")
-    token = re.search(r"^preview ([a-f0-9]+)$", preview, re.M)
-    assert token and good in preview and state(app) == before
+    token = re.search(r"^preview ([a-f0-9]+)\r?$", preview, re.M)
+    assert token and good in preview and state(app) == before, repr(preview)
     run("upgrade", "packindex", "--apply", token[1])
     adopted = state(app)
     assert json.loads(adopted[1])["packages"][0]["commit"] == good

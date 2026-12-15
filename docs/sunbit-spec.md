@@ -12,6 +12,8 @@ Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四�
 
 [`bit publish` 和 `bit yank`](packages.md#proposing-a-public-git-release-or-withdrawal) 可预检并生成 SSH 签名的 Git 提案。命令只生成审阅材料，维护者可用[索引写入工具](design/sunbit-registry-writer.md)独立复核并推进主分支。官方方案只维护索引，包源码由作者托管。工程清单、锁文件及注册表记录格式保持不变。候选已包含这些命令和索引脚本，公开服务部署另行验收。
 
+[Git 包索引随包演练](packages.md#running-the-packaged-registry-drill)覆盖查包、签名投稿、切换副本、撤回后按原锁冷取与断网回退。`snapshot-69be123` 可作为旧工具链，该归档没有演练入口。新入口已在本地打包验证，[平台记录](design/sunbit-registry-delivery.md#随包复验)区分本地实测、托管候选与真实站点。
+
 0.1 中，移动后访问、跨暂停点清理、线程消息与 C 借用分别由类型检查、执行器和外部 API 契约约束。[检查阶段与可运行的正反例](design/sunbit-safety-boundaries.md)
 
 `snapshot-039c79b` 是首个在四个平台通过 [`bit vendor --locked` 与 `--vendored` 验收](packages.md#using-exported-sources)的候选。接收端可凭原锁和导出目录离线编译、测试和跳转到定义。同一候选也通过了 `bit cache dir`、`bit deps`、`bit add`、`bit remove` 和 `bit upgrade` 的工程回归。

@@ -522,6 +522,42 @@ serves the same Git commit. Edit the manifest explicitly, run `bit lock`,
 review the source URLs and commits in the diff, then rerun the tests.
 One import name can have only one source across the application and tests.
 
+#### Running the packaged registry drill
+
+From an unpacked toolchain that includes `test/registry_release.py`, run
+the following command. It uses the adjacent compiler, examples, signing
+helper and operator scripts. No source checkout or hosting account is needed.
+
+```sh
+python3 -I -B test/registry_release.py
+```
+
+On Windows use `python -I -B test/registry_release.py`. To check a round trip,
+append `--previous /absolute/path/to/older/bit` (or the path to `bit.exe`).
+Keep both toolchains intact. Use [`snapshot-69be123`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590)
+as the older one. It includes the commands and operator scripts but lacks the
+drill itself. On Git 2.34 use the newer replica and recovery tools together.
+The earlier scripts require `git symbolic-ref --no-recurse`.
+
+| Role | Tools to have available |
+| --- | --- |
+| Consumer | Git for discovery and fetching source. A complete [vendor export](#using-exported-sources) supports offline use without Git. |
+| Author | Git with SSH signing, OpenSSH `ssh-keygen`, Python 3 and the adjacent proposal helper. |
+| Index operator | Git, OpenSSH for signature verification and Python 3 with its standard library. The index stores metadata only. |
+| Local drill | All of the above, `ssh`, the OpenSSL command for a temporary certificate, a native C toolchain and permission to bind a loopback port. Use Python 3.10+ for the drill. |
+| SQLite examples | The Windows system `winsqlite3.dll`, Linux `libsqlite3.so.0` or macOS system SQLite. The registry drill uses only the source library `packindex`. |
+
+The drill uses temporary keys and a private home, removes Node.js from the
+test PATH and runs Git smart HTTPS on loopback. It signs and reviews a
+proposal, changes index replicas, withdraws the release and fetches the
+locked source directly from the author. Look for five `offline OK` lines per
+stage and `registry drill passed, original mirror settings restored`. A
+comparison must show the same lock digest for each case in `baseline`,
+`candidate` and `rollback`. See the [platform results](design/sunbit-registry-delivery.md#随包复验)
+for the scope of local validation.
+
+#### Running the source checkout tests
+
 From the Sunbit source checkout, the following exercise creates a signed
 index, an independent source repository and two read-only replicas of each.
 It uses local Git, OpenSSH with commit signing, Python and the native build

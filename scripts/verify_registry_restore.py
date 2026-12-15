@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import subprocess
 import sys
 import time
 
@@ -61,9 +62,27 @@ def index_inventory(repo):
     return tip
 
 
+def head_on_main(repo):
+    result = subprocess.run(["git", "--no-replace-objects", "-C", repo, "symbolic-ref",
+                             "--no-recurse", "HEAD"], capture_output=True)
+    if result.returncode == 129:
+        # Git 2.34 follows symref chains and has no --no-recurse. These
+        # repositories are bare. Require a direct files-backend HEAD too.
+        path = repo / "HEAD"
+        if path.is_symlink() or not path.is_file():
+            return False
+        with path.open("rb") as f:
+            if f.read(64) not in (b"ref: refs/heads/main\n", b"ref: refs/heads/main\r\n"):
+                return False
+        return git(repo, "symbolic-ref", "HEAD").strip() == b"refs/heads/main"
+    if result.returncode:
+        raise ValueError(result.stderr.decode(errors="replace").strip() or "cannot read HEAD")
+    return result.stdout.strip() == b"refs/heads/main"
+
+
 def require_main(index, head):
     tip = git(index, "show-ref", "--verify", "--hash", "refs/heads/main").decode().strip()
-    if git(index, "symbolic-ref", "--no-recurse", "HEAD").strip() != b"refs/heads/main" or tip != head:
+    if not head_on_main(index) or tip != head:
         raise ValueError(f"expected HEAD on main at recorded checkpoint {head}, found main at {tip}")
 
 

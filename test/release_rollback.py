@@ -11,9 +11,9 @@ import tempfile
 import zipfile
 
 from release_applications import check_missing_tls
-from release_inventory import inventory
+from release_inventory import REGISTRY_FILES, inventory
 from release_preview import ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package, rollback_asset
-from release_project import archive_name, check_assets, standalone_name
+from release_project import archive_name, check_assets, check_registry_report, standalone_name
 from release_reliability import check_report_json, require_previous_reader
 from release_target import RELEASE_TARGETS
 from release_vendor import HANDOFF, unpack
@@ -68,7 +68,7 @@ def check_programs(root):
         if target == "windows-x64":
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
                 for name, data in entries:
-                    out.writestr(f"{folder}/{name}.exe", data)
+                    out.writestr(f"{folder}/{name}" + (".exe" if "/" not in name else ""), data)
         else:
             with tarfile.open(archive, "w:gz") as out:
                 for name, data in entries:
@@ -78,10 +78,10 @@ def check_programs(root):
                     out.addfile(item, io.BytesIO(data))
         return archive
 
-    def verify():
+    def verify(require_registry=False):
         records = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in downloads]
         (root / "SHA256SUMS").write_bytes("".join(records).encode())
-        return inventory(root, "test")
+        return inventory(root, "test", require_registry=require_registry)
 
     for target, header in headers.items():
         logq = root / standalone_name("test", target)
@@ -91,10 +91,10 @@ def check_programs(root):
     if any(f"| {target} |" not in summary for target in headers):
         raise AssertionError(f"incomplete release summary: {summary}")
 
-    def reject(entries, reason, **kwargs):
+    def reject(entries, reason, *, require_registry=False, **kwargs):
         write("macos-arm64", entries, **kwargs)
         try:
-            verify()
+            verify(require_registry)
         except ValueError as error:
             if reason not in str(error):
                 raise
@@ -108,6 +108,32 @@ def check_programs(root):
     reject(valid[:-1] + [("packidx", x64)], "packidx: expected a macos-arm64")
     reject([("bit", arm + b"other")] + valid[1:], "bit and goose differ")
     reject(valid[:2] + [("logq", arm), valid[3]], "logq differs")
+    files = [(name, b"fixture") for name in REGISTRY_FILES]
+    for target, header in headers.items():
+        write(target, programs(header) + files)
+    verify(require_registry=True)
+    reject(valid + files[:-1], "missing registry files", require_registry=True)
+    reject(valid + files + files[:1], "duplicate", require_registry=True)
+    reject(valid + files[:-1] + [(files[-1][0], b"")], "empty registry file", require_registry=True)
+
+
+def check_registry_drill():
+    def report(stages):
+        lines = [f"{stage} {kind} lock {'a' * 64} offline OK" for stage in stages
+                 for kind in ("path", "direct", "private", "public", "vendored")]
+        return "\r\n".join([*lines, "registry drill passed, original mirror settings restored"])
+
+    single = report(["candidate"])
+    full = report(["baseline", "candidate", "rollback"])
+    check_registry_report(single, False)
+    check_registry_report(full, True)
+    for invalid in ("", single, full.replace("rollback private", "rollback public"),
+                    full.replace("rollback direct lock a", "rollback direct lock b")):
+        try:
+            check_registry_report(invalid, True)
+        except ValueError:
+            continue
+        raise AssertionError("accepted incomplete or inconsistent Git registry report")
 
 
 def check_handoff(root):
@@ -235,6 +261,7 @@ def check_standard_changes():
 
 def main():
     check_backend_diagnostic()
+    check_registry_drill()
     check_standard_changes()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

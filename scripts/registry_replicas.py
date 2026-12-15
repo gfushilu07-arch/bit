@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from accept_registry import endpoint
 from check_registry import git, snapshot
 from registry_proposal import MAIN
-from verify_registry_restore import (check_age, checkpoint_options, index_inventory, inspect_mirror,
+from verify_registry_restore import (check_age, checkpoint_options, head_on_main, index_inventory, inspect_mirror,
                                      isolate, require_main, verify_index)
 
 
@@ -43,7 +43,7 @@ def export_main(index, head, bundle):
 def replica_tip(repo, fmt):
     if inspect_mirror(repo) != fmt:
         raise ValueError("object format differs from the index")
-    if git(repo, "symbolic-ref", "--no-recurse", "HEAD").strip() != MAIN.encode():
+    if not head_on_main(repo):
         raise ValueError("expected HEAD on main")
     return index_inventory(repo)
 

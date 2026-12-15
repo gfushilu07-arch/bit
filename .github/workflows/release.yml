@@ -279,7 +279,7 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          python test/release_inventory.py --assets dist --version "$VERSION" > inventory.md
+          python test/release_inventory.py --assets dist --version "$VERSION" --require-registry > inventory.md
           echo "### [Candidate downloads]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) at \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
           cat inventory.md >> "$GITHUB_STEP_SUMMARY"
@@ -414,7 +414,7 @@ jobs:
             extra+=(--previous-archive "rollback/$ROLLBACK_ARCHIVE" --countd-baseline previous/examples/countd)
           fi
           python test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
-            --stdlib-report stdlib-report.txt --vendor-sha256 "$VENDOR_SHA256" --require-reliability --require-applications \
+            --stdlib-report stdlib-report.txt --vendor-sha256 "$VENDOR_SHA256" --require-reliability --require-applications --require-registry \
             --require-threaded-jit --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
             --upgrade-from previous/examples "${extra[@]}"
         shell: bash

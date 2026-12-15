@@ -98,6 +98,13 @@ def exercise(bit, work, server, fmt):
     report(first, "--sync", "--confirmed-at", str(now - 7200), "--backup", backup, error=b"expired")
     assert not backup.exists() and all(not git(copy, "for-each-ref") for copy in copies)
     report(first, "--sync", "--replica", base + "bad.git", origin, error=b"distinct")
+    # A recursive lookup would incorrectly accept HEAD -> alias -> main.
+    git(origin, "symbolic-ref", "refs/heads/alias", MAIN)
+    git(origin, "symbolic-ref", "HEAD", "refs/heads/alias")
+    assert git(origin, "symbolic-ref", "HEAD") == MAIN
+    report(first, "--sync", error=b"HEAD on main")
+    git(origin, "symbolic-ref", "HEAD", MAIN)
+    git(origin, "symbolic-ref", "--delete", "refs/heads/alias")
     git(copies[0], "symbolic-ref", "HEAD", "refs/heads/wrong")
     wrong = report(first, states=("unavailable", "missing"))
     assert "HEAD on main" in wrong["replicas"][0]["error"]

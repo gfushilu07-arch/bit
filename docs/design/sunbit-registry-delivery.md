@@ -10,6 +10,32 @@
 
 在 1 万条发布记录下，联网热搜索仍需确认主站，Git 调用次数没有随包数量增长。当前保留 Git 浅裸库和批量对象读取。试验中的 SQLite 表适合比较同一提交上的重复前缀查询，不能直接替代多版本排序、部分匹配或撤回核验。未把 SQLite 加入 `bit` 的依赖。
 
+## 随包复验
+
+2026-12-15 · [SUNB-82](https://multica.ai/sunbit/issues/01a26eb8-a2d6-7d28-8fdf-27f37f62ad5d) · [运行命令与环境要求](../packages.md#running-the-packaged-registry-drill)
+
+在新工具链根目录运行 `python3 -I -B test/registry_release.py`。Windows 使用 `python`。仅比较两版时追加 `--previous` 和旧版 `bit` 的绝对路径。使用独立的临时目录及临时密钥，脚本不更改用户的 Git 设置、镜像配置或包缓存。运行结束后删除临时目录。
+
+1. 新版用随包的 `packindex` 创建作者仓库，签名提交 1.4.0 提案，独立复核后写入临时主索引，同步两个只读副本。签名撤回前后都检查三个索引的完整对象清单。
+2. 旧版先在第一个副本查包，用原版 `packstat` 分别验证路径、直接 Git、私有文件索引、公共 HTTPS 索引和 `vendor` 交付目录。旧缓存单独保留。单版本运行时由当前工具链准备工程。
+3. 在同一用户目录切换到第二个副本，确认查包访问主站和指定副本。撤回后，新工具链用不同空缓存按锁取回依赖。公共索引工程和直接 Git 工程均只访问作者。禁用 Git 传输后运行五组用例，并原生编译运行公共索引工程。空 SHA-256 索引应显示 0 个对象、0 个宽偏移、1096 字节。
+4. 恢复原镜像文件并由原工具链读回，模拟站点离线。两版对照时由旧工具链使用自己的缓存重跑五组。逐次核对清单、锁、应用源码、路径库和交付目录。每种来源的锁摘要在同一轮的三个阶段须一致。临时文件 URL 和签名会随轮次变化。
+
+### 本地验证范围
+
+| 运行环境 | Git / Python / OpenSSH | 已验证的组合 |
+| --- | --- | --- |
+| macOS arm64 | 2.52.0 / 3.14.4 / 10.3p1 | [原始 B09 归档](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590) → 本地打包 → 原始 B09，五组各三次 |
+| macOS x64，Rosetta | 2.52.0 / 3.14.4 / 10.3p1 | B09 的 x64 编译器与新脚本，单版 |
+| Windows x64 实机 | 2.49.0.windows.1 / 3.13.15 / 10.0p2 | B09 编译器与新脚本，单版。另用四工程回归验证 CRLF 升级预览 |
+| Linux x64，Ubuntu 22.04 WSL | 2.34.1 / 3.10.12 / 8.9p1 | B09 编译器与新脚本，单版。另验 SHA-1 和 SHA-256 副本与恢复 |
+
+B09 指 `snapshot-69be123`。已经包含 `search`、`info`、`registry mirror`、`publish` 和 `yank`。本轮增加包内演练和旧版 Git 适配，工程格式、命令和锁均不变。B09 的运营脚本遇到不支持 `--no-recurse` 的 Git 时，可使用支持此选项的 Git，或整套换用新工具链的运营脚本。消费者仍可保留原版编译器与缓存。新候选四平台托管验收、公开站点部署和 v1 决策分别记录。
+
+### 验证依据
+
+[Go 1.25.0 distpack](https://github.com/golang/go/blob/go1.25.0/src/cmd/distpack/test.go)提供归档成员检查的参考，[Cargo 0.91.0 打包验证](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/cargo_package/verify.rs)提供解包后重新构建的参考。Sunbit 同时验证归档内的工具和实际重建结果，旧归档可省略 `--require-registry`。对照 [Git 2.34.1](https://github.com/git/git/blob/v2.34.1/builtin/symbolic-ref.c) 和 [Git 2.52.0](https://github.com/git/git/blob/v2.52.0/builtin/symbolic-ref.c)，旧版遇到不支持的选项时，额外检查裸库的 `HEAD` 文件直接指向 `refs/heads/main`，再由 Git 确认。两条路径均拒绝经别名间接指向主分支的配置。
+
 ## 从源码复验
 
 使用带 SSH 签名支持的 Git、OpenSSH、Python 3、OpenSSL、系统 SQLite 和原生编译工具链。从仓库根目录运行。下例在新目录构造两个作者仓库、临时签名身份、主索引、两个只读副本和四个消费工程。每个索引请求都经过本地 Git smart HTTPS，HTTPS 代理只接收夹具域名。没有 npm、Node.js 或公网服务依赖。

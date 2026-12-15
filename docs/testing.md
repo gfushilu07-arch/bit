@@ -104,6 +104,15 @@ python3 test/release_project.py --assets dist --platform "$TARGET" --version "$V
   --require-reliability --require-applications --stdlib-report stdlib-report.txt
 ```
 
+For SUNB-82 and newer packages, add `--require-registry` to **both**
+commands above that run Python. The inventory checks for complete, unique
+registry files in all four archives. Project acceptance runs the
+[packaged drill](packages.md#running-the-packaged-registry-drill) with an
+isolated Python import path. With `--previous-archive` it also requires five
+matching lock digests across the original, candidate and restored toolchains.
+Omit `--require-registry` on both commands to replay `snapshot-69be123` or older
+downloads. Those packages do not include the drill.
+
 For SUNB-72, `--require-applications` exercises library creation, live path
 consumers, a pinned Git consumer, offline interface queries and the SQLite
 package installed from the archive. It runs URL resolution and checks the
