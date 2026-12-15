@@ -2,8 +2,9 @@
 import argparse
 from datetime import datetime, timedelta
 import gzip
+from itertools import groupby
 import json
-from math import isfinite
+from math import ceil, isfinite
 from pathlib import Path
 import re
 from statistics import median
@@ -12,6 +13,8 @@ import sys
 FULL_RUN = 48 * 3600
 START = ["build", "ready", "warm"]
 TAIL = ("drained", "stop", "restart")
+RESOURCES = ("open_fds", "rss_bytes")
+CLIENTS = ("normal", "slow")
 
 
 def number(value, minimum=0):
@@ -22,10 +25,10 @@ def counter(value):
     return type(value) is int and value >= 0
 
 
-def timestamp(row):
-    value = row.get("utc")
+def timestamp(row, field="utc"):
+    value = row.get(field)
     if not isinstance(value, str) or datetime.fromisoformat(value).utcoffset() != timedelta(0):
-        raise ValueError(f"expected UTC timestamp on {row.get('event')}")
+        raise ValueError(f"expected UTC timestamp for {field} on {row.get('event')}")
     return value
 
 
@@ -41,8 +44,21 @@ def check_build(build):
     if not isinstance(inputs, dict) or inputs.keys() != {"main.goose", "bit.project", "bit.lock"}:
         raise ValueError("expected the three countd input digests")
     digests = [build.get(k) for k in ("bit_sha256", "app_sha256", "sampler_sha256")]
-    if build.get("prebuilt"):
+    prebuilt = build.get("prebuilt", False)
+    reuse_fields = {"runner_sha256", "build_platform", "built_utc", "build_sampler_sha256"}
+    if type(prebuilt) is not bool or (not prebuilt and reuse_fields.intersection(build)):
+        raise ValueError("inconsistent prebuilt metadata")
+    if prebuilt:
+        timestamp(build, "built_utc")
+        if not isinstance(build.get("build_platform"), str) or not build["build_platform"].strip():
+            raise ValueError("missing original build platform")
         digests.append(build.get("runner_sha256"))
+        # The old external replay driver left sampler_sha256 pointing at
+        # the original build. Only --reuse-build runs the sampler directly.
+        if "build_sampler_sha256" in build:
+            digests.append(build["build_sampler_sha256"])
+            if build.get("runner_sha256") != build.get("sampler_sha256"):
+                raise ValueError("runner and current sampler digests disagree")
     if not all(isinstance(d, str) and re.fullmatch(r"[0-9a-f]{64}", d)
                for d in [*digests, *inputs.values()]):
         raise ValueError("missing or invalid build digest")
@@ -92,6 +108,106 @@ def resource_summary(field, ready, warm, samples, drained, elapsed):
                 last_hour_idle_median=median(last) if last else None)
 
 
+def latency_summary(windows):
+    result = {}
+    for kind in CLIENTS:
+        observed = [r for r in windows if kind in r["latency_ms"]]
+        if not observed:
+            continue
+        values = [r["latency_ms"][kind] for r in observed]
+        worst = max(observed, key=lambda r: r["latency_ms"][kind]["p95"])
+        result[kind] = dict(requests=sum(v["count"] for v in values),
+                            median_window_p95_ms=median(v["p95"] for v in values),
+                            max_window_p95_ms=worst["latency_ms"][kind]["p95"],
+                            max_window_utc=worst["utc"])
+    return result
+
+
+def phase_peaks(warm, windows):
+    """Keep the connection and window of each maximum, excluding warm-up."""
+    peaks = {}
+    before = 0
+    for row in (warm, *windows):
+        warming = row is warm
+        if "phase_peaks" not in row:
+            raise ValueError("missing per-window phase peaks")
+        groups = row["phase_peaks"]
+        kinds = set(CLIENTS) if warming else row["latency_ms"].keys()
+        if not isinstance(groups, dict) or groups.keys() != kinds:
+            raise ValueError("phase peaks disagree with the window client kinds")
+        for kind, phases in groups.items():
+            if not isinstance(phases, dict) or phases.keys() != {"accept_wait", "before_write", "between_writes"}:
+                raise ValueError("invalid client phases")
+            for name, peak in phases.items():
+                n, ms = peak["connection"], peak["ms"]
+                if (not counter(n) or not before < n <= row["accepted"] or not number(ms)
+                        or (n % 4 == 2) != (kind == "slow")
+                        or (row["event"] != "drained" and n > row["accepted"] - 2)):
+                    raise ValueError("invalid phase peak or connection")
+                if warming:
+                    continue
+                best = peaks.setdefault(kind, {})
+                if name not in best or ms > best[name]["ms"]:
+                    best[name] = dict(connection=n, ms=ms, window_utc=row["utc"])
+        before = row["accepted"]
+    return peaks
+
+
+def median_trend(points):
+    """Compare full hours only. A missing hour or a plateau breaks a rise."""
+    if not points:
+        return None
+    start = best_start = best_end = 0
+    for i in range(1, len(points)):
+        hour, value = points[i]
+        prior_hour, prior_value = points[i - 1]
+        if hour != prior_hour + 1 or value <= prior_value:
+            start = i
+        if i - start > best_end - best_start:
+            best_start, best_end = start, i
+    rise = None
+    if best_end > best_start:
+        first, last = points[best_start], points[best_end]
+        rise = dict(from_hour=first[0], to_hour=last[0], delta=last[1] - first[1])
+    return dict(hours=len(points), first_hour=points[0][0], last_hour=points[-1][0],
+                delta=points[-1][1] - points[0][1] if len(points) > 1 else None,
+                longest_rise=rise)
+
+
+def hourly_summary(windows, elapsed):
+    # The sampler reports aggregates, so assign each *whole* window to
+    # its monotonic end time. Do not interpolate counts or percentiles.
+    hours = []
+    points = {phase: {field: [] for field in RESOURCES} for phase in ("idle", "busy")}
+    previous_hour = 0
+    for hour, group in groupby(windows, key=lambda r: ceil(r["seconds"] / 3600)):
+        batch = list(group)
+        samples = [r for r in batch if r["event"] == "sample"]
+        latency = latency_summary(batch)
+        complete = hour * 3600 <= elapsed
+        faults = 2 * len(samples)
+        item = dict(hour=hour, full_hour=complete, skipped_hours_before=hour - previous_hour - 1,
+                    samples=len(samples), expected_failures=faults,
+                    accepted=faults + sum(v["requests"] for v in latency.values()), latency=latency)
+        for phase, fields in points.items():
+            # A drain can carry requests but has no matching busy reading.
+            if not samples:
+                item[phase] = None
+                continue
+            item[phase] = {}
+            for field, series in fields.items():
+                peak = max(samples, key=lambda r: r[phase][field])
+                value = median(r[phase][field] for r in samples)
+                item[phase][field] = dict(median=value, peak=peak[phase][field],
+                                          peak_seconds=peak["seconds"], peak_utc=peak["utc"])
+                if complete:
+                    series.append((hour, value))
+        hours.append(item)
+        previous_hour = hour
+    trends = {phase: {k: median_trend(v) for k, v in fields.items()} for phase, fields in points.items()}
+    return dict(hours=hours, trends=trends)
+
+
 def summarize(records, minimum_seconds, *, progress=False):
     samples, tail, failure = split_log(records, progress)
     for row in records:
@@ -116,7 +232,6 @@ def summarize(records, minimum_seconds, *, progress=False):
     accepted, failed = lanes, 2
     row_time = worst_gap = 0
     gap_limit = max(30, 4 * build["wave_s"])
-    total = {"normal": 0, "slow": 0}
     windows = samples + ([drained] if drained else [])
     for index, row in enumerate(windows, 1):
         fault = row["event"] == "sample"
@@ -143,14 +258,13 @@ def summarize(records, minimum_seconds, *, progress=False):
         if not isinstance(row["latency_ms"], dict):
             raise ValueError(f"invalid latency data in window {index}")
         counts = {k: v["count"] for k, v in row["latency_ms"].items()}
-        if (set(counts) - total.keys() or counts.get("slow", 0) != delta // lanes or
+        if (any(k not in CLIENTS for k in counts) or counts.get("slow", 0) != delta // lanes or
                 counts.get("normal", 0) != delta - delta // lanes - failures):
             raise ValueError(f"latency sample count disagrees with workload in window {index}")
-        for k, v in row["latency_ms"].items():
+        for v in row["latency_ms"].values():
             if (not number(v["p50"]) or not number(v["p95"]) or not 0 < v["p50"] <= v["p95"]
                     or not counter(v["count"]) or not v["count"]):
                 raise ValueError(f"invalid latency in window {index}")
-            total[k] += v["count"]
         if fault:
             check_usage(row["busy"], lanes)
             if (not number(row["window_seconds"]) or abs(row["window_seconds"] - (current - row_time)) > .002
@@ -178,19 +292,18 @@ def summarize(records, minimum_seconds, *, progress=False):
                     or restart["stdout"] != "STOP 1 0"):
         raise ValueError("failed restart")
 
-    resources = {field: resource_summary(field, ready, warm, samples, drained, elapsed)
-                 for field in ("open_fds", "rss_bytes")}
-    latency = {}
-    for k, count in total.items():
-        observed = [r for r in windows if k in r["latency_ms"]]
-        worst = max(observed, key=lambda r: r["latency_ms"][k]["p95"])
-        latency[k] = dict(requests=count, median_window_p95_ms=median(r["latency_ms"][k]["p95"] for r in observed),
-                          max_window_p95_ms=worst["latency_ms"][k]["p95"], max_window_utc=worst["utc"])
+    resources = {field: resource_summary(field, ready, warm, samples, drained, elapsed) for field in RESOURCES}
     # UTC can jump on a suspended host. Use it only for correlation, and
     # compare both clocks at the same last confirmed measurement boundary.
     end_utc = windows[-1]["utc"]
     wall_span = (datetime.fromisoformat(end_utc) - datetime.fromisoformat(warm["utc"])).total_seconds()
     state = ("sampling", "drained", "stopped", "complete")[len(tail)]
+    phases = {}
+    traced = "phase_peaks" in warm or any("phase_peaks" in row for row in windows)
+    if build.get("prebuilt") and traced != ("build_sampler_sha256" in build):
+        raise ValueError("inconsistent sampler metadata for the recorded client phases")
+    if traced:
+        phases["phase_peaks"] = phase_peaks(warm, windows)
     return dict(state="error" if failure else state, error=failure,
                 completed_48h=bool(restart) and elapsed >= FULL_RUN,
                 revision=build["revision"], pid=ready["pid"], start_utc=warm["utc"],
@@ -201,7 +314,7 @@ def summarize(records, minimum_seconds, *, progress=False):
                 samples=len(samples), accepted_before_stop=accepted, expected_failures_before_stop=failed,
                 resets=len(samples), deadlines=len(samples), max_wave_gap_s=worst_gap,
                 stop=stop["stdout"] if stop else None, restart=restart["stdout"] if restart else None,
-                resources=resources, latency=latency)
+                resources=resources, latency=latency_summary(windows), **phases)
 
 
 def read_log(path):
@@ -226,7 +339,7 @@ def finite_float(token):
     return value
 
 
-def inspect_log(path, *, progress=False, short=False, previous=None):
+def inspect_log(path, *, progress=False, short=False, previous=None, hourly=False):
     data = read_log(path)
     if previous:
         prefix = read_log(previous)
@@ -253,6 +366,9 @@ def inspect_log(path, *, progress=False, short=False, previous=None):
         rows.append(row)
     report = summarize(rows, 0 if short or progress else FULL_RUN, progress=progress)
     report["partial_line"] = partial
+    if hourly:
+        windows = (r for r in rows if r["event"] in ("sample", "drained"))
+        report["hourly"] = hourly_summary(windows, report.get("elapsed_seconds", 0))
     return report
 
 
@@ -263,9 +379,11 @@ def main():
     mode.add_argument("--short", action="store_true", help="validate the recorded smoke-test duration")
     mode.add_argument("--progress", action="store_true", help="inspect a snapshot without certifying a 48-hour run")
     ap.add_argument("--previous", type=Path, help="require an exact prefix match with an earlier snapshot")
+    ap.add_argument("--hourly", action="store_true", help="include hourly load, resource peaks and median trends")
     args = ap.parse_args()
     try:
-        result = inspect_log(args.log, progress=args.progress, short=args.short, previous=args.previous)
+        result = inspect_log(args.log, progress=args.progress, short=args.short, previous=args.previous,
+                             hourly=args.hourly)
     except (OSError, EOFError, KeyError, ValueError, TypeError, OverflowError) as exc:
         ap.error(f"{args.log}: {exc}")
     print(json.dumps(result, indent=2, allow_nan=False))

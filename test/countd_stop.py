@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 
 
 def line(stream):
@@ -22,16 +23,22 @@ def line(stream):
 
 
 @contextmanager
-def child(argv, cwd, env, event):
+def child(argv, cwd, env, event, *, diagnostics=None):
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" and event == "break" else 0
     with subprocess.Popen(argv, cwd=cwd, env=env, creationflags=flags, bufsize=0, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         try:
             yield proc
         except Exception as exc:
-            if proc.poll() is None:
+            before = proc.poll()
+            if diagnostics is not None:
+                diagnostics["cleanup"] = dict(pid=proc.pid, before_ns=time.monotonic_ns(),
+                                              returncode_before=before, kill_requested=before is None)
+            if before is None:
                 proc.kill()
             proc.wait(timeout=10)
+            if diagnostics is not None:
+                diagnostics["cleanup"].update(after_ns=time.monotonic_ns(), returncode_after=proc.returncode)
             if not proc.stderr.closed:
                 exc.args = (*exc.args, f"child exit {proc.returncode}, stderr {proc.stderr.read()[-2048:]!r}")
             raise

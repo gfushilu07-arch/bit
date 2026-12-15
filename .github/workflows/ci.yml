@@ -109,8 +109,10 @@ jobs:
           python test/getjson_cli.py --exe "$compiler" --backend "${backend[0]}"
           python test/url_cli.py --exe "$compiler" --backend "${backend[0]}"
 
-      - name: Verify countd soak reports
-        run: python bench/countd/check_soak_report.py
+      - name: Verify countd soak reports and client diagnostics
+        run: |
+          python bench/countd/check_soak_report.py
+          python bench/countd/check_soak_trace.py
 
       - name: Exercise the countd soak sampler and stop accounting
         if: runner.os == 'Linux'
@@ -119,6 +121,8 @@ jobs:
           python bench/countd/soak.py --exe build/bit --source-revision "${{ github.sha }}" \
             --seconds 15 --wave-seconds 1 --sample-seconds 5 --output build/countd-soak-smoke
           python bench/countd/soak_report.py build/countd-soak-smoke/samples.jsonl --short
+          python bench/countd/check_soak_failures.py --reuse-build build/countd-soak-smoke \
+            --source-revision "${{ github.sha }}" --output build/countd-soak-failures
 
       - name: Check runtime header drift
         if: runner.os == 'Linux'

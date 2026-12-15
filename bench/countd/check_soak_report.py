@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from soak_report import FULL_RUN, inspect_log, summarize
+from soak_report import FULL_RUN, hourly_summary, inspect_log, summarize
 
 
 def fixture():
@@ -40,7 +40,61 @@ def encode(rows):
     return b"".join(json.dumps(row).encode() + b"\n" for row in rows)
 
 
+def traced_fixture():
+    rows = fixture()
+    for i, row in enumerate(rows[2:5]):
+        # A slow warm-up should never become the reported peak.
+        row["phase_peaks"] = {
+            kind: {phase: dict(connection=1 + slot + 4*i, ms=9+i if i else 500)
+                   for phase in ("accept_wait", "before_write", "between_writes")}
+            for slot, kind in enumerate(("normal", "slow"))
+        }
+    rows[5]["phase_peaks"] = {}
+    return rows
+
+
 class SoakReport(unittest.TestCase):
+    def test_client_phase_peaks(self):
+        self.assertNotIn("phase_peaks", summarize(fixture(), 0))
+        rows = traced_fixture()
+        peaks = summarize(rows, 0)["phase_peaks"]
+        self.assertEqual(peaks["normal"]["before_write"], dict(connection=9, ms=11, window_utc=rows[4]["utc"]))
+        self.assertEqual(peaks["slow"]["between_writes"]["connection"], 10)
+        for n in (True, 5, 10, 11, 12, 13):
+            rows[4]["phase_peaks"]["normal"]["accept_wait"]["connection"] = n
+            with self.assertRaisesRegex(ValueError, "invalid phase peak"):
+                summarize(rows, 0)
+
+    def test_missing_or_inconsistent_phase_evidence(self):
+        for missing in [(2,), (3,), (5,), (3, 4, 5)]:
+            rows = traced_fixture()
+            for i in missing:
+                del rows[i]["phase_peaks"]
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "missing per-window"):
+                summarize(rows, 0)
+        rows = traced_fixture()
+        rows[2]["phase_peaks"]["normal"]["accept_wait"]["connection"] = 4
+        with self.assertRaisesRegex(ValueError, "invalid phase peak"):
+            summarize(rows, 0)
+
+    def test_build_reuse_metadata(self):
+        old = fixture()
+        old[0].update(prebuilt=True, runner_sha256="f"*64, built_utc=old[0]["utc"], build_platform="Linux")
+        self.assertEqual(summarize(old, 0)["state"], "complete")
+        rows = traced_fixture()
+        rows[0] = dict(old[0], build_sampler_sha256=old[0]["sampler_sha256"],
+                       sampler_sha256=old[0]["runner_sha256"])
+        self.assertEqual(summarize(rows, 0)["state"], "complete")
+        for key, value in (("prebuilt", 1), ("prebuilt", False), ("built_utc", "2026-12-15"),
+                           ("build_platform", " "), ("build_sampler_sha256", "wrong"),
+                           ("runner_sha256", "a"*64), ("sampler_sha256", "b"*64)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                summarize([dict(rows[0], **{key: value})] + rows[1:], 0)
+        with self.assertRaises(ValueError):
+            summarize(rows[:1] + old[1:], 0)
+        with self.assertRaises(ValueError):
+            summarize(old[:1] + rows[1:], 0)
+
     def test_full_duration_still_needs_restart(self):
         rows = fixture()
         rows[0].update(duration_s=FULL_RUN, sample_s=60, wave_s=5)
@@ -64,6 +118,66 @@ class SoakReport(unittest.TestCase):
         self.assertFalse(summarize(header + end[:-1], 0, progress=True)["completed_48h"])
         with self.assertRaises(ValueError):
             summarize(header + end[:-1], FULL_RUN)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "full.jsonl"
+            path.write_bytes(encode(header + end))
+            result = inspect_log(path, hourly=True)
+            self.assertTrue(result["completed_48h"])
+            hours = result["hourly"]["hours"]
+            self.assertEqual(len(hours), 48)
+            self.assertTrue(all(h["full_hour"] and h["samples"] == 60 for h in hours))
+            self.assertEqual(sum(h["accepted"] for h in hours) + 4, result["accepted_before_stop"])
+            self.assertEqual(sum(h["expected_failures"] for h in hours) + 2,
+                             result["expected_failures_before_stop"])
+            for k in result["latency"]:
+                self.assertEqual(sum(h["latency"][k]["requests"] for h in hours),
+                                 result["latency"][k]["requests"])
+
+    def test_hourly_boundaries_and_resource_recovery(self):
+        rows = fixture()
+        # UTC jumps between the first two samples, both in the first hour.
+        readings = [(3, 900), (3600, 1100), (3600.001, 1200), (10800, 1400),
+                    (14400, 1000), (14410, 3000)]
+        samples = [dict(rows[3 if i == 0 else 4], seconds=t, idle=dict(rows[3]["idle"], rss_bytes=rss))
+                   for i, (t, rss) in enumerate(readings)]
+        report = hourly_summary(samples, 14410)
+        hours = report["hours"]
+        self.assertEqual([h["samples"] for h in hours], [2, 1, 1, 1, 1])
+        self.assertEqual(hours[0]["idle"]["rss_bytes"],
+                         dict(median=1000, peak=1100, peak_seconds=3600, peak_utc=rows[4]["utc"]))
+        self.assertFalse(hours[-1]["full_hour"])
+        self.assertEqual(report["trends"]["idle"]["rss_bytes"],
+                         dict(hours=4, first_hour=1, last_hour=4, delta=0,
+                              longest_rise=dict(from_hour=1, to_hour=3, delta=400)))
+        self.assertIsNone(report["trends"]["busy"]["rss_bytes"]["longest_rise"])
+
+    def test_hourly_gaps_and_drain_only(self):
+        r = fixture()
+        drain_latency = deepcopy(r[4]["latency_ms"])
+        drain_latency["normal"]["count"] = 3
+        windows = [r[3], dict(r[4], seconds=8000, idle=dict(r[4]["idle"], open_fds=19)),
+                   dict(r[5], seconds=10801, latency_ms=drain_latency)]
+        result = hourly_summary(windows, 10801)
+        hours = result["hours"]
+        self.assertEqual([h["hour"] for h in hours], [1, 3, 4])
+        self.assertEqual(hours[1]["skipped_hours_before"], 1)
+        self.assertIsNone(result["trends"]["idle"]["open_fds"]["longest_rise"])
+        self.assertEqual(hours[2]["samples"], 0)
+        self.assertEqual(hours[2]["accepted"], 4)
+        self.assertIsNone(hours[2]["idle"])
+        self.assertIsNone(hours[2]["busy"])
+
+    def test_hourly_is_optional_and_does_not_relax_acceptance(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "short.jsonl.gz"
+            path.write_bytes(gzip.compress(encode(fixture())))
+            result = inspect_log(path, short=True, hourly=True)
+            details = result.pop("hourly")
+            self.assertEqual(result, inspect_log(path, short=True))
+            self.assertFalse(details["hours"][0]["full_hour"])
+            self.assertIsNone(details["trends"]["idle"]["open_fds"])
+            with self.assertRaisesRegex(ValueError, "duration is short"):
+                inspect_log(path, hourly=True)
 
     def test_sparse_traffic_cannot_certify_a_long_run(self):
         rows = fixture()
@@ -178,12 +292,13 @@ class SoakReport(unittest.TestCase):
             path = Path(tmp) / "error.jsonl"
             path.write_bytes(encode(rows).rstrip())
             proc = subprocess.run([sys.executable, Path(__file__).with_name("soak_report.py"),
-                                   path, "--progress"], capture_output=True, timeout=20)
+                                   path, "--progress", "--hourly"], capture_output=True, timeout=20)
             self.assertEqual(proc.returncode, 1, proc.stderr)
             result = json.loads(proc.stdout)
             self.assertEqual(result["state"], "error")
             self.assertEqual(result["error"]["detail"], "missing EOF")
             self.assertEqual(result["samples"], 2)
+            self.assertEqual(result["hourly"]["hours"][0]["samples"], 2)
             self.assertIsNone(result["stop"])
 
 

@@ -11,6 +11,7 @@ from pathlib import Path
 import platform
 import re
 import select
+import shutil
 import socket
 import struct
 import subprocess
@@ -18,6 +19,7 @@ import sys
 import time
 
 from latency import percentiles
+from soak_report import check_build, timestamp, unique_fields
 from steady import PROJECT, child, line, live_process_usage, send, standalone_environment
 from countd_service import request, server
 
@@ -38,53 +40,117 @@ def usage(proc, port):
     return dict(established=established, **live_process_usage(proc))
 
 
-def admitted(stack, proc, address, last):
+def note_failure(trace, proc, exc, stage):
+    # Record the event here, before waiting for other futures or stopping the
+    # process. Each worker owns its trace until the executor has joined it.
+    trace["failed_ns"] = time.monotonic_ns()
+    trace["failed_utc"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    trace["returncode_at_failure"] = proc.poll()
+    trace["error"] = repr(exc)
+    trace["failed_stage"] = stage
+    if "accept_seen_ns" in trace:
+        trace["after_accept_ms"] = {key[:-3]: (ns - trace["accept_seen_ns"]) / 1e6
+                                    for key, ns in trace.items()
+                                    if key.endswith("_ns") and ns >= trace["accept_seen_ns"]}
+
+
+def admitted(stack, proc, address, traces):
     sockets = []
-    for n in range(last + 1, last + LANES + 1):
-        start = time.perf_counter_ns()
-        sock = stack.enter_context(socket.create_connection(address, timeout=12))
-        if not select.select([proc.stderr], [], [], 10)[0] or proc.stderr.readline().strip() != f"ACCEPT {n}".encode():
-            raise AssertionError(f"missing acceptance {n}")
-        sockets.append((sock, start))
+    for trace in traces:
+        n = trace["connection"]
+        trace["connect_ns"] = time.monotonic_ns()
+        try:
+            sock = stack.enter_context(socket.create_connection(address, timeout=12))
+            trace["connected_ns"] = time.monotonic_ns()
+            if not select.select([proc.stderr], [], [], 10)[0] or proc.stderr.readline().strip() != f"ACCEPT {n}".encode():
+                raise AssertionError(f"missing acceptance {n}")
+            trace["accept_seen_ns"] = time.monotonic_ns()
+        except Exception as exc:
+            note_failure(trace, proc, exc, "accept" if "connected_ns" in trace else "connect")
+            raise
+        sockets.append(sock)
     return sockets
 
 
-def exchange(sock, start, kind):
-    data = bytes(range(256))
-    sock.sendall(data)
-    if kind == "reset":
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
-        sock.close()
-        return None
-    if kind == "deadline":
-        if sock.recv(1) or time.perf_counter_ns() - start < 2_850_000_000:
-            raise AssertionError("request deadline or EOF differed")
-        return None
-    if kind == "slow":
-        time.sleep(0.05)
-    sock.sendall(b"x")
-    sock.shutdown(socket.SHUT_WR)
-    with sock.makefile("rb") as stream:
-        if stream.read(5) != (len(data) + 1).to_bytes(4, "big"):
-            raise AssertionError("incorrect count or missing EOF")
-    return time.perf_counter_ns() - start
+def exchange(sock, trace, proc):
+    kind = trace["kind"]
+    trace["worker_ns"] = time.monotonic_ns()
+    stage = "first_write"
+    try:
+        data = bytes(range(256))
+        trace["first_write_ns"] = time.monotonic_ns()
+        sock.sendall(data)
+        trace["first_sent_ns"] = time.monotonic_ns()
+        if kind == "reset":
+            stage = "reset"
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            sock.close()
+            return None
+        if kind == "deadline":
+            stage = "deadline"
+            if sock.recv(1) or time.monotonic_ns() - trace["connect_ns"] < 2_850_000_000:
+                raise AssertionError("request deadline or EOF differed")
+            return None
+        if kind == "slow":
+            time.sleep(0.05)
+        stage = "second_write"
+        trace["second_write_ns"] = time.monotonic_ns()
+        sock.sendall(b"x")
+        trace["second_sent_ns"] = time.monotonic_ns()
+        stage = "shutdown"
+        sock.shutdown(socket.SHUT_WR)
+        trace["half_closed_ns"] = time.monotonic_ns()
+        stage = "reply"
+        with sock.makefile("rb") as stream:
+            reply = stream.read(5)
+            trace["reply_bytes"] = len(reply)
+            if reply != (len(data) + 1).to_bytes(4, "big"):
+                raise AssertionError("incorrect count or missing EOF")
+        return time.monotonic_ns() - trace["connect_ns"]
+    except Exception as exc:
+        note_failure(trace, proc, exc, stage)
+        raise
 
 
-def wave(pool, proc, address, accepted, faults, sample):
+def record_peaks(peaks, traces):
+    for t in traces:
+        if t["kind"] not in ("normal", "slow"):
+            continue
+        by_kind = peaks.setdefault(t["kind"], {})
+        for name, first, last in (("accept_wait", "connect_ns", "accept_seen_ns"),
+                                  ("before_write", "accept_seen_ns", "first_write_ns"),
+                                  ("between_writes", "first_sent_ns", "second_write_ns")):
+            elapsed = (t[last] - t[first]) / 1e6
+            if name not in by_kind or elapsed > by_kind[name]["ms"]:
+                by_kind[name] = dict(ms=elapsed, connection=t["connection"])
+
+
+def wave(pool, proc, address, accepted, faults, sample, diagnostics, peaks):
     kinds = ("normal", "slow", "reset", "deadline") if faults else ("normal", "slow", "normal", "normal")
+    traces = [dict(connection=accepted + i, kind=k) for i, k in enumerate(kinds, 1)]
     with ExitStack() as stack:
-        clients = admitted(stack, proc, address, accepted)
-        busy = usage(proc, address[1]) if sample else None
-        if busy and busy["established"] != LANES:
-            raise AssertionError(("active connections", busy))
-        pending = [pool.submit(exchange, sock, start, k) for (sock, start), k in zip(clients, kinds)]
-        timings = [(k, p.result(timeout=15)) for k, p in zip(kinds, pending)]
+        try:
+            clients = admitted(stack, proc, address, traces)
+            busy = usage(proc, address[1]) if sample else None
+            if busy and busy["established"] != LANES:
+                raise AssertionError(("active connections", busy))
+            pending = []
+            for sock, trace in zip(clients, traces):
+                trace["submitted_ns"] = time.monotonic_ns()
+                pending.append(pool.submit(exchange, sock, trace, proc))
+            timings = [(k, p.result(timeout=15)) for k, p in zip(kinds, pending)]
+        except Exception:
+            diagnostics.update(accepted_before_wave=accepted, fault_wave=faults, clients=traces,
+                               wave_failed_ns=time.monotonic_ns(), returncode_at_wave_failure=proc.poll())
+            raise
+    record_peaks(peaks, traces)
     return busy, timings
 
 
-def measure(app, work, seconds, interval, sample_period, emit):
+def measure(app, work, seconds, interval, sample_period, emit, diagnostics):
     env = standalone_environment()
-    with child([app, "--log-accept"], work, env, "terminate") as proc, ThreadPoolExecutor(LANES) as pool:
+    service = child([app, "--log-accept"], work, env, "terminate", diagnostics=diagnostics)
+    with service as proc, ThreadPoolExecutor(LANES) as pool:
         ready = line(proc.stdout)
         if not re.fullmatch(rb"READY [1-9][0-9]*", ready):
             raise AssertionError(ready)
@@ -93,14 +159,16 @@ def measure(app, work, seconds, interval, sample_period, emit):
         if baseline["established"]:
             raise AssertionError(("expected idle service", baseline))
         emit("ready", pid=proc.pid, port=address[1], idle=baseline)
-        busy, _ = wave(pool, proc, address, 0, True, True)
+        peaks = {}
+        busy, _ = wave(pool, proc, address, 0, True, True, diagnostics, peaks)
         time.sleep(0.1)
         warm = usage(proc, address[1])
         if warm["established"]:
             raise AssertionError(("expected idle warm service", warm))
         accepted = LANES
         failed = 2
-        emit("warm", accepted=accepted, expected_failures=failed, busy=busy, idle=warm)
+        emit("warm", accepted=accepted, expected_failures=failed, busy=busy, idle=warm, phase_peaks=peaks)
+        peaks = {}
         start = time.monotonic()
         previous = start
         next_sample = start
@@ -116,7 +184,7 @@ def measure(app, work, seconds, interval, sample_period, emit):
                 raise AssertionError(f"load gap of {gap:.2f}s at {began-start:.2f}s")
             previous = began
             sample = began >= next_sample
-            busy, times = wave(pool, proc, address, accepted, sample, sample)
+            busy, times = wave(pool, proc, address, accepted, sample, sample, diagnostics, peaks)
             accepted += LANES
             for kind, duration in times:
                 if duration is not None:
@@ -134,8 +202,9 @@ def measure(app, work, seconds, interval, sample_period, emit):
                 end = time.monotonic()
                 emit("sample", seconds=round(end-start, 3), window_seconds=round(end-window_start, 3),
                      accepted=accepted, expected_failures=failed, resets=resets, deadlines=deadlines,
-                     busy=busy, idle=idle, max_wave_gap_s=round(worst_gap, 4),
+                     busy=busy, idle=idle, phase_peaks=peaks, max_wave_gap_s=round(worst_gap, 4),
                      latency_ms={k: dict(count=len(v), **percentiles(v)) for k, v in series.items()})
+                peaks = {}
                 for values in series.values():
                     values.clear()
                 window_start = end
@@ -148,17 +217,18 @@ def measure(app, work, seconds, interval, sample_period, emit):
         # Preserve the last partial latency window rather than discarding it.
         remaining = {k: dict(count=len(v), **percentiles(v)) for k, v in series.items() if v}
         emit("drained", seconds=round(elapsed, 3), accepted=accepted, expected_failures=failed,
-             idle=usage(proc, address[1]), latency_ms=remaining)
+             idle=usage(proc, address[1]), latency_ms=remaining, phase_peaks=peaks)
         with ExitStack() as stack:
-            clients = admitted(stack, proc, address, accepted)
-            for sock, _ in clients:
+            traces = [dict(connection=accepted + i, kind="stop") for i in range(1, LANES + 1)]
+            clients = admitted(stack, proc, address, traces)
+            for sock in clients:
                 sock.sendall(b"pending")
             send(proc, "terminate")
             out, err = proc.communicate(timeout=15)
             expected = f"STOP {accepted + LANES} {failed + LANES}".encode()
             if proc.returncode != 0 or out.splitlines() != [expected] or err:
                 raise AssertionError((proc.returncode, out, err, expected))
-            for sock, _ in clients:
+            for sock in clients:
                 try:
                     if sock.recv(1):
                         raise AssertionError("unexpected reply during stop")
@@ -173,9 +243,29 @@ def measure(app, work, seconds, interval, sample_period, emit):
         emit("restart", pid=fresh.pid, stdout=out.decode().strip(), exit_code=fresh.returncode)
 
 
+def reuse_build(directory, app, revision, hashes):
+    """Use only the first build record. Never inherit prior measurements."""
+    with (directory / "samples.jsonl").open("rb") as log:
+        row = json.loads(log.readline(), object_pairs_hook=unique_fields)
+    check_build(row)
+    if row["event"] != "build" or row.get("prebuilt") or row["revision"] != revision:
+        raise ValueError("expected the original build record for the requested revision")
+    if row["inputs"] != hashes or row["machine"] != platform.machine() or not row["platform"].startswith("Linux-"):
+        raise ValueError("countd sources, lock or target differ from the recorded build")
+    shutil.copy2(directory / "countd", app)
+    if sha(app) != row["app_sha256"]:
+        raise ValueError("countd binary differs from the recorded build")
+    return dict(prebuilt=True, runner_sha256=sha(Path(__file__)), built_utc=timestamp(row),
+                build_platform=row["platform"], build_sampler_sha256=row["sampler_sha256"],
+                bit_sha256=row["bit_sha256"], native_compiler=row["native_compiler"])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--exe", required=True, type=Path)
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("--exe", type=Path)
+    source.add_argument("--reuse-build", type=Path, metavar="DIR",
+                        help="copy countd from an original measurement with matching sources and digest")
     ap.add_argument("--source-revision", required=True, help="full Git SHA used for the compiler and project")
     ap.add_argument("--output", required=True, type=Path, help="new directory for binary, source manifest and JSONL evidence")
     ap.add_argument("--seconds", type=int, default=48*3600)
@@ -191,7 +281,6 @@ def main():
         ap.error("invalid duration or sampling interval")
     work = args.output.resolve()
     work.mkdir(parents=True, exist_ok=False)
-    bit = args.exe.resolve()
     app = work / "countd"
     env = dict(os.environ, SUNBIT_HOME=str(work/"cache"), GOOSE_HOME=str(work/"cache"))
     project = PROJECT / "bit.project"
@@ -202,20 +291,26 @@ def main():
             log.write(json.dumps(dict(event=event, utc=stamp, **values), separators=(",", ":")) + "\n")
             log.flush()
             os.fsync(log.fileno())
+        diagnostics = {}
         try:
-            subprocess.run([bit, "build", "-O2", "--locked", "--offline", "--project", project, "-o", app],
-                           cwd=work, env=env, check=True, timeout=180)
+            if args.reuse_build:
+                build = reuse_build(args.reuse_build, app, args.source_revision, hashes)
+            else:
+                bit = args.exe.resolve()
+                subprocess.run([bit, "build", "-O2", "--locked", "--offline", "--project", project, "-o", app],
+                               cwd=work, env=env, check=True, timeout=180)
+                compiler = subprocess.check_output([bit, "toolchain"], cwd=work, env=env,
+                                                   text=True, timeout=30).splitlines()[0].strip()
+                build = dict(bit_sha256=sha(bit), native_compiler=compiler)
             if any(sha(PROJECT / p) != expected for p, expected in hashes.items()):
                 raise AssertionError("the workload source or lock changed during the build")
-            emit("build", revision=args.source_revision, bit_sha256=sha(bit), app_sha256=sha(app),
+            emit("build", revision=args.source_revision, app_sha256=sha(app), **build,
                  sampler_sha256=sha(Path(__file__)), inputs=hashes, platform=platform.platform(),
                  machine=platform.machine(), python=platform.python_version(), optimization="-O2",
-                 native_compiler=subprocess.check_output([bit, "toolchain"], cwd=work, env=env,
-                                                         text=True, timeout=30).splitlines()[0].strip(),
                  clients=LANES, duration_s=args.seconds, wave_s=args.wave_seconds, sample_s=args.sample_seconds)
-            measure(app, work, args.seconds, args.wave_seconds, args.sample_seconds, emit)
+            measure(app, work, args.seconds, args.wave_seconds, args.sample_seconds, emit, diagnostics)
         except BaseException as exc:
-            emit("error", detail=repr(exc))
+            emit("error", detail=repr(exc), **diagnostics)
             raise
 
 

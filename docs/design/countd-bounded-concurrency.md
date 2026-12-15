@@ -58,3 +58,42 @@ python3 bench/countd/check_soak_report.py
 **正式验收运行 `python3 bench/countd/soak_report.py samples.jsonl`，不附加模式参数。** 这要求计时至少 48 小时、完成原定时长、停机和重启。`--short` 只取消 48 小时的最低时长要求，仍会核对原定时长、流量和完整收尾。测试中的合成时间只用于回归校验。
 
 设计参考 [k6 1.0.0 的逐条 JSON 输出](https://github.com/grafana/k6/blob/v1.0.0/internal/output/json/json.go)、[Prometheus procfs 0.16.1 的进程读取](https://github.com/prometheus/procfs/blob/v0.16.1/proc.go)和 [Python 3.14 的计时接口](https://github.com/python/cpython/blob/v3.14.0/Doc/library/time.rst)。Linux 采样器负责获取进程资源。进度与最终报告复用同一套记录校验，仅依赖 Python 标准库，可在其他系统分析快照。短测用于复验故障路径，持续运行期间的资源变化另行核实。[Grafana 长测指南](https://grafana.com/docs/k6/latest/testing-guides/test-types/soak-testing/) · [开环与闭环负载研究](https://static.usenix.org/events/nsdi06/tech/full_papers/schroeder/schroeder_html/index.html)
+
+### 逐小时比较负载与资源
+
+[SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) · 2026-12-13。若内存在中途连续增长后又回落，只比首尾两小时就可能错过这段变化。以下两条命令分别用于看进度和检查已结束的长测。`--hourly` 只增加报告字段，沿用相同的输入校验与退出码。
+
+```sh
+python3 bench/countd/soak_report.py samples.jsonl --progress --hourly
+python3 bench/countd/soak_report.py samples.jsonl --hourly
+```
+
+- **分组。** `hourly.hours` 从预热结束开始，以单调时间划分左开右闭区间。第 3600 秒属于第 1 小时，3600.001 秒属于第 2 小时。每个窗口的接入、故障和延迟全部计入结束时所在的小时。预热和停机各自的四个请求不纳入分组。将各小时的 `accepted` 相加再加四，应等于 `accepted_before_stop`。
+- **资源。** 每小时分别列出 `idle` 和 `busy` 的文件描述符数与 RSS 中位数和峰值，峰值并列时保留首次出现的窗口时间。可与顶层 `resources` 中的就绪、预热和排空值比较。排空窗口可以有最后一批请求，但没有对应的忙碌读数，因此只计入负载与延迟。仅包含排空记录的小时会显示零个资源样本和空值。
+- **趋势。** `hourly.trends` 只比较时间已满且有资源样本的小时。`delta` 是最后与最早可用小时的中位数之差，少于两个小时则为空。`longest_rise` 给出中位数连续严格上升的最长区间，并列时取最早的一段。持平、下降或缺少采样都会中断区间。没有记录的整小时由下一行的 `skipped_hours_before` 标明，不补零。`full_hour` 只表示该小时已结束，仍需检查样本量。
+
+分组边界参考 [Prometheus 3.5.0 的区间规则](https://github.com/prometheus/prometheus/blob/v3.5.0/docs/querying/basics.md#range-vector-selectors)。[k6 1.0.0 的 TrendSink](https://github.com/grafana/k6/blob/v1.0.0/metrics/sink.go) 从样本计算分位数。本采样器只保留窗口摘要，因此每小时展示窗口 P95 的中位数和最大值，不能推算全部请求的 P95。实现沿用 Python 标准库。
+
+[Grafana 的长测实践](https://grafana.com/blog/soak-testing/)和 [Moura 等人 2025 年的负载变化研究](https://www.sd.cs.tsukuba.ac.jp/papers/sscad2025-moura.pdf) 提醒我们结合负载分析资源变化。先对照同一时段的请求数、取消和延迟，再回看峰值附近的原始窗口。仅凭 RSS 上升无法判定存在泄漏。
+
+### 分阶段耗时与异常退出
+
+[SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) · 2026-12-15。第二轮长测在客户端第二次写入时发生 `BrokenPipeError`。旧记录只给出了清理后的退出码 `-9`，无法确定当时服务是否已提前退出。复测保持相同的服务二进制、三秒期限、连接批次和连续 48 小时要求。[复测方法](../../bench/countd/README.md#用同一份服务二进制重新计时)
+
+参考 [Go 1.25.0 的 httptrace](https://github.com/golang/go/blob/go1.25.0/src/net/http/httptrace/trace.go) 和 [Go 团队对回调时序的说明](https://go.dev/blog/http-tracing)，按连接标记事件。参考 [k6 v1.3.0 的 Tracer](https://github.com/grafana/k6/blob/v1.3.0/lib/netext/httpext/tracer.go)，用事件差值区分各段等待。这里直接在 TCP 客户端调用 [Python 3.10 的 monotonic_ns](https://docs.python.org/3.10/library/time.html#time.monotonic_ns)，无需增加协议消息或采集依赖。各工作线程独立写入本连接的记录。
+
+成功窗口只保存普通和慢客户端各阶段的峰值及连接号。报告的 `phase_peaks` 给出全程各峰值和窗口结束时间，排除预热。三个峰值可能来自不同连接，不能相加还原单个请求。没有这些字段的旧日志仍可读取。
+
+报告检查预热、采样和排空窗口有无缺失的阶段记录。复用构建时，旧版外部脚本使用单独的 `runner_sha256`，新版 `--reuse-build` 由采样器直接运行，要求 `runner_sha256` 与 `sampler_sha256` 相同，另用 `build_sampler_sha256` 记录原采样器摘要。[Linux 故障复验](../../bench/countd/check_soak_failures.py)使用独立服务进程核对客户端延误和进程提前退出。TCP 错误可能在写入或读取时才被观测到，因此以事件顺序和退出状态判断，保留实际的错误阶段。
+
+| 字段 | 起点 | 终点 |
+| --- | --- | --- |
+| `accept_wait` | 客户端开始连接 | 客户端读到对应的 `ACCEPT` |
+| `before_write` | 读到 `ACCEPT` | 开始第一次写入 |
+| `between_writes` | 第一次写入返回 | 开始第二次写入 |
+
+[服务端](../../examples/countd/main.goose)先设置三秒期限，再写出 `ACCEPT`。客户端的 `accept_seen_ns` 晚于期限起点，`before_write` 还可能包括等待同批其他连接、读取进程资源和调度工作线程的时间。它无法直接给出服务端剩余时间。
+
+一批连接失败时，日志保留四个客户端已发生的事件。按 `failed_ns` 和 `failed_stage` 定位最先观测到的错误，用 `after_accept_ms` 查看读到标记后的时间差。对照 [CPython 3.10.12 的子进程实现](https://github.com/python/cpython/blob/v3.10.12/Lib/subprocess.py)，分别记录异常现场的 `returncode_at_failure`、清理前的 `cleanup.returncode_before`、是否请求终止的 `kill_requested` 和等待结束后的 `returncode_after`。空值表示采样时尚未观测到退出。
+
+在 Ubuntu 22.04 WSL 上，受控延迟首次写入约 3.5 秒后，第二次写入出现断管，清理前退出码为空，请求终止后为 `-9`。另一次让服务接受一个连接后自行结束，第二个连接未收到标记，清理前后退出码均为 `0`，未请求终止。这两组对照验证了诊断能够区分退出顺序。第二轮故障的起因仍未确定。
