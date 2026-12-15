@@ -111,6 +111,13 @@ def main():
         assert (man / "bit.1").read_bytes().startswith(b".TH BIT 1")
         assert (man / "goose.1").read_bytes().startswith(b".TH GOOSE 1")
         assert not list(root.rglob(".sunbit-*"))
+        # The checkout must not mask a missing module in an installed toolchain.
+        (out / "stdlib/records.goose").unlink()
+        missing = subprocess.run([sys.executable, "-I", ROOT / "test/records_cli.py", "--exe", out / exe.name],
+                                 env=dict(os.environ, GOOSE_STDLIB=str(ROOT / "stdlib")),
+                                 capture_output=True, timeout=30)
+        assert missing.returncode == 2 and b"missing standard module" in missing.stderr, missing
+        assert b"records.goose" in missing.stderr and not missing.stdout, missing
     print("release retry checks passed")
 
 

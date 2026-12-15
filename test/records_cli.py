@@ -72,19 +72,32 @@ def main():
     parser.add_argument("--measure", action="store_true")
     args = parser.parse_args()
     bit = args.exe.resolve(strict=True)
+    # The driver searches multiple library directories, including its build
+    # tree. Check the selected tree itself before it can fall back to another.
+    library = bit.parent / "stdlib"
+    if not library.is_dir() and any((p / "CMakeCache.txt").is_file() for p in (bit.parent, bit.parent.parent)):
+        library = ROOT / "stdlib"
+    for name in ("records", "json", "os", "std"):
+        module = library / (name + ".goose")
+        if not module.is_file():
+            parser.error(f"missing standard module: {module}")
     with TemporaryDirectory(prefix="sunbit bounded ") as tmp:
         root = Path(tmp).resolve()
         source = ROOT / "examples/logq"
         for name in ("bit.project", "bit.lock", "input.goose", "query.goose"):
             shutil.copyfile(source / name, root / name)
         shutil.copyfile(ROOT / "test/records/fixtures/logq_bounded.goose", root / "main.goose")
-        env = dict(os.environ, SUNBIT_HOME=str(root / "home"), GOOSE_HOME=str(root / "home"),
-                   SUNBIT_CACHE_DIR=str(root / "cache"), GIT_ALLOW_PROTOCOL="")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GOOSE_", "SUNBIT_"))}
+        env.update(SUNBIT_HOME=str(root / "home"), GOOSE_HOME=str(root / "home"),
+                   SUNBIT_CACHE_DIR=str(root / "cache"), GIT_ALLOW_PROTOCOL="", GOOSE_STDLIB=str(library))
+        if os.name == "nt":
+            env["GOOSE_CC"] = "msvc"
         binary = root / ("bounded" + bit.suffix)
         subprocess.run([bit, "check", *LOCKED], cwd=root, env=env, check=True, timeout=90)
         checks = 0
         for opt in ("-O0", "-O2"):
-            checks += exercise([bit, "run", *LOCKED, opt, "--"], root, env)
+            jit = dict(env, PATH="", GOOSE_CC=str(root / "no-compiler"))
+            checks += exercise([bit, "run", *LOCKED, opt, "--"], root, jit)
             subprocess.run([bit, "build", *LOCKED, opt, "-o", binary], cwd=root, env=env, check=True, timeout=120)
             checks += exercise([binary], root, env)
         if args.measure:

@@ -12,8 +12,10 @@ fn compare(data: const u8[:], delimiter: const u8[:], lines: bool) {
                 var s = initial;
                 var out: u8[8] = [0; 8];
                 var start, pos = 0, 0;
+                // Drain a block before reading the next one. A record ending
+                // halfway through must not move the next read boundary.
+                var end = min(data.len, step);
                 loop {
-                    let end = min(data.len, pos + step);
                     let eof = pos == data.len || (last == 1 && end == data.len);
                     let n, event = records::next(s, data[pos..end], out[..limit], eof);
                     assert(n >= 0 && n <= end - pos);
@@ -28,6 +30,7 @@ fn compare(data: const u8[:], delimiter: const u8[:], lines: bool) {
                             assert(!eof && pos == end && (at < 0 || next_pos > pos));
                             let empty, pause = records::next(s, "", out[..limit]);
                             assert(empty == 0 && pause == records::Event.NeedMore);
+                            end = min(data.len, end + step);
                             continue;
                         },
                         End => {
@@ -50,6 +53,7 @@ fn compare(data: const u8[:], delimiter: const u8[:], lines: bool) {
 fn main() {
     compare("", "\n", true);
     compare("\r\n\nx\r\ry\r\n\0a\r\nb\r", "\n", true);
+    compare("a\n0123456789abcd\r\n\0x\r\ny\nlonger than eight bytes\nok", "\n", true);
     compare("12345678\r\n123456789\r\nok\n", "\n", true);
     compare("a\r\n\rb\n", "\n", false);
     compare("a\0\0b\0c", "\0", false);
@@ -57,6 +61,9 @@ fn main() {
     compare("ababababacaababacaababa", "ababaca", false);
     compare("................................................................................\r\nx", "\n", true);
     compare("abcdefgh0123456789abcdef0123456789abcdefx", "0123456789abcdef0123456789abcdef", false);
+    // A saturated count must still resolve a split 32-byte delimiter, then
+    // preserve the suffix of the same block and the second delimiter.
+    compare("........................................0123456789abcdef0123456789abcdefx0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef", false);
     let a, empty = records::split("");
     let b, wide = records::split("0123456789abcdef0123456789abcdef!");
     assert(!empty && !wide);
