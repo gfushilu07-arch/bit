@@ -124,7 +124,8 @@ and socket reads in the baseline suite. [Method and sample results](design/sunbi
 
 Run `python3 test/datetime_cli.py --exe build/bit --stdlib stdlib` to compare
 log timestamp conversions with an independent Gregorian calendar under
-`UTC0` and `EST5`. Omit `--stdlib` for an unpacked toolchain. The standard
+`UTC0` and `EST5`. A native sweep also checks every date in years 0000–9999.
+Omit `--stdlib` for an unpacked toolchain. The standard
 library gate also checks wall time across a virtual service timeout.
 [Range and test cases](design/sunbit-datetime.md).
 

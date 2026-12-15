@@ -140,7 +140,11 @@ def check_cli_paths(exe, cc, base, *, jit=True):
                 "found no standard library" not in text and
                 re.search(r"/stdlib/no_such_module\.goose", text),
                 "an import resolving nowhere, from the configured standard library", text)
-        # Nor the runtime's sources, which --gen-runtime-header says.
+        # A directory named std.goose must not shadow a usable library.
+        (lone / "stdlib/std.goose").mkdir(parents=True)
+        code, text = run([lonexe, "check", probe], cwd=lone)
+        require(code == 0, "skip a directory masquerading as the library marker", text)
+        # The runtime sources are still missing, which --gen-runtime-header reports.
         code, text = run([lonexe, "--gen-runtime-header"], cwd=lone)
         require(code == 1 and "cannot locate the runtime sources" in text,
                 "--gen-runtime-header outside a source tree", text)

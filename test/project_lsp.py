@@ -13,6 +13,43 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from lsp_protocol import Client, uri_of
 
 
+def check_stdlib_reset(bit, work):
+    # Use the same open buffer across both changes. An empty setting must
+    # restore the startup --stdlib, including when it differs from the env.
+    full = Path(__file__).resolve().parents[1] / "stdlib"
+    old = work / "older stdlib"
+    old.mkdir()
+    (old / "std.goose").touch()
+    doc = work / "stamp.goose"
+    body = "import datetime;\nfn main() { let t = datetime::now(); }\n"
+    uri = uri_of(doc)
+    with patch.dict(os.environ, GOOSE_STDLIB=str(old)):
+        client = Client(bit, work, "--stdlib", full)
+    try:
+        client.request("initialize", {"capabilities": {}, "rootUri": uri_of(work)})
+        client.send("initialized", {}, request=False)
+        client.send("textDocument/didOpen", {"textDocument": {
+            "uri": uri, "languageId": "goose", "version": 1, "text": body}}, request=False)
+        for settings, available in ((None, True), ({"stdlib": str(old)}, False),
+                                    ({"entryFiles": []}, False), ({"stdlib": ""}, True)):
+            if settings is not None:
+                client.send("workspace/didChangeConfiguration", {"settings": {"sunbit": settings}}, request=False)
+            loc = client.request("textDocument/definition", {"textDocument": {"uri": uri},
+                                 "position": {"line": 1, "character": body.splitlines()[1].index("now")}})
+            errors = client.published.get(uri.lower(), [])
+            if available:
+                assert not errors and loc and loc["uri"] == uri_of(full / "datetime.goose"), (settings, loc, errors)
+            else:
+                assert not loc and any("cannot find the module datetime" in e["message"] for e in errors), errors
+        client.request("shutdown", None)
+        client.send("exit", None, request=False)
+        assert client.p.wait(timeout=10) == 0
+    finally:
+        if client.p.poll() is None:
+            client.p.kill()
+            client.p.wait()
+
+
 def check(bit, work):
     folder = work / "workspace"
     folder.mkdir()
@@ -457,6 +494,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
         if not args.trial_only:
+            check_stdlib_reset(args.exe.resolve(), Path(tmp).resolve())
             check(args.exe.resolve(), Path(tmp).resolve())
         check_trial_diagnostics(args.exe.resolve(), Path(tmp).resolve())
     print("Sunbit project LSP checks passed")

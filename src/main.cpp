@@ -179,6 +179,13 @@ static vector<string> StdlibCandidates(const string &exedir) {
     return cands;
 }
 
+// fopen can succeed on a directory on POSIX. Probe the type without
+// opening a directory or waiting on a non-file such as a named pipe.
+static bool HasStdlib(const string &dir) {
+    std::error_code ec;
+    return filesystem::is_regular_file(cat(dir, "std.goose"), ec);
+}
+
 // Choose a single library (§11.1). A missing module in an older release
 // must not be silently supplied by the compiler's build tree or cwd.
 vector<string> StdlibDirs(const string &stdlibdir, const string &exe) {
@@ -189,7 +196,7 @@ vector<string> StdlibDirs(const string &stdlibdir, const string &exe) {
     if (auto env = getenv("GOOSE_STDLIB"); env && *env) return {normalized(cat(env, "/"))};
     for (auto &dir : StdlibCandidates(DirOf(exe))) {
         auto path = normalized(dir);
-        if (FileExists(cat(path, "std.goose"))) return {path};
+        if (HasStdlib(path)) return {path};
     }
     return {};
 }
@@ -543,7 +550,7 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
                                                ForwardSlashes(AbsolutePath(local)));
                                 auto havestd = false;
                                 for (auto &dir : stdlibdirs)
-                                    if (FileExists(cat(dir, "std.goose"))) {
+                                    if (HasStdlib(dir)) {
                                         havestd = true;
                                         auto cand = cat(dir, imp.path, ".goose");
                                         Append(msg, "\n    ", ForwardSlashes(AbsolutePath(cand)));

@@ -91,22 +91,23 @@ fn to_calendar(t: Timestamp, offset_minutes: i64 = 0) -> Calendar, bool {
     let local = t.seconds + offset_minutes * 60;
     let date = div_euclid(local, day_seconds) + year_start(1970);
     if date < 0 || date >= year_start(10000) { return Calendar { .. }, false; }
-    var lo, hi = 0, 10000;
-    while hi - lo > 1 {
-        let mid = (lo + hi) / 2;
-        if year_start(mid) <= date { lo = mid; } else { hi = mid; }
-    }
-    var day = date - year_start(lo);
+    // A Gregorian cycle has exactly 146097 days. The three rounded leap
+    // counts in year_start differ from their linear terms by less than
+    // two days combined, so the estimate can miss by at most one year.
+    var year = date * 400 / 146097;
+    if date < year_start(year) { year -= 1; }
+    else if date >= year_start(year + 1) { year += 1; }
+    var day = date - year_start(year);
     var month = 1;
     loop {
-        let size = month_days(lo, month);
+        let size = month_days(year, month);
         if day < size { break; }
         day -= size;
         month += 1;
     }
     let clock = local % day_seconds;
     return Calendar {
-        year:   lo, month: month, day: day + 1, hour: clock / 3600, minute: clock / 60 % 60,
+        year:   year, month: month, day: day + 1, hour: clock / 3600, minute: clock / 60 % 60,
         second: clock % 60, nanosecond: t.nanosecond, offset_minutes: offset_minutes,
     }, true;
 }

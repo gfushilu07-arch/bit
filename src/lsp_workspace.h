@@ -58,6 +58,7 @@ struct Root {
 struct Workspace {
     Transport &rpc;
     string exe;
+    string startup_stdlib;
     vector<string> stdlibdirs;
     map<string, Document> open;     // By PathKey.
     vector<unique_ptr<Root>> roots;
@@ -83,7 +84,8 @@ struct Workspace {
     bool reapstop = false;
     thread reaper;
 
-    Workspace(Transport &r, const string &e, const string &stdlib) : rpc(r), exe(e) {
+    Workspace(Transport &r, const string &e, const string &stdlib)
+        : rpc(r), exe(e), startup_stdlib(stdlib) {
         stdlibdirs = StdlibDirs(stdlib, exe);
     }
 
@@ -132,8 +134,10 @@ struct Workspace {
             else if (setting->kind == Json::STRING && !setting->str.empty()) vendored = setting->str;
             else bad_vendor_option = true;
         }
-        if (auto lib = options->Get("stdlib"); lib && lib->kind == Json::STRING && !lib->str.empty())
-            stdlibdirs = StdlibDirs(lib->str, exe);
+        // Omitted settings leave the override alone. Clearing it restores
+        // the command line (or the normal environment and installation lookup).
+        if (auto lib = options->Get("stdlib"); lib && lib->kind == Json::STRING)
+            stdlibdirs = StdlibDirs(lib->str.empty() ? startup_stdlib : lib->str, exe);
         if (auto paths = options->Get("entryFiles"); paths && paths->kind == Json::ARRAY) {
             entries.clear();
             for (auto &e : paths->arr) {

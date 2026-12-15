@@ -534,6 +534,12 @@ error at its import, which `goose fetch` resolves.
 | `--stdlib dir` | Where the standard library is. |
 | `--probe` | Print the protocol version (`goose lsp 3.17`) and exit. |
 
+The editor can override the startup directory with the `stdlib` field of
+`initializationOptions` or later via `workspace/didChangeConfiguration`
+(`settings.sunbit.stdlib` for `bit lsp`, `settings.goose.stdlib` for Goose).
+An empty string restores the startup selection. Omitting the field keeps
+the current selection.
+
 The [VS Code extension](../vscode/README.md) starts the server itself;
 [editors.md](editors.md) has the configuration for Neovim, Helix and
 Emacs, and the [design notes](design/language_server.md) the details.
@@ -595,7 +601,7 @@ directories up to three levels above it, which finds a release's and a
 source tree's, then in the directory it was built to use (the `stdlib`
 of its source tree, wherever the build directory is, or where a package
 installs it, CMake's `GOOSE_STDLIB_PATH`), and last in `./stdlib`. The
-first directory containing `std.goose` wins. This choice does not change
+first directory containing a regular file named `std.goose` wins. This choice does not change
 the precedence of local files or declared packages.
 
 `GOOSE_HOME/config` holds settings that apply to every build. It is written

@@ -52,8 +52,17 @@ def main():
         if not (bit.parent / "stdlib/datetime.goose").is_file():
             raise RuntimeError("missing datetime.goose in the supplied standard library")
         env = environment(bit, root / "home")
+        fixtures = Path(__file__).parent / "datetime/fixtures"
+        days = root / "all_dates.goose"
+        shutil.copyfile(fixtures / days.name, days)
+        sweep = root / ("dates" + bit.suffix)
+        subprocess.run([bit, "build", "--offline", "-O2", "-o", sweep, days],
+                       cwd=root, env=env, check=True, timeout=120)
+        result = subprocess.run([sweep], cwd=root, env=env, capture_output=True, timeout=90, check=True)
+        if result.stdout.splitlines() != [b"3652425"] or result.stderr:
+            raise ValueError(("Gregorian date sweep", result.stdout[:200], result.stderr[:200]))
         src = root / "logstamp.goose"
-        shutil.copyfile(Path(__file__).parent / "datetime/fixtures/logstamp.goose", src)
+        shutil.copyfile(fixtures / src.name, src)
         binary = root / ("logstamp" + bit.suffix)
         for opt in ("-O0", "-O2"):
             subprocess.run([bit, "build", "--offline", opt, "-o", binary, src],
@@ -69,7 +78,7 @@ def main():
                         row = next((n for n, pair in enumerate(zip(actual, expected)) if pair[0] != pair[1]),
                                    min(len(actual), len(expected)))
                         raise ValueError((command, zone, row, actual[row:row + 1], expected[row:row + 1]))
-    print(f"{len(expected)} log timestamps passed in UTC0 and EST5 with JIT and native at -O0/-O2")
+    print(f"3652425 dates passed natively at -O2, {len(expected)} log timestamps passed in UTC0 and EST5 with JIT and native at -O0/-O2")
 
 
 if __name__ == "__main__":
