@@ -245,6 +245,15 @@ def main():
             expected = {"run": str(ACCEPTED[CURRENT_ROLLBACK][0]), "artifact": name, "archive": archive}
             if record != expected:
                 raise AssertionError((target, record, expected))
+            # Even two copies in separate directories exercise just one
+            # compiler version. Reject that claim before reading any assets.
+            same = subprocess.run(
+                [sys.executable, Path(__file__).with_name("release_project.py"),
+                 "--platform", target, "--version", CURRENT_ROLLBACK, "--assets", root / "new",
+                 "--previous-archive", root / "old" / archive],
+                capture_output=True, timeout=15)
+            if same.returncode != 2 or b"different toolchain version" not in same.stderr:
+                raise AssertionError(f"same-version rollback: {same}")
             for version, (_, pins) in ACCEPTED.items():
                 if set(pins) != set(RELEASE_TARGETS):
                     raise AssertionError(f"incomplete rollback targets for {version}: {sorted(pins)}")

@@ -416,9 +416,14 @@ def main():
         parser.error("--vendor-sha256 requires the SHA-256 of the cross-runner test archive")
     if args.countd_baseline and not args.previous_archive:
         parser.error("--countd-baseline requires --previous-archive")
+    # Accepted archives have canonical names verified by previous_package.
+    # A second copy of the candidate is not an upgrade or a rollback.
+    candidate = archive_name(args.version, args.platform)
+    if args.previous_archive and args.previous_archive.name == candidate:
+        parser.error("--previous-archive requires a different toolchain version")
     assets = args.assets.resolve()
     digests = check_assets(assets, args.version)
-    archive = assets / archive_name(args.version, args.platform)
+    archive = assets / candidate
     with tempfile.TemporaryDirectory(prefix="sunbit consumer ") as tmp:
         work = Path(tmp)
         if archive.suffix == ".zip":

@@ -78,6 +78,9 @@ The projects and their local Git repositories are disposable.
 To replay a new run, download its artifacts into `dist/` with the directories
 merged. Set `VERSION` to the candidate name, `TARGET` to the matching host
 platform and `PREVIOUS` to the pinned older toolchain archive outside `dist/`.
+To check a successor to `snapshot-54c07c9`, use that snapshot as `PREVIOUS`.
+To replay `snapshot-54c07c9` itself, use `snapshot-039c79b` as `PREVIOUS`.
+The upgrade check rejects the same version even in separate directories.
 Run from the candidate checkout. Put the three original projects from
 `8bf32123043402adbf19bc42dc657ce60c1d0a7e` under `previous/examples/`.
 
@@ -102,7 +105,7 @@ python3 test/release_project.py --assets dist --platform "$TARGET" --version "$V
 
 The standard library gate also runs on its own. From the source checkout,
 use the first command for CI or the second to compare an unpacked candidate
-with the accepted `snapshot-039c79b` archive. Set `BIT` to the unpacked
+with the selected previous archive. Set `BIT` to the unpacked
 `bit` or `bit.exe`. Use the matching platform for both executables.
 
 ```sh
@@ -148,8 +151,9 @@ For SUNB-63, use the accepted `snapshot-039c79b` archive as `PREVIOUS`.
 Set `compare_previous` on the manual workflow to include the actual rollback.
 The [reliability checks](../test/release_reliability.py) build each archive's
 own `projtest` and run both readers against both compilers. They check an
-ordinary failure with exit code 124, preservation of byte paths by the new
-reader, rejection by the old reader and rejection of format 2 by both.
+ordinary failure with exit code 124 and rejection of format 2 by both.
+The reader in `snapshot-039c79b` must reject byte paths. Both readers must
+preserve them when comparing `snapshot-54c07c9` with its successor.
 They also exercise timeouts, process cleanup, named returns, handle transfers,
 checked reads, filecopy, native package callbacks and the bundled SQLite examples.
 Use a host with SQLite and a Git installation that supports SSH signing for
