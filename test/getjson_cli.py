@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager
 from http.client import parse_headers
+import json
 import os
 from pathlib import Path
 import shutil
@@ -43,7 +44,7 @@ def wait_eof(stream):
 
 
 @contextmanager
-def peer(certs, wire=b"", mode="normal", *, closed=None, wait_for=None):
+def peer(certs, wire=b"", mode="normal", *, closed=None, wait_for=None, target=TARGET):
     errors = []
     names = []
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -84,7 +85,7 @@ def peer(certs, wire=b"", mode="normal", *, closed=None, wait_for=None):
                         with channel.makefile("rb") as source:
                             line = source.readline(8192)
                             headers = parse_headers(source)
-                        if (line != f"GET {TARGET} HTTP/1.1\r\n".encode()
+                        if (line != f"GET {target} HTTP/1.1\r\n".encode()
                                 or headers.get_all("Host") != [f"localhost:{port}"]
                                 or headers["Accept"] != "application/json"
                                 or headers["Accept-Encoding"] != "identity"
@@ -122,8 +123,14 @@ def peer(certs, wire=b"", mode="normal", *, closed=None, wait_for=None):
             raise AssertionError((mode, worker.is_alive(), names, errors))
 
 
+def url_dependency(examples):
+    lock = json.loads((examples / "getjson/bit.lock").read_bytes())
+    return ("url",) if "url" in lock["roots"] else ()
+
+
 def prepare(examples, backend, work):
-    for name in ("http1", "getjson"):
+    # Replaying a pre-URL archive still uses its original dependencies.
+    for name in ("http1", "getjson", *url_dependency(examples)):
         shutil.copytree(examples / name, work / name, ignore=shutil.ignore_patterns("lib", ".bit.lock.guard"))
     shutil.copytree(examples / "tlsecho/tls", work / "tlsecho/tls", ignore=shutil.ignore_patterns(".bit.lock.guard"))
     app = work / "getjson"
@@ -201,8 +208,9 @@ def check(bit, examples, backend, work):
                 check_result([*cmd, "--help"], runenv, work, out=usage)
                 for target, timeout in (("/a b", "5000"), ("/", "0"), ("/", "60001")):
                     check_result([*cmd, "localhost", "1", ca, target, "id", timeout], runenv, work, code=2, err=usage)
-                with peer(work, fixed()) as port:
-                    check_result([*cmd, "localhost", port, ca, TARGET, "meta", "5000"], runenv, work,
+                encoded = "/a%2Fb?x=1&x=a%26b+c"
+                with peer(work, fixed(), target=encoded) as port:
+                    check_result([*cmd, "localhost", port, ca, encoded, "meta", "5000"], runenv, work,
                                  out=b'{"id":1}\n')
                 closed = threading.Event()
                 with peer(work, mode="body", closed=closed) as port:
@@ -218,8 +226,8 @@ def check(bit, examples, backend, work):
                                      code=int(bool(error)), out=out, err=f"getjson: {error}\n".encode() if error else b"")
                     total += 1
                 print(opt, name, total + 2, "HTTPS cases passed", flush=True)
-    if len(locks) != 3 or any(p.read_bytes() != data for p, data in locks.items()):
-        raise AssertionError("expected three unchanged locks")
+    if len(locks) != 3 + len(url_dependency(examples)) or any(p.read_bytes() != data for p, data in locks.items()):
+        raise AssertionError("expected unchanged locks for getjson and its dependencies")
 
 
 if __name__ == "__main__":

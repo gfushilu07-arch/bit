@@ -129,6 +129,13 @@ Omit `--stdlib` for an unpacked toolchain. The standard
 library gate also checks wall time across a virtual service timeout.
 [Range and test cases](design/sunbit-datetime.md).
 
+Use `python3 test/url_cli.py --exe build/bit --backend "$TLS_LIBRARY"`
+with the same shared library as the getjson test. The URL package and
+urlresolve run without it. Two consumers pin, upgrade and restore the
+same Git revisions with the local origin removed during offline builds.
+For an unpacked toolchain, use its compiler and add
+`--examples "$package/examples"`. [Test scope](design/sunbit-url.md).
+
 For SUNB-63, use the accepted `snapshot-039c79b` archive as `PREVIOUS`.
 Set `compare_previous` on the manual workflow to include the actual rollback.
 The [reliability checks](../test/release_reliability.py) build each archive's

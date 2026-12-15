@@ -20,7 +20,7 @@ TLS 明文总长上限为 1,114,112 字节，含全部 HTTP 元数据及临时�
 
 ## 离线构建与运行
 
-从仓库或解包根目录操作，保留 `examples/getjson`、`examples/http1`、`examples/tlsecho/tls` 的相对位置。应用和 [HTTP 解析器](../http1/README.md) 全部用 Sunbit 实现。标准库由同版 `bit` 提供。路径锁只固定目录，复制时需保留提交对应的源码。额外的本机依赖是 TLS 包的共享库。
+从仓库或解包根目录操作，保留 `examples/getjson`、`examples/http1`、`examples/url`、`examples/tlsecho/tls` 的相对位置。升级时一并替换清单和锁文件。[URL 包](../url/README.md) 校验主机和请求目标，发送时保留输入的转义和参数次序。应用和 [HTTP 解析器](../http1/README.md) 全部用 Sunbit 实现。标准库由同版 `bit` 提供。路径锁只固定目录，复制时需保留提交对应的源码。额外的本机依赖是 TLS 包的共享库。
 
 使用本机 C 编译器、CMake 3.22 以上和已下载的 Mbed TLS 4.1.2 官方归档。配置步骤按[固定摘要](../tlsecho/tls/backend/CMakeLists.txt)校验。将第一行的归档路径换成本机绝对路径。移除该参数会让 CMake 联网下载。
 

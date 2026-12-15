@@ -6,6 +6,7 @@ import os;
 import task;
 import time;
 import tls;
+import url;
 
 const usage = "usage: getjson HOST PORT CA.pem /PATH[?QUERY] FIELD [DEADLINE_MS]\n";
 const max_body = 1048576;
@@ -18,42 +19,12 @@ fn fail(message: const u8[:]) -> i64 {
 }
 
 fn valid_host(host: const u8[:]) -> bool {
-    if host.len == 0 || host.len > 253 { return false; }
-    var size: i64 = 0;
-    var dash = false;
-    for c in host {
-        if c == '.' {
-            if size == 0 || dash { return false; }
-            size = 0;
-        } else {
-            dash = c == '-';
-            if !ascii::is_alnum(c) && !(dash && size > 0) { return false; }
-            size += 1;
-            if size > 63 { return false; }
-        }
-    }
-    return size > 0 && !dash;
+    return url::check_name(host).kind == url::Kind.Ok;
 }
 
-// Already encoded origin-form. The target cannot introduce headers or a URI fragment.
+// Keep the client's wire limit and send the validated bytes unchanged.
 fn valid_target(s: const u8[:]) -> bool {
-    if s.len == 0 || s.len > 8192 || s[0] != '/' { return false; }
-    var i: i64 = 0;
-    while i < s.len {
-        let c = s[i];
-        if c == '%' {
-            if i + 2 >= s.len || ascii::hex_value(s[i + 1]) < 0 || ascii::hex_value(s[i + 2]) < 0 { return false; }
-            i += 3;
-            continue;
-        }
-        if !ascii::is_alnum(c) {
-            var allowed = false;
-            for b in "-._~!$&'()*+,;=:@/?" { if b == c { allowed = true; break; } }
-            if !allowed { return false; }
-        }
-        i += 1;
-    }
-    return true;
+    return s.len <= 8192 && url::check_target(s).kind == url::Kind.Ok;
 }
 
 fn request(host: const u8[:], port: u16, target: const u8[:]) -> u8[>..] {
