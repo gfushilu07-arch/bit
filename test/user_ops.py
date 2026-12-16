@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime
 import http.client
 import json
+import re
 import sqlite3
 import subprocess
 
@@ -17,8 +18,11 @@ def read_events(log):
     assert not any(token in data for token in (b"secret", b"opaque", b"Bearer", b"123456789", b"address="))
     events = [json.loads(row) for row in data.splitlines()]
     for e in events:
-        assert e["at"].endswith("Z")
-        datetime.fromisoformat(e["at"][:-1] + "+00:00")
+        # Sunbit emits up to nine fractional digits. Python 3.10 only
+        # accepts three or six, so validate the fraction separately.
+        stamp = re.fullmatch(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]{1,9})?Z", e["at"])
+        assert stamp, e["at"]
+        datetime.fromisoformat(stamp[1])
         if e["event"] == "request":
             assert e["elapsed_ns"] >= e["queue_ns"] >= 0 and e["id"] > 0, e
     return events

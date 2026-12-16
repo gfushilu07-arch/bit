@@ -6,9 +6,68 @@ import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGER = ROOT / "scripts/package_release.py"
+sys.path.insert(0, str(ROOT / "scripts"))
+import package_release
+
+
+def check_move(root):
+    original = Path.rename
+    src, dest = root / "stage", root / "installed"
+    src.mkdir()
+    (src / "old").write_text("previous")
+
+    def locked(code):
+        error = PermissionError("directory is busy")
+        error.winerror = code
+        return error
+
+    errors = [locked(5), locked(32), locked(33)]
+
+    def temporary(path, target):
+        if errors:
+            raise errors.pop(0)
+        return original(path, target)
+
+    with patch.object(Path, "rename", temporary), patch.object(package_release.time, "sleep") as delay:
+        package_release.install_release(src, dest)
+        assert delay.call_count == 3
+    src.mkdir()
+    (src / "new").write_text("replacement")
+
+    def fail_stage(path, target):
+        if path == src:
+            raise locked(5)
+        return original(path, target)
+
+    with patch.object(Path, "rename", fail_stage), patch.object(package_release.time, "sleep") as delay:
+        try:
+            package_release.install_release(src, dest)
+        except PermissionError as error:
+            assert error.winerror == 5 and delay.call_count == 6
+        else:
+            raise AssertionError("persistent access failure ignored")
+    assert (dest / "old").read_text() == "previous" and not list(root.glob(".sunbit-previous-*"))
+
+    def competing(path, target):
+        if path == src:
+            target.mkdir()
+            (target / "other").write_text("another publisher")
+            raise locked(32)
+        return original(path, target)
+
+    with patch.object(Path, "rename", competing), patch.object(package_release.time, "sleep"):
+        try:
+            package_release.install_release(src, dest)
+        except RuntimeError as error:
+            prior, = root.glob(".sunbit-previous-*/release")
+            assert str(prior) in str(error) and (prior / "old").read_text() == "previous"
+        else:
+            raise AssertionError("overwrote another publisher's output")
+    assert (dest / "other").read_text() == "another publisher"
 
 
 def main():
@@ -16,6 +75,8 @@ def main():
     parser.add_argument("--exe", required=True, type=Path)
     exe = parser.parse_args().exe.resolve()
     suffix = exe.suffix
+    with TemporaryDirectory() as tmp:
+        check_move(Path(tmp))
     with TemporaryDirectory(prefix="sunbit release retry ") as work:
         root = Path(work)
         out = root / "release"
@@ -63,7 +124,7 @@ def main():
                     "examples/packidx/packindex/packindex.goose", "examples/filescan/main.goose",
                     "examples/tcp-loopback/main.goose"):
             assert (staged / rel).read_bytes() == (ROOT / rel).read_bytes(), rel
-        for name in ("filecopy", "packstat", "packwhere", "sumcheck", "countd"):
+        for name in ("filecopy", "packstat", "packwhere", "sumcheck", "countd", "userd", "userctl"):
             for filename in ("README.md", "main.goose", "bit.project", "bit.lock"):
                 rel = Path("examples", name, filename)
                 assert (staged / rel).read_bytes() == (ROOT / rel).read_bytes(), rel
@@ -87,6 +148,8 @@ def main():
             raise AssertionError("accepted URL package without negative tests")
 
         # Resolve imports with the packaged scripts alone, outside the source tree.
+        subprocess.run([sys.executable, "-I", "-B", staged / "test/user_packages.py", "--help"],
+                       cwd=staged, capture_output=True, timeout=20, check=True)
         for name in ("registry_replicas.py", "verify_registry_restore.py"):
             subprocess.run([sys.executable, "-I", staged / "scripts" / name, "--help"],
                            cwd=staged, capture_output=True, timeout=20, check=True)

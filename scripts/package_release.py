@@ -23,7 +23,9 @@ directory:
   examples/tlsecho/     verified TLS path package, optional backend and echo client
   examples/tlsprobe/    independent raw client of the same TLS package
   examples/http1/       incremental HTTP/1.1 GET response parser and offline tests
-  examples/http1server/ bounded GET request parser and HTTP/1.1 text response encoder
+  examples/http1server/ bounded HTTP/1.1 request parsing and response encoding
+  examples/{httproute,httpclient,httpsclient}/ routing and stand-alone HTTP clients
+  examples/{userapi,userstore,workpool,userd,userctl}/ loopback CRUD server and client
   examples/httpread/    independent file-based consumer of the HTTP package
   examples/url/         HTTP(S) reference parsing and component encoding
   examples/urlresolve/  offline reference resolution and query inspection
@@ -39,6 +41,7 @@ directory:
   scripts/             project generators, Git registry tools and review workflow template
   test/registry_release.py  isolated package discovery, signing, rebuild and rollback drill
   test/logstore_wait.py  offline SQLite scheduling experiment and benchmark
+  test/user_packages.py  isolated offline Git consumers and loopback REST checks
   docs/, samples/      as in this tree (less the samples' test harness)
   bench/               offline measurements for sumcheck, logstore waits and vendor delivery
   vscode/              the prebuilt VS Code extension
@@ -66,8 +69,9 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
@@ -262,6 +266,7 @@ def stage_release(build, config, exe, suffix, out):
     # Offline evidence linked from the packaged guides.
     copy_tracked("bench/sumcheck", out, skip=("compare.py",))
     copy_tracked("bench/logstore_wait", out)
+    copy_tracked("bench/userd", out)
     copy_file(REPO_ROOT / "bench/vendor_delivery_results.json", out / "bench/vendor_delivery_results.json")
     copy_tracked("samples", out, skip=SAMPLES_HARNESS)
     for rel in ("README.md", "LICENSE", "docs/sunbit-spec.md", "docs/design/sunbit-direction.md",
@@ -271,14 +276,60 @@ def stage_release(build, config, exe, suffix, out):
                 "scripts/accept_registry.py", "scripts/public_registry_pre_receive.py",
                 "scripts/verify_registry_restore.py", "scripts/registry_replicas.py",
                 "test/registry_release.py", "test/registry_lab.py", "test/registry_https.py",
-                "test/public_registry.py", "test/logstore_wait.py", "test/release_target.py"):
+                "test/public_registry.py", "test/logstore_wait.py", "test/release_target.py",
+                "scripts/toolchain.py", "test/lsp_protocol.py", "test/countd_stop.py", "test/logstored_service.py",
+                "test/user_contract.py", "test/user_store.py", "test/user_service.py", "test/user_stop.py",
+                "test/user_ops.py", "test/user_sessions.py", "test/user_client.py", "test/user_packages.py"):
         copy_file(REPO_ROOT / rel, out / rel)
     for name in (*EXAMPLE_PROGRAMS, "filescan", "tcp-loopback", "filecopy", "countd", "countctl",
                  "dbtables", "packstat", "packwhere", "sumcheck", "projtest", "tlsecho", "tlsprobe",
                  "http1", "http1server", "httpread", "url", "urlresolve", "getjson", "blobput", "blobget",
-                 "logstore", "logstored"):
+                 "logstore", "logstored", "httproute", "httpclient", "httpsclient", "userapi",
+                 "userstore", "workpool", "userd", "userctl"):
         copy_tracked(f"examples/{name}", out)
     collect_licenses(REPO_ROOT / "third_party", out / "licenses")
+
+
+def move_release(source, dest):
+    # A freshly executed compiler can briefly prevent moving its parent
+    # directory on Windows. Never replace a new arrival during a retry.
+    for delay in (0, .025, .05, .1, .2, .4, .8):
+        if delay:
+            time.sleep(delay)
+        if os.path.lexists(dest):
+            raise FileExistsError(dest)
+        try:
+            source.rename(dest)
+            return
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33):
+                raise
+            last = exc
+    raise last
+
+
+def install_release(stage, out):
+    if not out.exists():
+        move_release(stage, out)
+        return
+    # Keep the old release outside the auto-cleaned staging area. A failure
+    # to restore it must leave the original files available for recovery.
+    backup = Path(mkdtemp(prefix=".sunbit-previous-", dir=out.parent))
+    previous = backup / "release"
+    try:
+        move_release(out, previous)
+        try:
+            move_release(stage, out)
+        except BaseException:
+            try:
+                move_release(previous, out)
+            except OSError as exc:
+                raise RuntimeError(f"cannot restore {out}; previous release retained at {previous}") from exc
+            raise
+        shutil.rmtree(previous)
+    finally:
+        if not previous.exists():
+            backup.rmdir()
 
 
 def main():
@@ -313,15 +364,7 @@ def main():
         stage_release(build, args.config, exe, suffix, stage)
         if not args.stage_windows:
             finish_release(stage)
-        previous = Path(work) / "previous"
-        if out.exists():
-            out.rename(previous)
-        try:
-            stage.rename(out)
-        except OSError:
-            if previous.exists():
-                previous.rename(out)
-            raise
+        install_release(stage, out)
     if args.stage_windows:
         print(f"staged {out}; run --finish on Windows before archiving")
     else:

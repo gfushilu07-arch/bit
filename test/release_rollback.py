@@ -17,6 +17,7 @@ from release_inventory import LogstoreInputs, REGISTRY_FILES, inventory
 from release_preview import ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package, rollback_asset
 from release_project import archive_name, check_assets, check_registry_report, standalone_name
 from release_reliability import require_previous_reader
+from release_rest import check_rest, identities, runtime_id
 from release_target import RELEASE_TARGETS
 from release_vendor import HANDOFF, unpack
 from stdlib_contract import changes, fingerprint, public_rows
@@ -80,10 +81,10 @@ def check_programs(root):
                     out.addfile(item, io.BytesIO(data))
         return archive
 
-    def verify(require_registry=False, logstore_source=None):
+    def verify(require_registry=False, logstore_source=None, rest=False):
         records = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in downloads]
         (root / "SHA256SUMS").write_bytes("".join(records).encode())
-        return inventory(root, "test", require_registry=require_registry, logstore_source=logstore_source)
+        return inventory(root, "test", require_registry=require_registry, logstore_source=logstore_source, require_rest=rest)
 
     for target, header in headers.items():
         logq = root / standalone_name("test", target)
@@ -93,10 +94,10 @@ def check_programs(root):
     if any(f"| {target} |" not in summary for target in headers):
         raise AssertionError(f"incomplete release summary: {summary}")
 
-    def reject(entries, reason, *, require_registry=False, logstore_source=None, **kwargs):
+    def reject(entries, reason, *, require_registry=False, logstore_source=None, rest=False, **kwargs):
         write("macos-arm64", entries, **kwargs)
         try:
-            verify(require_registry, logstore_source)
+            verify(require_registry, logstore_source, rest)
         except ValueError as error:
             if reason not in str(error):
                 raise
@@ -150,6 +151,21 @@ def check_programs(root):
     reject(packages[:-1] + [(packages[-1][0], b"")], "empty logstore input", logstore_source=checkout)
     reject([(n, v) for n, v in packages if n != "tcclib/async/sunbit-io.a"], "missing logstore inputs",
            logstore_source=checkout)
+    rest = LogstoreInputs(checkout, rest=True)
+    sources = [(name, (checkout / name).read_bytes()) for name in sorted(rest.files)]
+    other = [(n, v) for n, v in files if n not in rest.files]
+    for target, header in headers.items():
+        write(target, programs(header) + other + sources + driver(target))
+    verify(require_registry=True, logstore_source=checkout, rest=True)
+    packages = valid + sources + driver("macos-arm64")
+    for path in ("examples/userd/bit.lock", "examples/userctl/userctl.goose", "examples/workpool/workpool.goose",
+                 "examples/tlsecho/tls/backend/client.c", "test/user_packages.py"):
+        reject([(n, b"stale" if n == path else v) for n, v in packages], f"{path}: differs",
+               logstore_source=checkout, rest=True)
+    reject([(n, v) for n, v in packages if n != "examples/httproute/bit.project"], "missing logstore and REST inputs",
+           logstore_source=checkout, rest=True)
+    reject(packages + [("examples/userctl/lib/sunbit_tls.dll", b"unexpected")], "unexpected bundled library",
+           logstore_source=checkout, rest=True)
 
 
 def check_registry_drill():
@@ -294,12 +310,59 @@ def check_standard_changes():
             raise AssertionError("missed a field, tag or native binding change")
 
 
+def check_log_precision(root):
+    from user_ops import read_events
+    log = root / "userd.jsonl"
+    for suffix in ("", ".7", ".123456", ".747079078"):
+        event = {"at": f"2026-12-16T06:46:36{suffix}Z", "event": "ready"}
+        log.write_text(json.dumps(event))
+        if read_events(log) != [event]:
+            raise AssertionError("lost timestamp precision")
+    for suffix in (".", ".0123456789", ".45a"):
+        event["at"] = f"2026-12-16T06:46:36{suffix}Z"
+        log.write_text(json.dumps(event))
+        try:
+            read_events(log)
+        except (AssertionError, ValueError):
+            continue
+        raise AssertionError(f"invalid fractional seconds accepted: {suffix}")
+
+
+def check_rest_identity(work):
+    root = Path(__file__).resolve().parents[1]
+    version = "snapshot-test"
+    abi = runtime_id(root)
+    reported = f"Sunbit {version} (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build {version}, runtime {abi})"
+    compat = f"goose {version} (runtime {abi})"
+    identities(version, reported, compat)
+    # An older archive may still support projtest but have no logstored.
+    try:
+        check_rest(work / "bit", work / "old/bit", work / "rest", {}, "linux-x64", version, reported, None)
+    except ValueError as error:
+        if "original logstored project" not in str(error):
+            raise
+    else:
+        raise AssertionError("REST rollback accepted a missing baseline service")
+    for primary, alternate in ((reported.replace(abi, "wrong"), compat),
+                               (reported.replace("build snapshot-test", "build other"), compat),
+                               (reported, compat.replace(abi, "wrong"))):
+        try:
+            identities(version, primary, alternate)
+        except ValueError as error:
+            if "compiler or runtime mismatch" not in str(error):
+                raise
+        else:
+            raise AssertionError("mixed toolchains accepted")
+
+
 def main():
     check_backend_diagnostic()
     check_registry_drill()
     check_standard_changes()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        check_rest_identity(root)
+        check_log_precision(root)
         check_report_contract(root)
         check_handoff(root)
         check_manifest(root)

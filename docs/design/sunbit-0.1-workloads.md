@@ -16,6 +16,20 @@
 
 0.1 可继续用于这些场景的试用。是否扩大生产范围仍需考察 [SUNB-41 连续运行结果](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd)、实际下游需求和[稳定接口的维护范围](sunbit-v1-review.md#与-rust-对照优先补什么)。本次验收不改变 v1 决策。
 
+### 可写服务与独立客户端
+
+2026-12-16 · [SUNB-96](https://multica.ai/sunbit/issues/01a27d37-bedb-7687-907f-e3dde250eb42) · [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb)。应用源码取自 `421544c0`。本地 Release 构建关闭了预选包，随包加入本轮的复验脚本。上表的候选仍为最近一次通过托管验收的版本。
+
+| 使用场景 | 工具链和依赖 | 实测结果 |
+| --- | --- | --- |
+| [userd](../../examples/userd/README.md) | 常驻[工作池](../../examples/workpool/README.md)需要从 `aba92d20` 起配套的编译器、标准库和运行时。本批运行时为 `fc8df77b0efe`。原生构建需 C 编译器和系统 SQLite 3 | 在 macOS arm64 用上批工具链检查时，两个进度通知接口都缺失。四个目标各保留原有 29 个模块和 848 条公开声明，新增两个 io 接口，共 850 条 |
+| [userctl](../../examples/userctl/README.md) | 独立工程从 `421544c0` 提供。依赖协议、HTTP 与 URL 源码包，无 SQLite 和 TLS 依赖 | macOS arm64 以上批工具链也能按原锁通过 JIT 测试和原生构建。写入结果不明时退出码为 3，按原编号查询，不自动重发 |
+| [HTTP 客户端](../../examples/httpclient/README.md) | 明文请求使用独立包。HTTPS 另需[客户端后端](../../examples/tlsecho/tls/backend/CMakeLists.txt)，本轮使用 Mbed TLS 4.1.2 | macOS arm64 的 JIT 和原生在 `-O0`、`-O2` 均通过明文和 TLS 回环复验，`getjson` 每种组合通过 27 例和三项期限检查 |
+
+在解包目录执行 `python3 -I -B test/user_packages.py --exe ./bit`。需要 Python、Git、原生 C 工具链和系统 SQLite。脚本在不同缓存建立三个锁定到本地 Git 修订的工程，移走作者仓库后检查编译、测试、文档和定义跳转。服务只监听 IPv4 回环地址，无鉴权或入站 TLS。请使用虚构资料和临时数据库。工作线程遇到底层调用长期阻塞时，停机仍可能等待。[同机短测与适用范围](../../bench/userd/README.md)
+
+本地解包覆盖 Windows x64、Linux x64（Ubuntu 22.04，WSL）、macOS arm64 和 macOS x64（Rosetta）。每个目标按原锁重建客户端和服务，另在 JIT 与原生模式下各运行 14 组 HTTP 对照，检查冲突、过载、取消、提交后丢失响应及重启。上批工具链在 Windows 和 Linux 用 `b90e0194` 构建，在 macOS 用 `e1967480` 构建，两者的编译器、标准库和示例源码相同，运行时均为 `c5cb2536196b`。使用上批原工程，按旧版、本批、旧版依次离线构建，`logstore` 和 `logstored` 每次均查得 2，锁文件与数据库副本字节保持不变。托管候选需在 [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) 下载件通过验收后按[复验步骤](../testing.md#running-the-suite)另行验证。
+
 ### logstore 与测试工具的版本要求
 
 2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 对照包为上表的 C10。以下使用源码 `e1967480` 的本地 Release 构建，未启用全部预选包。四平台候选尚待验收。单独复制新标准库文件到 C10 无法补齐运行时支持。
@@ -96,6 +110,8 @@ macOS arm64 上，29 个标准库模块保留原有 839 条公开声明，新增
 - [Tokio 1.48 对阻塞调用的说明](https://github.com/tokio-rs/tokio/blob/tokio-1.48.0/tokio/src/task/blocking.rs#L103-L118)与 [SQLite 的忙等待契约](https://sqlite.org/c3ref/busy_timeout.html)给出了取消边界。HTTP 超时和线程退出分别计数。确认线程退出、结果归属和请求是否仍在等待后，才能复用该位置。停机时先关闭网络再收回尚在执行的线程。
 
 [自动复验](../../test/logstored_service.py)在回滚日志模式下持有 [SQLite 排他锁](https://www.sqlite.org/lockingv3.html)。以查询真实返回 SQLITE_BUSY、客户端收到 504 和第二个查询再次遇锁为同步条件，避免用固定延时猜测操作顺序。macOS arm64 上 JIT 和原生的 `-O0`、`-O2` 均通过 11 组计数、回滚、锁冲突、连接满载、在途停机及重启验收，8 份工程锁保持不变。
+
+在 WSL 2 镜像网络中，单独检查新连接是否被拒绝，连续 20 次未能区分已关闭的监听端口。在 Linux 上改为按 [socket(7) 的地址复用规则](https://man7.org/linux/man-pages/man7/socket.7.html)使用与 [libuv 1.53.0](https://github.com/libuv/libuv/blob/v1.53.0/src/unix/tcp.c) 相同的 `SO_REUSEADDR`。在第二个名额用完前，同址绑定必须报 `EADDRINUSE`，用完后必须能绑定，且首个连接仍能查询。用 `e1967480` 修复前的服务源码作反例，20 次均被拒绝，当前实现 20 次均通过。Windows 与 macOS 仍检查连接拒绝。
 
 ### 服务就绪和停止接收
 

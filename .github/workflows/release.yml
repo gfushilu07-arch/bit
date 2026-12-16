@@ -190,6 +190,8 @@ jobs:
             --backend "${backend[0]}"
           python test/getjson_cli.py --exe "$package/bit$suffix" --examples "$package/examples" \
             --backend "${backend[0]}"
+          python test/httpclient_cli.py --exe "$package/bit$suffix" --examples "$package/examples" \
+            --backend "${backend[0]}"
           python test/url_cli.py --exe "$package/bit$suffix" --examples "$package/examples" \
             --backend "${backend[0]}"
           if [ "$RUNNER_OS" = Linux ]; then
@@ -270,6 +272,23 @@ jobs:
             /examples/logstore/
             /examples/logstored/
             /examples/projtest/
+            /examples/httpclient/
+            /examples/httpsclient/
+            /examples/httproute/
+            /examples/userapi/
+            /examples/userctl/
+            /examples/userd/
+            /examples/userstore/
+            /examples/workpool/
+            /examples/getjson/
+            /examples/tlsecho/
+            /scripts/setup_sqlite_projects.py
+            /scripts/toolchain.py
+            /test/countd_stop.py
+            /test/logstored_service.py
+            /test/lsp_protocol.py
+            /test/user_*.py
+            /bench/userd/
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
@@ -293,7 +312,7 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          python test/release_inventory.py --assets dist --version "$VERSION" --require-registry --logstore-source . > inventory.md
+          python test/release_inventory.py --assets dist --version "$VERSION" --require-registry --logstore-source . --require-rest > inventory.md
           echo "### [Candidate downloads]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) at \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
           cat inventory.md >> "$GITHUB_STEP_SUMMARY"
@@ -351,6 +370,10 @@ jobs:
             /test/stdlib_contract/
             /docs/stdlib-modules.tsv
             /test/release_reliability.py
+            /test/release_rest.py
+            /src/runtime_inline.h
+            /src/runtime/
+            /test/user_*.py
             /test/projtest_cli.py
             /test/logstored_service.py
             /test/thread_diagnostics.py
@@ -431,7 +454,7 @@ jobs:
             extra+=(--previous-archive "rollback/$ROLLBACK_ARCHIVE" --countd-baseline previous/examples/countd)
           fi
           python test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
-            --stdlib-report stdlib-report.txt --vendor-sha256 "$VENDOR_SHA256" --require-reliability --require-applications --require-registry --require-logstore \
+            --stdlib-report stdlib-report.txt --vendor-sha256 "$VENDOR_SHA256" --require-reliability --require-applications --require-registry --require-logstore --require-rest \
             --require-threaded-jit --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
             --upgrade-from previous/examples "${extra[@]}"
         shell: bash

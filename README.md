@@ -74,6 +74,16 @@ The current source includes a [JSON Lines importer](examples/logstore/README.md)
 and a [read-only loopback HTTP service](examples/logstored/README.md).
 Both use the same SQLite query package. Build them with the matching source toolchain.
 
+For a writable loopback example, build [userd](examples/userd/README.md) and
+[userctl](examples/userctl/README.md) from current source. Use synthetic data
+and a new database. Any local client can change records. The server needs
+system SQLite and the matching runtime with `io::wait_progress`.
+From an unpacked build containing these projects, run
+`python3 -I -B test/user_packages.py --exe ./bit` (Windows uses `python` and
+`.\bit.exe`). The drill uses local Git repositories, a C compiler and temporary
+databases. It checks concurrent edits, lost responses, shutdown and recovery.
+See the [toolchain requirements and local results](docs/design/sunbit-0.1-workloads.md#可写服务与独立客户端).
+
 ### Try a Sunbit candidate
 
 Sunbit has entered the 0.1 series. Fresh source builds report `0.1.0`.

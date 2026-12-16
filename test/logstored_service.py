@@ -121,16 +121,32 @@ def readiness(command, cwd, env, db):
 
 
 def finite_listener(command, cwd, env, db):
-    # The second reply is a synchronization point. Initiate the third
-    # connection before completing the first request, but don't charge
-    # Windows' delayed refusal to the first client's four-second budget.
-    with serving(command, cwd, env, db, 2) as s, s.connect() as first:
-        s.request("/health")
-        with socket.socket() as probe:
+    # The second reply is a synchronization point. The port must have
+    # stopped listening while the first client is still being served.
+    with serving(command, cwd, env, db, 2) as s, s.connect() as first, socket.socket() as probe:
+        code = None
+        if sys.platform == "linux":
+            # WSL mirrored networking can complete a loopback connect even
+            # after close. Linux REUSEADDR, also used by libuv, permits
+            # rebinding with established peers but not an active listener.
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(s.address)
+            except OSError as error:
+                if error.errno != errno.EADDRINUSE:
+                    raise
+            else:
+                raise AssertionError("port already reusable before admission ended")
+            s.request("/health")
+            probe.bind(s.address)
+        else:
+            # Don't charge Windows' delayed refusal to the first client.
+            s.request("/health")
             probe.setblocking(False)
             code = probe.connect_ex(s.address)
-            first.sendall(wire(s.port, "/count?level=error"))
-            expect(first, 200, b"2\n")
+        first.sendall(wire(s.port, "/count?level=error"))
+        expect(first, 200, b"2\n")
+        if code is not None:
             if code in (errno.EINPROGRESS, errno.EWOULDBLOCK):
                 _, writable, errors = select.select([], [probe], [probe], 10)
                 assert writable or errors, "connection attempt did not complete"

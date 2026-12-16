@@ -78,7 +78,11 @@ The projects and their local Git repositories are disposable.
 To replay a new run, download its artifacts into `dist/` with the directories
 merged. Set `VERSION` to the candidate name, `TARGET` to the matching host
 platform and `PREVIOUS` to the pinned older toolchain archive outside `dist/`.
-To check a successor to `snapshot-6196c60`, use that snapshot as `PREVIOUS`.
+For SUNB-109, use the accepted SUNB-95 archive for the same CPU and OS as
+`PREVIOUS`. This comparison needs its original `logstore` and `logstored`
+projects. Until that archive is pinned, omit `--previous-archive` and
+`--countd-baseline` for a candidate-only check. This leaves rollback unverified.
+For SUNB-95, use `snapshot-6196c60` as `PREVIOUS`.
 To replay SUNB-82 (`snapshot-6196c60`), use `snapshot-69be123` as `PREVIOUS`.
 To replay SUNB-72 (`snapshot-69be123`), use `snapshot-54c07c9` as `PREVIOUS`.
 To replay SUNB-63 (`snapshot-54c07c9`), use `snapshot-039c79b` as `PREVIOUS`.
@@ -95,16 +99,36 @@ works with `VERSION=snapshot-039c79b` and its original eight files and manifest.
 
 ```sh
 set -e
-python3 test/release_inventory.py --assets dist --version "$VERSION" --require-registry --logstore-source .
+python3 test/release_inventory.py --assets dist --version "$VERSION" --require-registry --logstore-source . --require-rest
 (cd dist && shasum -a 256 -c vendor-handoff.sha256)
 python3 test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
   --vendor-sha256 "$(cut -d' ' -f1 dist/vendor-handoff.sha256)" \
   --previous-archive "$PREVIOUS" --upgrade-from previous/examples \
   --countd-baseline previous/examples/countd --require-threaded-jit \
   --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
-  --require-reliability --require-applications --require-registry --require-logstore \
+  --require-reliability --require-applications --require-registry --require-logstore --require-rest \
   --stdlib-report stdlib-report.txt
 ```
+
+For [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb),
+keep `--require-rest` on both commands. The inventory includes the REST
+applications, HTTP libraries, TLS backend sources and offline test scripts.
+The [target check](../test/release_rest.py) recomputes the runtime ID from
+the checkout, verifies both compiler names and builds the original locked
+projects offline. It runs the packaged Git drill in isolated Python mode,
+including write conflicts, cancellation before and after commit, restart and
+shutdown. The three-stage check uses the previous release's original projects
+and a fresh copy of the same SQLite database at each stage. Both queries
+must return 2 and the input files and database bytes must remain unchanged.
+Omit `--require-rest` on both commands for SUNB-95 and older candidates.
+
+On Windows, a child process can briefly keep a staged directory busy.
+Following [Go 1.25's Windows file operations](https://github.com/golang/go/blob/go1.25.0/src/cmd/internal/robustio/robustio_windows.go)
+and [graceful-fs 4.2.11](https://github.com/isaacs/node-graceful-fs/blob/v4.2.11/polyfills.js),
+the packager retries only a directory rename on Windows errors 5, 32 and
+33, for up to six retries. Run `python3 test/release_retries.py --exe ./build/bit`
+with a compiler that can find its standard library. The test covers transient
+and persistent errors, restoration of the old package and a competing writer.
 
 For [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90),
 run the inventory against a clean checkout of the exact candidate commit.

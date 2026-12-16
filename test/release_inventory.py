@@ -26,6 +26,20 @@ LOGSTORE_TREES = (
     "examples/logstored", "examples/projtest",
 )
 
+REST_TREES = (
+    "examples/httpclient", "examples/httpsclient", "examples/httproute", "examples/workpool",
+    "examples/userapi", "examples/userstore", "examples/userd", "examples/userctl",
+    "examples/tlsecho/tls", "examples/getjson",
+)
+REST_FILES = (
+    "examples/tlsecho/backend/CMakeLists.txt", "examples/tlsecho/tls/backend/CMakeLists.txt",
+    "examples/tlsecho/tls/backend/client.c", "scripts/setup_sqlite_projects.py", "scripts/toolchain.py",
+    "test/lsp_protocol.py", "test/countd_stop.py", "test/logstored_service.py", "test/user_contract.py",
+    "test/user_store.py", "test/user_sessions.py", "test/user_ops.py", "test/user_stop.py",
+    "test/user_service.py", "test/user_client.py", "test/user_packages.py",
+    "bench/userd/README.md", "bench/userd/compare.py", "bench/userd/requests.py",
+)
+
 
 def build_input(path):
     return path.suffix in (".goose", ".build") or path.name in ("bit.project", "bit.lock")
@@ -39,11 +53,15 @@ def unique_fields(pairs):
 
 
 class LogstoreInputs:
-    def __init__(self, root):
+    def __init__(self, root, *, rest=False):
         # Match the recursive copies in package_release.py, including dependency
         # tests and nested projects. Ignore local guard files and build outputs.
         names = {"test/logstore_wait.py", "test/release_target.py"}
-        for tree in LOGSTORE_TREES:
+        self.rest = rest
+        self.trees = LOGSTORE_TREES + (REST_TREES if rest else ())
+        if rest:
+            names.update(REST_FILES)
+        for tree in self.trees:
             files = {p.relative_to(root).as_posix() for p in (root / tree).rglob("*")
                      if build_input(p) and p.is_file()}
             if not any(path.endswith(".goose") for path in files):
@@ -77,15 +95,16 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
         library = "sunbit-io.lib" if suffix else "sunbit-io.a"
         for name in (library, "backend.json", "link-cc.rsp", "link-msvc.rsp"):
             inputs[folder / "tcclib/async" / name] = None
-        trees = tuple(folder / name for name in LOGSTORE_TREES)
+        trees = tuple(folder / name for name in sources.trees)
     seen = set()
     found = {}
+    scope = "logstore and REST" if sources and sources.rest else "logstore"
 
     def inspect(path, regular, open_member, entry, *, executable=True):
         member = PurePosixPath(path)
         if member in inputs or member in registry:
             if member in seen or not regular or not (entry.file_size if suffix else entry.size):
-                kind = "registry file" if member in registry else "logstore input"
+                kind = "registry file" if member in registry else f"{scope} input"
                 raise ValueError(f"{path}: duplicate, non-regular or empty {kind}")
             expected = inputs.get(member)
             if member == backend:
@@ -101,6 +120,9 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
             return
         if sources and build_input(member) and any(member.is_relative_to(tree) for tree in trees):
             raise ValueError(f"{path}: unexpected build input")
+        if (sources and sources.rest and member.suffix.lower() in
+                (".dll", ".so", ".dylib", ".lib", ".a") and member.is_relative_to(folder / "examples")):
+            raise ValueError(f"{path}: unexpected bundled library")
         name = required.get(member)
         if name is None:
             return
@@ -126,7 +148,7 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
         raise ValueError(f"{archive.name}: missing registry files: {sorted(map(str, registry - seen))}")
     missing_inputs = inputs.keys() - seen
     if missing_inputs:
-        raise ValueError(f"{archive.name}: missing logstore inputs: {sorted(map(str, missing_inputs))}")
+        raise ValueError(f"{archive.name}: missing {scope} inputs: {sorted(map(str, missing_inputs))}")
     missing = set(required.values()) - found.keys()
     if missing:
         raise ValueError(f"{archive.name}: missing programs: {sorted(missing)}")
@@ -136,9 +158,11 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
         raise ValueError(f"{archive.name}: logq differs from the standalone download")
 
 
-def inventory(assets, version, *, require_registry=False, logstore_source=None):
+def inventory(assets, version, *, require_registry=False, logstore_source=None, require_rest=False):
     digests = check_assets(assets, version)
-    sources = LogstoreInputs(logstore_source) if logstore_source is not None else None
+    if require_rest and logstore_source is None:
+        raise ValueError("--require-rest needs --logstore-source")
+    sources = LogstoreInputs(logstore_source, rest=require_rest) if logstore_source is not None else None
     rows = []
     for target in RELEASE_TARGETS:
         archive = archive_name(version, target)
@@ -147,7 +171,8 @@ def inventory(assets, version, *, require_registry=False, logstore_source=None):
                       require_registry=require_registry, sources=sources)
         rows.append(f"| {target} | `{digests[archive]}` | `{digests[logq]}` |")
     if sources:
-        rows.extend(["", f"Each archive matches {len(sources.files)} logstore inputs from the build checkout "
+        kind = "logstore and REST" if require_rest else "logstore"
+        rows.extend(["", f"Each archive matches {len(sources.files)} {kind} inputs from the build checkout "
                      f"and the vendored libuv {sources.backend['version']} metadata and license."])
     return "\n".join(["| Verified target | Toolchain SHA-256 | Standalone logq SHA-256 |",
                       "| --- | --- | --- |", *rows])
@@ -159,10 +184,11 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--require-registry", action="store_true", help="require Git registry tools, guides and drill")
     parser.add_argument("--logstore-source", type=Path, help="compare packaged logstore projects with this checkout")
+    parser.add_argument("--require-rest", action="store_true", help="include REST projects, TLS sources and offline checks")
     args = parser.parse_args()
     try:
         print(inventory(args.assets, args.version, require_registry=args.require_registry,
-                        logstore_source=args.logstore_source))
+                        logstore_source=args.logstore_source, require_rest=args.require_rest))
     except (OSError, EOFError, ValueError, tarfile.TarError, zipfile.BadZipFile) as error:
         parser.exit(1, f"release inventory: {error}\n")
 
