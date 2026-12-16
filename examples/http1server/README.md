@@ -1,0 +1,89 @@
+# 面向本机服务的 HTTP/1.1 GET 解析与响应编码
+
+2026-12-16 · [SUNB-93](https://multica.ai/sunbit/issues/01a278bc-6f9e-712b-9aa7-09f6c4a7856d) · [源码](http1server.goose)
+
+`http1server` 是独立的纯 Sunbit 源码包。每条连接只接受一次无正文 GET。应用负责回环监听、读写、总期限、Host 许可范围、路由和关闭。解析和编码不需要 TLS 后端、SQLite 或网络连接。
+
+## 从独立工程使用
+
+把 `http1server`、[http1](../http1/README.md)、[url](../url/README.md) 与应用目录并列放置。使用同一份源码中的三个包，`http1server` 需要本次提取的 `http1::parse_field`。只解析响应的旧工程可以保留原来的清单和锁。
+
+在应用目录写入 `bit.project`。
+
+```text
+format = 1;
+name = "probe";
+entry = "main.goose";
+paths = [["http1server", "../http1server"], ["http1", "../http1"], ["url", "../url"]];
+```
+
+将下例保存为 `main.goose`。这里用固定时间和模拟计数验证消息边界。服务发送时传入 `datetime::now()`。
+
+```goose
+import datetime;
+import http1server;
+import os;
+
+fn main() {
+    var p = http1server::Parser {};
+    let first = "GET /count?level=error HTTP/1.1\r\nHo";
+    let second = "st: localhost\r\n\r\nNEXT";
+    assert(http1server::feed(p, first) == first.len);
+    let used = http1server::feed(p, second);
+    assert(p.state == http1server::State.Done && second[used..] == "NEXT");
+    assert(http1server::target(p) == "/count?level=error");
+    assert(http1server::host(p) == "localhost");
+    let wire, ok = http1server::response(200, "2\n", datetime::Timestamp {});
+    assert(ok);
+    write_stdout(wire);
+}
+```
+
+```sh
+bit lock --offline
+bit run --locked --offline
+bit doc --package http1server feed --locked --offline
+```
+
+输出的响应以 `HTTP/1.1 200 OK` 开头，`Content-Length` 为 2，正文为数字 2 和换行。应用直接导入 `http1server`，锁中由它引入另外两个包。
+
+## 接收规则
+
+每条连接构造一个 `Parser`。只在构造时设置 `limits`，保留其余字段的默认值。`feed` 返回本片已消费字节数，`p.text.len` 为累计消费量。解析器持有一份容量固定的请求头副本和位置，接收缓冲可以立即复用。解析器本身可跨 `await` 保存，缩小逻辑预算不会减少其 16 KiB 字节区。
+
+| 条件 | 行为 |
+| --- | --- |
+| `State.More` | 等待下一片。正常 EOF 时调用 `finish`，未完成的请求得到 `Truncated`。传输失败和超时由应用处理。 |
+| `State.Done` | 仅此时 `target(p)` 和 `host(p)` 返回有效的借用视图。需要带出作用域时复制字节。丢弃未消费的后缀，发送一次响应后关闭。 |
+| 其他状态 | 不再消费输入。可用 `error_status(p.state)` 选择错误响应，随后关闭。拒绝方法时使用空正文，避免给 HEAD 发送正文。 |
+| `Limits.header_bytes` | 默认及最大 16384 字节，含请求行、各行 CRLF 和终止空行。超限返回 `HeaderLimit`，不消费超额字节。 |
+| `Limits.fields` | 默认 64 个，包含 Host。达到上限仍可读终止空行，下一字段首字节不消费。 |
+| `Limits.target_bytes` | 默认及最大 8192 字节，含问号和原始查询，在请求行结束时检查。非法预算返回 `BadLimits`。 |
+
+- 严格使用 `GET SP origin-form SP HTTP/1.1` 和 CRLF。方法区分大小写。这个受限子集不处理绝对 URI、代理转发、协议升级、流水线或第二条请求。
+- 使用 `url::check_target` 检查 ASCII 原始路径和查询。拒绝片段、空白、反斜线和非法百分号转义。保留双斜线和原始转义。应用先按 `?` 分开路径和查询，再用 `url::each_param` 和 `url::decode` 逐项解码一次，`+` 保持原样。参数重复和空值由路由决定。
+- 字段名按 ASCII 忽略大小写。拒绝折行、非法控制字节和冒号前空白。必须有且仅有一个 Host，使用 URL 包的主机及端口规则。保存去掉两端空白的原文，包含 IPv6 方括号和显式端口。语法通过并不证明主机属于本机。
+- 可以省略 Content-Length 或给出一次十进制零。拒绝非零长度、重复长度、溢出、Transfer-Encoding、Trailer、Expect 和 Upgrade。Connection 只接受 close 和 keep-alive 的列表，响应总会声明关闭。其他语法有效的字段不参与路由。
+
+## 发送规则
+
+`response(status, body, at)` 返回自有的 `u8[..4096]` 和成功标记，可交给 `net::write_all`。正文最长 3840 字节，须为 UTF-8 文本。编码器按字节计算 Content-Length，固定写入 Connection、Content-Type 和以 GMT 表示的 Date。405 还带有 `Allow: GET`。调用方不能向字段中插入自定义文本。
+
+支持 200、400、404、405、408、413、414、417、431、500、503、504 和 505。其他状态、无效时间或无效正文得到空数组和 `false`。`error_status` 对 `More` 和 `Done` 返回 0，应用须自行决定成功请求的响应。
+
+## 设计与验证
+
+按 [RFC 9112 §3](https://www.rfc-editor.org/rfc/rfc9112.html#section-3)、[§6.3](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3)、[RFC 9110 的 Date](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.6.1) 和 [Allow](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.1) 核对解析及输出。仅接收 origin-form 和无正文 GET 是本机服务的取舍，通用 HTTP 源服务器还需支持其他形式。
+
+[httparse 1.10.1](https://github.com/seanmonstar/httparse/blob/v1.10.1/src/lib.rs) 和[作者说明](https://seanmonstar.com/blog/httparse-v1-0/)描述了在调用方缓冲上解析并返回部分结果的方式。这里每个字节只追加一次，在行结束时解析，避免重用接收缓冲后字段失效。[hyper 1.7.0](https://github.com/hyperium/hyper/blob/v1.7.0/src/proto/h1/role.rs) 单独约束字段数，[Go 1.25.0](https://github.com/golang/go/blob/go1.25.0/src/net/http/server.go) 在服务端检查 Host。这里复用现有字段和 URL 实现，原有响应包继续独立使用，无需额外路径依赖。
+
+参考 [Nizipli 与 Lemire 的 URL 解析研究](https://lemire.me/en/publication/arxiv231110533/)区分定位组件和解码。[Gareau 与 Lemire 的流式解析研究](https://www.jaelgareau.com/en/publication/gareau_lemire-vldb26/)研究的是 JSON，这里只借鉴改变分片方式后对照输出的一致性检查。
+
+从仓库或含此包的解包根目录运行以下命令。
+
+```sh
+bit test --jit -O0 --locked --offline --project examples/http1server/bit.project
+bit test --native -O2 --locked --offline --project examples/http1server/bit.project
+```
+
+[请求测试](tests/request_test.goose)覆盖切分、复用、截断、上限与非法输入。[响应测试](tests/response_test.goose)逐字节交给原有 `http1` 回读。源码仓库还提供 `python3 test/http1server_cli.py --exe build/bit`，可加 `--examples` 指向解包后的 examples 目录。它在隔离目录用空缓存离线建锁，验证跨暂停点读取、借用逃逸诊断及 CPython 生成和消费的 HTTP 字节。

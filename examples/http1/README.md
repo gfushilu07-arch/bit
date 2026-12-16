@@ -2,6 +2,8 @@
 
 [Sunbit 0.1 独立源码包](../../docs/design/sunbit-standard-packages.md) · [SUNB-70](https://multica.ai/sunbit/issues/01a26e9e-c26d-7c9b-b41c-044a39b663fe)
 
+接收 GET 请求并生成文本响应请使用 [http1server](../http1server/README.md)。两包共用 `http1::parse_field` 检查单行字段，分别处理请求与响应的消息边界。
+
 本包只解析字节。应用负责传输、总期限和决定何时到达可信的流末尾。每个 `Parser` 处理一条 HTTP/1.1 GET 响应。每次 `feed` 返回本片已消费的字节数，`consumed` 累计全部输入片的消费量。返回 `Done` 或出错后不再消费。只有 `Done` 的字段和正文可以交给业务处理。
 
 - 状态行使用 HTTP/1.1、三位 100–599 状态码、一个空格和可空原因短语。行尾仅接受 CRLF。字段名按 ASCII 忽略大小写。拒绝折行、名称后的空格、无效控制字符及重复的长度，即使值相同。长度只接受十进制数字，允许前后空格或制表符。

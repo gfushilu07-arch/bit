@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "project": {"name":"http1server","entry":"http1server.goose"},
+  "roots": ["http1","url"],
+  "packages": [
+    {"name":"http1","kind":"path","path":"../http1","requires":[]},
+    {"name":"url","kind":"path","path":"../url","requires":[]}
+  ]
+}

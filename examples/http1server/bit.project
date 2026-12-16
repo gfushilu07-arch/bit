@@ -1,0 +1,4 @@
+format = 1;
+name = "http1server";
+entry = "http1server.goose";
+paths = [["http1", "../http1"], ["url", "../url"]];

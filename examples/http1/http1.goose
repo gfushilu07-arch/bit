@@ -109,22 +109,29 @@ fn end_headers(p: Parser&) -> State {
     return State.More;
 }
 
+// Parse one field without CRLF. Offsets are relative to this line. Message
+// framing and the meaning of each field belong to the caller.
+fn parse_field(line: const u8[:]) -> Field, bool {
+    let colon = token_end(line, 0);
+    if colon == 0 || colon == line.len || line[colon] != ':' { return Field { .. }, false; }
+    var a = colon + 1;
+    var b = line.len;
+    while a < b && space(line[a]) { a += 1; }
+    while a < b && space(line[b - 1]) { b -= 1; }
+    for c in line[a..b] { if !visible(c) { return Field { .. }, false; } }
+    return Field { 0, colon, a, b }, true;
+}
+
 fn field_line(p: Parser&, line: const u8[:], trailer: bool) -> State {
     if line.len == 0 {
         if trailer { return State.Done; }
         return end_headers(p);
     }
     p.field_count += 1;
-    var colon: i64 = 0;
-    while colon < line.len && token(line[colon]) { colon += 1; }
-    if colon == 0 || colon == line.len || line[colon] != ':' { return State.BadHeader; }
-    let name = line[..colon];
-    var a = colon + 1;
-    var b = line.len;
-    while a < b && space(line[a]) { a += 1; }
-    while a < b && space(line[b - 1]) { b -= 1; }
-    let value = line[a..b];
-    for c in value { if !visible(c) { return State.BadHeader; } }
+    let f, valid = parse_field(line);
+    if !valid { return State.BadHeader; }
+    let name = line[..f.colon];
+    let value = line[f.value..f.end];
     if equal_name(name, "content-length") {
         if trailer || p.remaining >= 0 || p.chunked { return State.BadLength; }
         p.remaining = number(value, 10);
@@ -140,7 +147,7 @@ fn field_line(p: Parser&, line: const u8[:], trailer: bool) -> State {
     } else if trailer && equal_name(name, "upgrade") { return State.BadHeader; }
     // Upgrade can advertise a future choice, including on 426. Only 101
     // switches protocols, and is rejected at the status line.
-    if !trailer { p.fields.push(Field { p.start, p.start + colon, p.start + a, p.start + b }); }
+    if !trailer { p.fields.push(Field { p.start, p.start + f.colon, p.start + f.value, p.start + f.end }); }
     return State.More;
 }
 

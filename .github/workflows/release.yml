@@ -178,6 +178,7 @@ jobs:
           python test/safety_boundaries.py --exe "$package/bit$suffix"
           python test/projtest_cli.py --exe "$package/bit$suffix" --project "$package/examples/projtest"
           python test/http1_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
+          python test/http1server_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           python test/sqlite_batch_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           python test/logstore_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           python "$package/test/logstore_wait.py" --exe "$package/bit$suffix"

@@ -25,10 +25,12 @@
 | 来源 | 例子 | 用户如何复现 |
 | --- | --- | --- |
 | 预选的上游包 | [src/blessed.txt](../../src/blessed.txt) 的 `gfx`、`audio`、`ui`、`physics` | 查构建配置和固定上游来源。可编入特定工具链，不能据此假定所有离线安装都含这些原生库。 |
-| 独立的官方源码包 | SQLite 绑定、[TLS 客户端](../../examples/tlsecho/tls/README.md)、[HTTP/1.1 响应解析](../../examples/http1/README.md)、[URL](../../examples/url/README.md) | 先用清单中的路径依赖验证两个应用，再使用 Git 修订独立交付。精确提交、测试和变更说明一起升级。 |
+| 独立的官方源码包 | SQLite 绑定、[TLS 客户端](../../examples/tlsecho/tls/README.md)、[HTTP/1.1 响应解析](../../examples/http1/README.md)、[GET 请求解析与响应编码](../../examples/http1server/README.md)、[URL](../../examples/url/README.md) | 先用清单中的路径依赖验证两个应用，再使用 Git 修订独立交付。精确提交、测试和变更说明一起升级。 |
 | 应用 | `blobput`、`blobget`、`countctl`、`tlsecho`、`tlsprobe`、`httpread`、`getjson`、`urlresolve` | 文件大小、命令行输出、回显帧头与回复规则由应用决定，库只处理通用传输或数据契约。 |
 
 [blobput](../../examples/blobput/bit.project) 和 [blobget](../../examples/blobget/bit.project) 使用同一个 SQLite 包。[tlsecho](../../examples/tlsecho/bit.project) 和 [tlsprobe](../../examples/tlsprobe/bit.project) 共用一个 TLS 包，各自定义传输内容。[httpread](../../examples/httpread/README.md) 使用纯 Sunbit 的 HTTP 解析包，无需安装 TLS 后端。[getjson](../../examples/getjson/README.md) 使用 TLS、HTTP 和 URL 三个路径包及标准库 json，运行时显式提供 CA。[urlresolve](../../examples/urlresolve/README.md) 独立使用同一个 URL 包，不引入 TLS。[URL 解析与 Git 升降级验证](sunbit-url.md) 说明独立交付的依据。路径锁只记录相对位置，移交目录时需保留对应源码。Git 依赖用完整提交固定后，使用 `bit fetch --locked` 备齐源码，再运行 `bit check --locked --offline` 和测试。系统 SQLite 库或可选 TLS 共享库需另行提供。后端平台、构建选项、归档摘要、装载目录和释放顺序也属于可复现条件。仅使用文件、JSON 或 TCP 的项目应在没有这些可选库的环境中工作。
+
+2026-12-16 · [SUNB-93](https://multica.ai/sunbit/issues/01a278bc-6f9e-712b-9aa7-09f6c4a7856d) 在源码中加入 `http1server`。它复用 `http1` 的字段解析和 `url` 的主机与目标校验，应用负责连接和查询。原有 `httpread` 与 `getjson` 的锁不变。只解析请求和编码响应的独立工程不需要 TLS 或 SQLite。
 
 ## 新接口如何归类
 

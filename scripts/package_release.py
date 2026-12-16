@@ -23,6 +23,7 @@ directory:
   examples/tlsecho/     verified TLS path package, optional backend and echo client
   examples/tlsprobe/    independent raw client of the same TLS package
   examples/http1/       incremental HTTP/1.1 GET response parser and offline tests
+  examples/http1server/ bounded GET request parser and HTTP/1.1 text response encoder
   examples/httpread/    independent file-based consumer of the HTTP package
   examples/url/         HTTP(S) reference parsing and component encoding
   examples/urlresolve/  offline reference resolution and query inspection
@@ -273,7 +274,7 @@ def stage_release(build, config, exe, suffix, out):
         copy_file(REPO_ROOT / rel, out / rel)
     for name in (*EXAMPLE_PROGRAMS, "filescan", "tcp-loopback", "filecopy", "countd", "countctl",
                  "dbtables", "packstat", "packwhere", "sumcheck", "projtest", "tlsecho", "tlsprobe",
-                 "http1", "httpread", "url", "urlresolve", "getjson", "blobput", "blobget", "logstore"):
+                 "http1", "http1server", "httpread", "url", "urlresolve", "getjson", "blobput", "blobget", "logstore"):
         copy_tracked(f"examples/{name}", out)
     collect_licenses(REPO_ROOT / "third_party", out / "licenses")
 
