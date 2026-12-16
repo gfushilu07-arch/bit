@@ -433,7 +433,7 @@ GS_API int64_t gs_file_reader_close(uint64_t token);
 extern uint64_t gs_uv_backend_token(void);
 extern uint64_t gs_uv_stop_token(void);
 extern uint64_t gs_uv_thread_token(void);
-GS_API void gs_io_thread_begin(uint64_t token, int64_t id);
+GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id);
 GS_API int64_t gs_io_stop_enable(uint64_t driver);
 GS_API void gs_io_stop_begin(uint64_t driver);
 GS_API int64_t gs_io_wait_result(void);

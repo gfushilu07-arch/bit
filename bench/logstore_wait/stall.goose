@@ -12,6 +12,7 @@ struct Attempt { n: i64 }
 struct Health { n: i64 }
 struct Released { observed: bool }
 struct Count { value: i64 }
+const sqlite_busy = 5;
 
 // A separate SQLite writer holds the lock until the ready task runs or
 // the watchdog fires. All SQLite handles stay on their opening threads.
@@ -37,6 +38,10 @@ fn read_locked() -> i64 {
     var count = 0;
     let result = sqlite::with_database(argv[1], false) {
         let db = it;
+        // Establish actual contention before allowing health() to run.
+        // A start notification alone could release the lock before SQLite
+        // had attempted to read the database even once.
+        assert(sqlite::exec(db, "SELECT count(*) FROM logstore_events").code == sqlite_busy);
         assert(sqlite::exec(db, "PRAGMA busy_timeout=5000").code == 0);
         assert(qput(Attempt { n: 1 }));
         assert(qput(Started { n: 1 }));

@@ -124,10 +124,9 @@ typedef pthread_cond_t gs_cond;
    No task-slot address escapes its executor. All links and sends are
    protected by gs_threads_mutex, including removal before handle close. */
 typedef struct gs_thread_watch {
-    struct gs_thread_watch *next;
+    struct gs_thread_watch *next, **link;
     void (*notify)(void *);
     void *request;
-    int64_t id;
 } gs_thread_watch;
 
 typedef struct gs_thread {
@@ -155,8 +154,9 @@ static int gs_thread_observe(int64_t id, gs_thread_watch *watch) {
         if (t->id != id) continue;
         state = 1;
         if (watch) {
-            watch->id = id;
             watch->next = t->observers;
+            watch->link = &t->observers;
+            if (watch->next) watch->next->link = &watch->next;
             t->observers = watch;
         }
     }
@@ -164,15 +164,19 @@ static int gs_thread_observe(int64_t id, gs_thread_watch *watch) {
     return state;
 }
 
+/* Under gs_threads_mutex, link names the pointer that points to this
+   observer. Clear it before freeing either a worker or an observer. */
+static void gs_thread_unlink_watch(gs_thread_watch *watch) {
+    if (!watch->link) return;
+    *watch->link = watch->next;
+    if (watch->next) watch->next->link = watch->link;
+    watch->link = NULL;
+    watch->next = NULL;
+}
+
 static void gs_thread_unobserve(gs_thread_watch *watch) {
     gs_mutex_lock(&gs_threads_mutex);
-    for (gs_thread *t = gs_threads; t; t = t->next) {
-        if (t->id != watch->id) continue;
-        gs_thread_watch **p = &t->observers;
-        while (*p && *p != watch) p = &(*p)->next;
-        if (*p) *p = watch->next;
-        break;
-    }
+    gs_thread_unlink_watch(watch);
     gs_mutex_unlock(&gs_threads_mutex);
 }
 
@@ -264,7 +268,11 @@ static void *gs_thread_main(void *p)
     while (*slot != t) slot = &(*slot)->next;
     *slot = t->next;
     if (aborted) gs_aborted_add(t->id, contain.msg, contain.len);
-    for (gs_thread_watch *w = t->observers; w; w = w->next) w->notify(w->request);
+    while (t->observers) {
+        gs_thread_watch *w = t->observers;
+        gs_thread_unlink_watch(w);
+        w->notify(w->request);
+    }
     free(t);
     gs_cond_broadcast(&gs_threads_done);
     gs_mutex_unlock(&gs_threads_mutex);

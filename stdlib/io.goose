@@ -27,15 +27,18 @@ async fn wait_stop() -> i64 {
 }
 
 extern fn thread_backend() -> u64 = "gs_uv_thread_token";
-extern fn submit_thread(driver: u64, id: i64) = "gs_io_thread_begin";
+extern fn submit_thread(driver: u64, id: i64) -> bool = "gs_io_thread_begin";
 
 // Suspend until a worker returns (true) or aborts under containment (false).
 // Cancellation drops only this observation. It never stops the worker or
 // takes its abort message. Invalid IDs and virtual clocks fail with CLOSED.
 async fn wait_thread(id: i64) -> bool {
-    submit_thread(thread_backend(), id);
-    await task::io_wait();
-    finish_wait();
+    if submit_thread(thread_backend(), id) {
+        await task::checkpoint();
+    } else {
+        await task::io_wait();
+        finish_wait();
+    }
     return thread_wait(id);
 }
 

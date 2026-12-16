@@ -3787,10 +3787,9 @@ R"GSRT(/* One record per asynchronous observer, owned by the waiting executor.
    No task-slot address escapes its executor. All links and sends are
    protected by gs_threads_mutex, including removal before handle close. */
 typedef struct gs_thread_watch {
-    struct gs_thread_watch *next;
+    struct gs_thread_watch *next, **link;
     void (*notify)(void *);
     void *request;
-    int64_t id;
 } gs_thread_watch;
 
 )GSRT"
@@ -3821,8 +3820,9 @@ static int gs_thread_observe(int64_t id, gs_thread_watch *watch) {
         if (t->id != id) continue;
         state = 1;
         if (watch) {
-            watch->id = id;
             watch->next = t->observers;
+            watch->link = &t->observers;
+            if (watch->next) watch->next->link = &watch->next;
             t->observers = watch;
         }
     }
@@ -3831,15 +3831,20 @@ static int gs_thread_observe(int64_t id, gs_thread_watch *watch) {
 }
 
 )GSRT"
+R"GSRT(/* Under gs_threads_mutex, link names the pointer that points to this
+   observer. Clear it before freeing either a worker or an observer. */
+static void gs_thread_unlink_watch(gs_thread_watch *watch) {
+    if (!watch->link) return;
+    *watch->link = watch->next;
+    if (watch->next) watch->next->link = watch->link;
+    watch->link = NULL;
+    watch->next = NULL;
+}
+
+)GSRT"
 R"GSRT(static void gs_thread_unobserve(gs_thread_watch *watch) {
     gs_mutex_lock(&gs_threads_mutex);
-    for (gs_thread *t = gs_threads; t; t = t->next) {
-        if (t->id != watch->id) continue;
-        gs_thread_watch **p = &t->observers;
-        while (*p && *p != watch) p = &(*p)->next;
-        if (*p) *p = watch->next;
-        break;
-    }
+    gs_thread_unlink_watch(watch);
     gs_mutex_unlock(&gs_threads_mutex);
 }
 
@@ -3937,7 +3942,11 @@ R"GSRT(    /* Publish completion only after all Goose storage has been released.
     while (*slot != t) slot = &(*slot)->next;
     *slot = t->next;
     if (aborted) gs_aborted_add(t->id, contain.msg, contain.len);
-    for (gs_thread_watch *w = t->observers; w; w = w->next) w->notify(w->request);
+    while (t->observers) {
+        gs_thread_watch *w = t->observers;
+        gs_thread_unlink_watch(w);
+        w->notify(w->request);
+    }
     free(t);
     gs_cond_broadcast(&gs_threads_done);
     gs_mutex_unlock(&gs_threads_mutex);
@@ -4688,7 +4697,7 @@ GS_API int64_t gs_file_reader_close(uint64_t token);
 extern uint64_t gs_uv_backend_token(void);
 extern uint64_t gs_uv_stop_token(void);
 extern uint64_t gs_uv_thread_token(void);
-GS_API void gs_io_thread_begin(uint64_t token, int64_t id);
+GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id);
 GS_API int64_t gs_io_stop_enable(uint64_t driver);
 GS_API void gs_io_stop_begin(uint64_t driver);
 GS_API int64_t gs_io_wait_result(void);
@@ -8107,13 +8116,19 @@ R"GSRT(static int gs_io_use_driver(const gs_io_driver *driver) {
 }
 
 )GSRT"
-R"GSRT(static gs_io_operation *gs_io_reserve(uint64_t driver) {
-    gs_task_slot *s = gs_task_lookup(gs_tasks.current);
+R"GSRT(static int gs_io_available(gs_task_slot *s) {
     if (!s || s->io) abort();
     if (gs_tasks.io_pending >= gs_tasks.io_limit || gs_tasks.io_serial == UINT64_MAX) {
         gs_task_set_error(s, GS_TASK_CAPACITY);
-        return NULL;
+        return 0;
     }
+    return 1;
+}
+
+)GSRT"
+R"GSRT(static gs_io_operation *gs_io_reserve(uint64_t driver) {
+    gs_task_slot *s = gs_task_lookup(gs_tasks.current);
+    if (!gs_io_available(s)) return NULL;
     if (!gs_io_use_driver((const gs_io_driver *)(uintptr_t)driver)) {
         gs_task_set_error(s, GS_TASK_CAPACITY);
         return NULL;
@@ -8125,17 +8140,20 @@ R"GSRT(static gs_io_operation *gs_io_reserve(uint64_t driver) {
 }
 
 )GSRT"
-R"GSRT(GS_API void gs_io_thread_begin(uint64_t token, int64_t id) {
+R"GSRT(/* True only for an already published result. Keep the admission check and
+   a cancellation checkpoint, but don't open a loop or allocate a request. */
+GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id) {
     gs_task_slot *s = gs_task_lookup(gs_tasks.current);
 #if GS_NEED_THREADS
     int active = gs_tasks.virtual_clock ? -1 : gs_thread_observe(id, NULL);
-    if (active < 0) { gs_task_set_error(s, GS_TASK_CLOSED); return; }
+    if (active < 0) { gs_task_set_error(s, GS_TASK_CLOSED); return 0; }
+    if (!active) return gs_io_available(s);
     const gs_thread_driver *driver = (const gs_thread_driver *)(uintptr_t)token;
     gs_io_operation *r = gs_io_reserve((uint64_t)(uintptr_t)driver->io);
-    if (!r || !active) return;
+    if (!r) return 0;
     if (driver->start(gs_tasks.io_loop, gs_tasks.domain, s->id, r->serial, &r->request) < 0) {
         gs_task_set_error(s, GS_TASK_CAPACITY);
-        return;
+        return 0;
     }
     ++gs_tasks.io_pending;
     r->watch.request = r->request;
@@ -8150,6 +8168,7 @@ R"GSRT(GS_API void gs_io_thread_begin(uint64_t token, int64_t id) {
     (void)id;
     gs_task_set_error(s, GS_TASK_CLOSED);
 #endif
+    return 0;
 }
 
 )GSRT"

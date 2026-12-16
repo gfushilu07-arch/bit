@@ -5807,13 +5807,16 @@ temporary, so a discarded answer still waits. `thread_wait(id, msg)`
 appends the message the runtime hands over to `msg`, as `to_bytes(a, out)`
 appends its image (`AppendBytes`), and then frees it (`gs_free_msg`).
 
-`io::wait_thread` stores its observer in the stable I/O operation, outside
-the movable task table. The runtime checks the worker roster again under
+`io::wait_thread` checks the I/O budget even when the worker has already
+exited. In that case a single checkpoint preserves cancellation and scheduling
+without an event loop or request. For a live worker, the observer lives in
+the stable I/O operation, outside the movable task table. The runtime checks the worker roster again under
 its mutex after creating the libuv handle. If the worker has already left,
 the owner signals the handle itself. Otherwise the worker signals all its
-observers under that mutex after publishing the outcome. Cancellation can
-signal the same handle. The owner validates the root, job and I/O serial
-and detaches the observer under the mutex before closing the handle.
+observers under that mutex after publishing the outcome and unlinking each
+observer. Cancellation can signal the same handle. The owner validates the
+root, job and I/O serial and detaches any remaining registration under the
+mutex before closing the handle. Each link can be removed in constant time.
 Only the owner schedules tasks. After a successful wait, the ordinary
 message-free `thread_wait` reads the stored outcome.
 If the observing worker aborts under containment, its nonlocal exit
@@ -6763,7 +6766,7 @@ or a sanitizer's report. A JIT program runs on the compiler's main thread
 **Contained workers** (spec §11.2). A worker started with
 `thread_spawn_contained` runs its thread program under `gs_run_contained`,
 which points the thread-local `gs_contain` at a `gs_contained` on its stack
-(a `jmp_buf` and the message). Every failed check and `abort(msg)` ends in
+(a `jmp_buf`, the message and the active root's cleanup hook). Every failed check and `abort(msg)` ends in
 `gs_fail`, which formats the message. In a contained worker, `gs_fail`
 stores the message in a `malloc`ed buffer and jumps; anywhere else it prints
 the message and calls `gs_end`. After the jump, the worker releases what a

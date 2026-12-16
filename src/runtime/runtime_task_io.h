@@ -82,13 +82,18 @@ static int gs_io_use_driver(const gs_io_driver *driver) {
     return gs_tasks.io_loop != NULL;
 }
 
-static gs_io_operation *gs_io_reserve(uint64_t driver) {
-    gs_task_slot *s = gs_task_lookup(gs_tasks.current);
+static int gs_io_available(gs_task_slot *s) {
     if (!s || s->io) abort();
     if (gs_tasks.io_pending >= gs_tasks.io_limit || gs_tasks.io_serial == UINT64_MAX) {
         gs_task_set_error(s, GS_TASK_CAPACITY);
-        return NULL;
+        return 0;
     }
+    return 1;
+}
+
+static gs_io_operation *gs_io_reserve(uint64_t driver) {
+    gs_task_slot *s = gs_task_lookup(gs_tasks.current);
+    if (!gs_io_available(s)) return NULL;
     if (!gs_io_use_driver((const gs_io_driver *)(uintptr_t)driver)) {
         gs_task_set_error(s, GS_TASK_CAPACITY);
         return NULL;
@@ -99,17 +104,20 @@ static gs_io_operation *gs_io_reserve(uint64_t driver) {
     return s->io;
 }
 
-GS_API void gs_io_thread_begin(uint64_t token, int64_t id) {
+/* True only for an already published result. Keep the admission check and
+   a cancellation checkpoint, but don't open a loop or allocate a request. */
+GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id) {
     gs_task_slot *s = gs_task_lookup(gs_tasks.current);
 #if GS_NEED_THREADS
     int active = gs_tasks.virtual_clock ? -1 : gs_thread_observe(id, NULL);
-    if (active < 0) { gs_task_set_error(s, GS_TASK_CLOSED); return; }
+    if (active < 0) { gs_task_set_error(s, GS_TASK_CLOSED); return 0; }
+    if (!active) return gs_io_available(s);
     const gs_thread_driver *driver = (const gs_thread_driver *)(uintptr_t)token;
     gs_io_operation *r = gs_io_reserve((uint64_t)(uintptr_t)driver->io);
-    if (!r || !active) return;
+    if (!r) return 0;
     if (driver->start(gs_tasks.io_loop, gs_tasks.domain, s->id, r->serial, &r->request) < 0) {
         gs_task_set_error(s, GS_TASK_CAPACITY);
-        return;
+        return 0;
     }
     ++gs_tasks.io_pending;
     r->watch.request = r->request;
@@ -124,6 +132,7 @@ GS_API void gs_io_thread_begin(uint64_t token, int64_t id) {
     (void)id;
     gs_task_set_error(s, GS_TASK_CLOSED);
 #endif
+    return 0;
 }
 
 GS_API int64_t gs_io_stop_enable(uint64_t token) {

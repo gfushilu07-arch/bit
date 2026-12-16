@@ -51,7 +51,13 @@ static int pending, cancels, closes, completes, drops;
 static int64_t timeout_seen;
 static FILE *file;
 
-static void *open_host(gs_io_completion callback) { notify = callback; return &current; }
+static int deny_open, open_attempts;
+static void *open_host(gs_io_completion callback) {
+    ++open_attempts;
+    if (deny_open) return NULL;
+    notify = callback;
+    return &current;
+}
 static void close_host(void *host) { check(host == &current && !pending, "drain before close"); ++closes; }
 static int submit(void *host, uint64_t domain, uint64_t job, uint64_t serial, int fd,
                   int64_t offset, unsigned char *out, unsigned size, void **req) {
@@ -159,6 +165,15 @@ static void thread_observers(void) {
     gs_thread worker = {0};
     worker.id = gs_numthreads++;
     gs_threads = &worker;
+    gs_thread_watch first = {0}, middle = {0}, last = {0};
+    check(gs_thread_observe(worker.id, &first) && gs_thread_observe(worker.id, &middle) &&
+          gs_thread_observe(worker.id, &last), "three concurrent observers");
+    gs_thread_unobserve(&middle);
+    check(worker.observers == &last && last.next == &first && !middle.link, "remove middle observer");
+    gs_thread_unobserve(&last);
+    gs_thread_unobserve(&middle);
+    gs_thread_unobserve(&first);
+    check(!worker.observers && !first.link && !last.link, "observers detach independently");
     int before = cancels;
     check(gs_task_enter(0), "observe active thread");
     uint64_t root = gs_task_next();
@@ -187,11 +202,26 @@ static void thread_observers(void) {
     check(!gs_tasks.head && gs_tasks.io_pending == 1, "old observation cannot resume the new root");
     finish();
     check(gs_task_next() == root && gs_io_wait_result() == 1, "consume observation");
-    gs_io_thread_begin(token, worker.id);
-    gs_io_park(root);
-    check(!pending && signals == 1 && gs_task_next() == root && gs_io_wait_result() == 0,
+    check(gs_io_thread_begin(token, worker.id) && !pending && signals == 1 && !gs_task_lookup(root)->io,
           "already completed worker needs no event");
     gs_task_leave();
+
+    /* A completed worker must also be observable on a new executor whose
+       host cannot create another event loop. */
+    deny_open = 1;
+    int opened = open_attempts;
+    check(gs_task_enter(0), "observe after worker exit");
+    root = gs_task_next();
+    check(gs_io_thread_begin(token, worker.id) && !gs_task_lookup(root)->failed &&
+          !gs_task_lookup(root)->io && open_attempts == opened,
+          "completed worker should not depend on a new host loop");
+    gs_threads = &worker;
+    check(!gs_io_thread_begin(token, worker.id) && gs_task_lookup(root)->failed &&
+          gs_task_lookup(root)->error == GS_TASK_CAPACITY && open_attempts == opened + 1 &&
+          !worker.observers && !gs_tasks.io_pending, "live worker needs a functioning host loop");
+    gs_threads = NULL;
+    gs_task_leave();
+    deny_open = 0;
 }
 
 int main(void) {

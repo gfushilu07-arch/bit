@@ -77,6 +77,14 @@ async fn races() {
     }
 }
 
+async fn cancel_completed(id: i64) {
+    async scope g {
+        let waiter = g.spawn(more(id));
+        await task::checkpoint();
+        task::request_cancel(waiter);
+    }
+}
+
 fn main() {
     let worker = thread_spawn(self_wait);
     assert(qput(Target { id: worker }) && thread_wait(worker));
@@ -99,11 +107,20 @@ fn main() {
     print(task::run(both(id)));
     print(task::run(io::wait_thread(id)));
     assert(thread_wait(id));
+    match task::run(io::wait_thread(id), 1, 4, 0) {
+        Failed e => { assert(e.code == task::CAPACITY); },
+        _ => { abort("completed wait ignored the I/O limit"); },
+    }
+    match task::run(cancel_completed(id)) {
+        Completed => { assert(seen == 20); },
+        _ => { abort("completed wait skipped cancellation"); },
+    }
     match task::run(races(), 1, 32, 1) {
         Completed => {},
         _ => { abort("observer race failed"); },
     }
     let failed = thread_spawn_contained(fail_work);
+    assert(!thread_wait(failed));
     print(task::run(io::wait_thread(failed)));
     var reason: u8[>..] = [];
     assert(!thread_wait(failed, reason) && reason.len > 0);
