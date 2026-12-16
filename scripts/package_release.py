@@ -36,8 +36,9 @@ directory:
   examples/sumcheck/   source and lock for the release checksum verifier
   scripts/             project generators, Git registry tools and review workflow template
   test/registry_release.py  isolated package discovery, signing, rebuild and rollback drill
+  test/logstore_wait.py  offline SQLite scheduling experiment and benchmark
   docs/, samples/      as in this tree (less the samples' test harness)
-  bench/               offline measurements for sumcheck and vendor delivery
+  bench/               offline measurements for sumcheck, logstore waits and vendor delivery
   vscode/              the prebuilt VS Code extension
   man/bit.1, man/goose.1  the help for each entry point
   licenses/            the licenses of what the compiler and the packages'
@@ -258,6 +259,7 @@ def stage_release(build, config, exe, suffix, out):
     copy_tracked("docs", out)
     # Offline evidence linked from the packaged guides.
     copy_tracked("bench/sumcheck", out, skip=("compare.py",))
+    copy_tracked("bench/logstore_wait", out)
     copy_file(REPO_ROOT / "bench/vendor_delivery_results.json", out / "bench/vendor_delivery_results.json")
     copy_tracked("samples", out, skip=SAMPLES_HARNESS)
     for rel in ("README.md", "LICENSE", "docs/sunbit-spec.md", "docs/design/sunbit-direction.md",
@@ -267,7 +269,7 @@ def stage_release(build, config, exe, suffix, out):
                 "scripts/accept_registry.py", "scripts/public_registry_pre_receive.py",
                 "scripts/verify_registry_restore.py", "scripts/registry_replicas.py",
                 "test/registry_release.py", "test/registry_lab.py", "test/registry_https.py",
-                "test/public_registry.py"):
+                "test/public_registry.py", "test/logstore_wait.py", "test/release_target.py"):
         copy_file(REPO_ROOT / rel, out / rel)
     for name in (*EXAMPLE_PROGRAMS, "filescan", "tcp-loopback", "filecopy", "countd", "countctl",
                  "dbtables", "packstat", "packwhere", "sumcheck", "projtest", "tlsecho", "tlsprobe",

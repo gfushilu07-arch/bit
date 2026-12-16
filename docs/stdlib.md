@@ -13,6 +13,7 @@
 - [quat](#quat)
 - [math](#math)
 - [file](#file)
+- [io](#io)
 - [path](#path)
 - [datetime](#datetime)
 - [os](#os)
@@ -33,7 +34,7 @@
 </details>
 
 This reference covers `std`,
-`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `file`, `datetime`, `os`, `ffi`, `binary`,
+`dictionary`, `slot_pool`, `slice_pool`, `vec`, `mat`, `quat`, `math`, `file`, `io`, `datetime`, `os`, `ffi`, `binary`,
 `sha256`, `base64`, `records`, `csv`, `json`, `regex`, `audio`, `gfx`, `physics`, `ui`, and `exception`.
 Import each module by name,
 for example `import std;`. The compiler locates the library in its source
@@ -42,6 +43,7 @@ Everything is written in Goose except the following parts, all reached
 through `extern fn` (spec §7.10):
 
 * the C behind `file` and `os` (`src/runtime/runtime_os.h`);
+* the task runtime and bundled libuv driver behind `io` (`src/runtime/runtime_task_io.h`, `src/async_io_uv.c`);
 * the byte search behind `std`'s `find_any` and `find_pair`
   (`src/runtime/runtime_impl.h`);
 * `std`'s `popcount`, `clz` and `ctz`, and `ffi`'s two copies
@@ -1250,6 +1252,25 @@ To verify an entire file after an error, reopen it and restart the digest.
 Use `file::error_kind(error.code)` for synchronous errors. Unknown codes
 and 0 map to `ErrorKind.Other`. See the [reader tests](../test/stdlib/file_read_checked.goose)
 and [sumcheck](../examples/sumcheck/main.goose).
+
+## io
+
+With `import io;`, use `let ok = await io::wait_thread(id);` in an async
+function to let the executor run other tasks until the worker finishes.
+Use the compiler, standard library and `tcclib/async` from the same build.
+
+* A normal return yields `true`. An abort caught by `thread_spawn_contained`
+  yields `false`. Multiple observers can see the outcome, even after exit.
+  Only `thread_wait(id, message)` takes the abort text, once.
+* An invalid ID, the calling worker's own ID or a virtual clock fails with
+  `task::CLOSED`. The wait uses the executor's I/O budget. An exhausted
+  budget or failure to allocate the event fails with `task::CAPACITY`.
+* Cancelling a wait withdraws that observer. The worker continues and may
+  publish data. Keep its request ID and drain its result before shutdown.
+  A synchronous call inside an async function still blocks that executor.
+
+See the [bounded SQLite example](../bench/logstore_wait/dispatch.goose)
+and [cancellation tests](../test/async_io/thread_wait.goose).
 
 ## path
 

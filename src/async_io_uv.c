@@ -169,6 +169,44 @@ static void gs_uv_cancel_fs(void *request) {
 
 static void gs_uv_cancel(void *request) { ((gs_uv_pending *)request)->cancel(request); }
 
+/* A single-use async handle per pending wait. Completion and cancellation
+   can race and coalesce. Either way the owner receives one acknowledgement.
+   No libuv worker is occupied waiting for a Sunbit thread. */
+typedef struct {
+    gs_uv_pending pending;
+    uv_async_t event;
+    uint64_t domain, job, serial;
+} gs_uv_thread_wait;
+
+static void gs_uv_thread_free(uv_handle_t *handle) { free(handle->data); }
+
+static void gs_uv_thread_ready(uv_async_t *event) {
+    gs_uv_thread_wait *r = (gs_uv_thread_wait *)event->data;
+    gs_uv_loop *host = (gs_uv_loop *)event->loop->data;
+    host->complete(r->domain, r->job, r->serial, 0);
+    uv_close((uv_handle_t *)event, gs_uv_thread_free);
+}
+
+static void gs_uv_thread_notify(void *request) {
+    gs_uv_thread_wait *r = (gs_uv_thread_wait *)request;
+    if (uv_async_send(&r->event) < 0) abort();
+}
+
+static int gs_uv_thread_start(void *loop, uint64_t domain, uint64_t job, uint64_t serial, void **request) {
+    gs_uv_loop *host = (gs_uv_loop *)loop;
+    gs_uv_thread_wait *r = (gs_uv_thread_wait *)calloc(1, sizeof *r);
+    if (!r) return UV_ENOMEM;
+    int rc = uv_async_init(&host->loop, &r->event, gs_uv_thread_ready);
+    if (rc < 0) { free(r); return rc; }
+    r->pending.cancel = gs_uv_thread_notify;
+    r->event.data = r;
+    r->domain = domain;
+    r->job = job;
+    r->serial = serial;
+    *request = r;
+    return 0;
+}
+
 #include "async_tcp_uv.h"
 
 /* Opens report positive codes; reads and writes retain the negative result.
@@ -191,6 +229,11 @@ static const gs_io_driver gs_uv_io = {
 
 uint64_t gs_uv_backend_token(void) {
     return (uint64_t)(uintptr_t)&gs_uv_io;
+}
+
+uint64_t gs_uv_thread_token(void) {
+    static const gs_thread_driver thread = { &gs_uv_io, gs_uv_thread_start, gs_uv_thread_notify };
+    return (uint64_t)(uintptr_t)&thread;
 }
 
 uint64_t gs_uv_stop_token(void) {

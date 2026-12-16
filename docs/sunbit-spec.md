@@ -140,8 +140,7 @@ Sunbit C1 支持顶层手动协程。声明 `coro fn f(...) yields Y -> R`，调
 
 系统服务可在真实执行器中用 `io::enable_stop()` 订阅运维停止通知，再 `await io::wait_stop()`。POSIX 支持 SIGINT/SIGTERM，Windows 支持控制台 Ctrl+C/Ctrl+Break。执行器退出时撤销订阅。四平台下载件从 `snapshot-cad2e06` 起通过此接口的停机与清理验收。[来源掩码、取消规则和宿主边界](design/sunbit-stop-notifications.md)。
 
-
-
+真实执行器内可以用 `await io::wait_thread(id)` 等待工作线程退出。正常返回得到 `true`，受控中止得到 `false`。多个观察者可重复取结果，只有 `thread_wait(id, message)` 会取走一次中止消息。取消或超时只撤销本次等待，工作线程仍可完成并交付数据。无效编号、等待自身或虚拟时钟下等待以 `task::CLOSED` 失败，I/O 容量不足以 `task::CAPACITY` 失败。使用同一构建的编译器、标准库和异步后端。原有同步等待和工程锁不变。[接口说明](stdlib.md#io) · [设计与测量](design/sunbit-thread-wait.md)
 
 当手动协程接收 Reader，或某个 `yield` 位于已登记的 `defer` 作用域内时，构造调用交付一个必须消费的帧。可用 `defer coro::close(take frame);` 登记关闭，再通过原变量调用 start 或 resume。`coro::close(take frame)` 在冷态逆序归还转入的 Reader，在暂停态逆序执行该路径仍有效的清理，在 Done 后只消费帧。沿分支或通过函数移交帧须维持唯一归属。越过协程边界的间接非局部返回在编译期报错。[可执行的文件用例](../test/codegen/coroutine_owned_reader.goose) · [双向恢复与条件清理](../test/codegen/coroutine_suspended_cleanup.goose) · [帧归属诊断](../test/errors_tc/coroutine_frame_ownership.goose)
 

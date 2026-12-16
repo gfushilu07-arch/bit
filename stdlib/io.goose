@@ -18,12 +18,25 @@ const STOP_TERMINATE: i64 = 2;  // SIGTERM or Ctrl+Break
 extern fn stop_backend() -> u64 = "gs_uv_stop_token";
 extern fn arm_stop(driver: u64) -> i64 = "gs_io_stop_enable";
 extern fn submit_stop(driver: u64) = "gs_io_stop_begin";
-extern fn finish_stop() -> i64 = "gs_io_stop_result";
+extern fn finish_wait() -> i64 = "gs_io_wait_result";
 fn enable_stop() -> i64 { return arm_stop(stop_backend()); }
 async fn wait_stop() -> i64 {
     submit_stop(stop_backend());
     await task::io_wait();
-    return finish_stop();
+    return finish_wait();
+}
+
+extern fn thread_backend() -> u64 = "gs_uv_thread_token";
+extern fn submit_thread(driver: u64, id: i64) = "gs_io_thread_begin";
+
+// Suspend until a worker returns (true) or aborts under containment (false).
+// Cancellation drops only this observation. It never stops the worker or
+// takes its abort message. Invalid IDs and virtual clocks fail with CLOSED.
+async fn wait_thread(id: i64) -> bool {
+    submit_thread(thread_backend(), id);
+    await task::io_wait();
+    finish_wait();
+    return thread_wait(id);
 }
 
 extern fn backend() -> u64 = "gs_uv_backend_token";

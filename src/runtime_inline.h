@@ -1519,6 +1519,7 @@ typedef struct {
     jmp_buf jump;
     uint8_t *msg;
     int64_t len;
+    void (*leave_root)(void);
 } gs_contained;
 static GS_TLS gs_contained *gs_contain;
 
@@ -3782,7 +3783,19 @@ R"GSRT(/* ----------------------------------------------------------------------
    running at process exit are killed by teardown (§11.2). */
 
 )GSRT"
+R"GSRT(/* One record per asynchronous observer, owned by the waiting executor.
+   No task-slot address escapes its executor. All links and sends are
+   protected by gs_threads_mutex, including removal before handle close. */
+typedef struct gs_thread_watch {
+    struct gs_thread_watch *next;
+    void (*notify)(void *);
+    void *request;
+    int64_t id;
+} gs_thread_watch;
+
+)GSRT"
 R"GSRT(typedef struct gs_thread {
+    gs_thread_watch *observers;
     struct gs_thread *next;
     int64_t id;
     void (*run)(void (*)(uint8_t *), uint8_t *);
@@ -3797,6 +3810,38 @@ R"GSRT(static gs_thread *gs_threads;
 static int64_t gs_numthreads;
 static gs_mutex gs_threads_mutex = GS_MUTEX_INIT;
 static gs_cond gs_threads_done = GS_COND_INIT;
+
+)GSRT"
+R"GSRT(/* Probe with NULL, then register under the same lock after the event handle
+   exists. A worker that ended in between is reported as already done. */
+static int gs_thread_observe(int64_t id, gs_thread_watch *watch) {
+    gs_mutex_lock(&gs_threads_mutex);
+    int state = id < 0 || id >= gs_numthreads || id == gs_current_thread_id ? -1 : 0;
+    for (gs_thread *t = gs_threads; !state && t; t = t->next) {
+        if (t->id != id) continue;
+        state = 1;
+        if (watch) {
+            watch->id = id;
+            watch->next = t->observers;
+            t->observers = watch;
+        }
+    }
+    gs_mutex_unlock(&gs_threads_mutex);
+    return state;
+}
+
+)GSRT"
+R"GSRT(static void gs_thread_unobserve(gs_thread_watch *watch) {
+    gs_mutex_lock(&gs_threads_mutex);
+    for (gs_thread *t = gs_threads; t; t = t->next) {
+        if (t->id != watch->id) continue;
+        gs_thread_watch **p = &t->observers;
+        while (*p && *p != watch) p = &(*p)->next;
+        if (*p) *p = watch->next;
+        break;
+    }
+    gs_mutex_unlock(&gs_threads_mutex);
+}
 
 )GSRT"
 R"GSRT(/* A fatal exit can originate inside a roster critical section. If the
@@ -3853,6 +3898,9 @@ R"GSRT(/* Runs a contained worker's thread program, to which an abort in it
 static int gs_run_contained(gs_thread *t, gs_contained *c) {
     if (gs_setjmp(c->jump)) {
         gs_contain = NULL;
+        /* The jump bypassed task::run. Drain native operations and detach
+           observers before reclaiming worker storage or publishing exit. */
+        if (c->leave_root) c->leave_root();
         return 1;
     }
     gs_contain = c;
@@ -3889,6 +3937,7 @@ R"GSRT(    /* Publish completion only after all Goose storage has been released.
     while (*slot != t) slot = &(*slot)->next;
     *slot = t->next;
     if (aborted) gs_aborted_add(t->id, contain.msg, contain.len);
+    for (gs_thread_watch *w = t->observers; w; w = w->next) w->notify(w->request);
     free(t);
     gs_cond_broadcast(&gs_threads_done);
     gs_mutex_unlock(&gs_threads_mutex);
@@ -3922,6 +3971,7 @@ R"GSRT(GS_API int64_t gs_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *
     t->release = release;
     t->entry = entry;
     t->contained = contained;
+    t->observers = NULL;
     t->args = (uint8_t *)malloc(argsize ? (size_t)argsize : 1);
     if (!t->args) {
         free(t);
@@ -4637,9 +4687,11 @@ GS_API int64_t gs_file_reader_read_checked(uint64_t token, int64_t max, gs_rref 
 GS_API int64_t gs_file_reader_close(uint64_t token);
 extern uint64_t gs_uv_backend_token(void);
 extern uint64_t gs_uv_stop_token(void);
+extern uint64_t gs_uv_thread_token(void);
+GS_API void gs_io_thread_begin(uint64_t token, int64_t id);
 GS_API int64_t gs_io_stop_enable(uint64_t driver);
 GS_API void gs_io_stop_begin(uint64_t driver);
-GS_API int64_t gs_io_stop_result(void);
+GS_API int64_t gs_io_wait_result(void);
 extern int64_t gs_uv_file_errno(int64_t code);
 extern int64_t gs_process_capture(sl_u8 argv, sl_u8 cwd, int64_t timeout, sl_u8 out, sl_u8 err, void *code, void *nout, void *nerr);
 extern int64_t gs_process_capture_managed(sl_u8 argv, sl_u8 cwd, int64_t timeout, sl_u8 out, sl_u8 err, void *code, void *nout, void *nerr);
@@ -4763,9 +4815,9 @@ GS_API uint64_t gs_os_random_u64(void);
 GS_API uint8_t gs_os_random_bytes(sl_u8 out);
 /* os.trim_memory: discards unused complete pages of this thread program's
    data stacks. Defined with the region registry it walks (runtime_impl.h),
-   but declared here like the other os primitives, so that no prototype is
 )GSRT"
-R"GSRT(   emitted for it. For generated code only, whose callers write back their
+R"GSRT(   but declared here like the other os primitives, so that no prototype is
+   emitted for it. For generated code only, whose callers write back their
    cached tops first; C called from Goose must not call it. 0 means an OS
    request failed; a top outside its region panics. */
 GS_API uint8_t gs_trim_memory(void);
@@ -6497,7 +6549,8 @@ R"GSRT(/* The native driver owns requests until their completion callback. The t
    runtime owns buffers and identifies a wait by root, job and request number.
    A submission may return an immediate result with no request. Otherwise
    it publishes a request and poll delivers its final callback. Cancellation
-   does not invoke application callbacks inline. All phases use the creating thread. */
+   does not invoke application callbacks inline. Only gs_thread_driver.notify
+   may run outside the creating thread. */
 typedef void (*gs_io_completion)(uint64_t domain, uint64_t job, uint64_t serial, int64_t result);
 enum gs_net_kind { GS_NET_LISTEN, GS_NET_ACCEPT, GS_NET_CONNECT, GS_NET_READ, GS_NET_WRITE, GS_NET_SHUTDOWN, GS_NET_CONNECT_HOST };
 typedef struct {
@@ -6542,6 +6595,13 @@ typedef struct {
     int (*enable)(void *loop);
     int (*wait)(void *loop, uint64_t domain, uint64_t job, uint64_t serial, void **request);
 } gs_stop_driver;
+/* Only notify runs on a different thread. A matching completion on the
+   owner loop must detach the observer before closing the event handle. */
+typedef struct {
+    const gs_io_driver *io;
+    int (*start)(void *loop, uint64_t domain, uint64_t job, uint64_t serial, void **request);
+    void (*notify)(void *request);
+} gs_thread_driver;
 )GSRT"
     ) },
     { "runtime_tasks.h", string_view(
@@ -6887,6 +6947,7 @@ R"GSRT(GS_API uint8_t gs_task_enter(uint32_t job_limit) {
     gs_tasks.domain = __atomic_add_fetch(&domain, 1, __ATOMIC_SEQ_CST);
 #endif
     gs_tasks.root = root->id;
+    if (gs_contain) gs_contain->leave_root = gs_task_leave;
     gs_tasks.job_limit = job_limit;
     gs_tasks.frame_limit = 65536;
     gs_tasks.io_limit = 64;
@@ -6896,6 +6957,7 @@ R"GSRT(GS_API uint8_t gs_task_enter(uint32_t job_limit) {
 
 )GSRT"
 R"GSRT(GS_API void gs_task_leave(void) {
+    if (gs_contain) gs_contain->leave_root = NULL;
     if (gs_tasks.io_loop) {
         for (uint32_t i = 0; i < gs_tasks.used; ++i) {
             if (gs_tasks.slots[i].io) gs_io_interrupt(&gs_tasks.slots[i]);
@@ -7958,6 +8020,9 @@ R"GSRT(GS_API void gs_channel_take(void *value, size_t bytes) {
 R"GSRT(/* A request's buffer lives outside the movable task slot table. It remains
    available to the driver until acknowledgement, even on cancellation. */
 typedef struct gs_io_operation {
+#if GS_NEED_THREADS
+    gs_thread_watch watch;
+#endif
     uint64_t serial;
     void *request;
     int64_t result;
@@ -7973,6 +8038,9 @@ typedef struct gs_io_operation {
 R"GSRT(static void gs_io_complete(uint64_t domain, uint64_t job, uint64_t serial, int64_t result) {
     gs_task_slot *s = gs_task_lookup(job);
     if (gs_tasks.domain != domain || !s || !s->io || s->io->serial != serial || !s->io->request) return;
+#if GS_NEED_THREADS
+    if (s->io->watch.notify) gs_thread_unobserve(&s->io->watch);
+#endif
     s->io->request = NULL;
     s->io->result = result;
     if (s->io->opening && result >= 0) {
@@ -8057,6 +8125,34 @@ R"GSRT(static gs_io_operation *gs_io_reserve(uint64_t driver) {
 }
 
 )GSRT"
+R"GSRT(GS_API void gs_io_thread_begin(uint64_t token, int64_t id) {
+    gs_task_slot *s = gs_task_lookup(gs_tasks.current);
+#if GS_NEED_THREADS
+    int active = gs_tasks.virtual_clock ? -1 : gs_thread_observe(id, NULL);
+    if (active < 0) { gs_task_set_error(s, GS_TASK_CLOSED); return; }
+    const gs_thread_driver *driver = (const gs_thread_driver *)(uintptr_t)token;
+    gs_io_operation *r = gs_io_reserve((uint64_t)(uintptr_t)driver->io);
+    if (!r || !active) return;
+    if (driver->start(gs_tasks.io_loop, gs_tasks.domain, s->id, r->serial, &r->request) < 0) {
+        gs_task_set_error(s, GS_TASK_CAPACITY);
+        return;
+    }
+    ++gs_tasks.io_pending;
+    r->watch.request = r->request;
+    r->watch.notify = driver->notify;
+    if (!gs_thread_observe(id, &r->watch)) {
+        /* Completion raced event creation. No observer was linked. */
+        r->watch.notify = NULL;
+        driver->notify(r->request);
+    }
+#else
+    (void)token;
+    (void)id;
+    gs_task_set_error(s, GS_TASK_CLOSED);
+#endif
+}
+
+)GSRT"
 R"GSRT(GS_API int64_t gs_io_stop_enable(uint64_t token) {
     const gs_stop_driver *driver = (const gs_stop_driver *)(uintptr_t)token;
     if (!gs_tasks.current || gs_tasks.virtual_clock) return -EINVAL;
@@ -8074,7 +8170,7 @@ R"GSRT(GS_API void gs_io_stop_begin(uint64_t token) {
 }
 
 )GSRT"
-R"GSRT(GS_API int64_t gs_io_stop_result(void) {
+R"GSRT(GS_API int64_t gs_io_wait_result(void) {
     gs_task_slot *s = gs_task_lookup(gs_tasks.current);
     if (!s || !s->io || s->io->request) abort();
     int64_t result = s->io->result;

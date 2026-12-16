@@ -310,6 +310,7 @@ GS_API uint8_t gs_task_enter(uint32_t job_limit) {
     gs_tasks.domain = __atomic_add_fetch(&domain, 1, __ATOMIC_SEQ_CST);
 #endif
     gs_tasks.root = root->id;
+    if (gs_contain) gs_contain->leave_root = gs_task_leave;
     gs_tasks.job_limit = job_limit;
     gs_tasks.frame_limit = 65536;
     gs_tasks.io_limit = 64;
@@ -318,6 +319,7 @@ GS_API uint8_t gs_task_enter(uint32_t job_limit) {
 }
 
 GS_API void gs_task_leave(void) {
+    if (gs_contain) gs_contain->leave_root = NULL;
     if (gs_tasks.io_loop) {
         for (uint32_t i = 0; i < gs_tasks.used; ++i) {
             if (gs_tasks.slots[i].io) gs_io_interrupt(&gs_tasks.slots[i]);

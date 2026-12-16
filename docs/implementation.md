@@ -5806,6 +5806,21 @@ runtime's contained flag set (§7). `thread_wait` is emitted into a
 temporary, so a discarded answer still waits. `thread_wait(id, msg)`
 appends the message the runtime hands over to `msg`, as `to_bytes(a, out)`
 appends its image (`AppendBytes`), and then frees it (`gs_free_msg`).
+
+`io::wait_thread` stores its observer in the stable I/O operation, outside
+the movable task table. The runtime checks the worker roster again under
+its mutex after creating the libuv handle. If the worker has already left,
+the owner signals the handle itself. Otherwise the worker signals all its
+observers under that mutex after publishing the outcome. Cancellation can
+signal the same handle. The owner validates the root, job and I/O serial
+and detaches the observer under the mutex before closing the handle.
+Only the owner schedules tasks. After a successful wait, the ordinary
+message-free `thread_wait` reads the stored outcome.
+If the observing worker aborts under containment, its nonlocal exit
+bypasses the normal return from `task::run`. The containment record calls
+the active root's teardown before the runtime releases worker storage.
+This drains native operations without resuming application code.
+
 Queues are one `gs_queue` per element type, carrying one contiguous image
 per value; `main` creates them (`gs_qinit`) before anything else runs. A
 missed `qpoll` yields the all-zero image (`MinBytes`). A queue is a linked

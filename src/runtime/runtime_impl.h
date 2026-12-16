@@ -60,6 +60,7 @@ typedef struct {
     jmp_buf jump;
     uint8_t *msg;
     int64_t len;
+    void (*leave_root)(void);
 } gs_contained;
 static GS_TLS gs_contained *gs_contain;
 

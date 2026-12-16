@@ -425,7 +425,7 @@ inline bool PublicNetCall(string_view name) {
 }
 inline bool PublicIOCall(string_view name) {
     return name == "read_at" || name == "open_reader" || name == "write_at" || name == "create_new" ||
-           name == "error_kind" || name == "enable_stop" || name == "wait_stop";
+           name == "error_kind" || name == "enable_stop" || name == "wait_stop" || name == "wait_thread";
 }
 inline bool PublicChannelCall(string_view name) {
     return name == "bounded" || name == "clone" || name == "close" ||

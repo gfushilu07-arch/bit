@@ -131,6 +131,69 @@ static void child(uint64_t job, int64_t mode, int64_t sp, const gs_loc *at) {
     }
 }
 
+/* No real workers in this test. End a worker at the exact point between
+   the runtime's first lookup and its attempt to link the observer. */
+static int end_during_start, signals;
+static int start_watch(void *host, uint64_t domain, uint64_t job, uint64_t serial, void **req) {
+    static unsigned char unused;
+    if (end_during_start) gs_threads = NULL;
+    return submit(host, domain, job, serial, 1, 0, &unused, 1, req);
+}
+static void signal_watch(void *req) {
+    check(req == &current && pending, "signal a live event");
+    ++signals;
+}
+static const gs_thread_driver events = { &driver, start_watch, signal_watch };
+
+static void abort_observer(void (*entry)(uint8_t *), uint8_t *args) {
+    (void)entry; (void)args;
+    check(gs_task_enter(0), "contained observer");
+    uint64_t root = gs_task_next();
+    gs_io_thread_begin((uint64_t)(uintptr_t)&events, gs_threads->id);
+    gs_io_park(root);
+    check(gs_threads->observers && pending, "registered before abort");
+    gs_fail("observer", 8, NULL, 0);
+}
+static void thread_observers(void) {
+    uint64_t token = (uint64_t)(uintptr_t)&events;
+    gs_thread worker = {0};
+    worker.id = gs_numthreads++;
+    gs_threads = &worker;
+    int before = cancels;
+    check(gs_task_enter(0), "observe active thread");
+    uint64_t root = gs_task_next();
+    gs_io_thread_begin(token, worker.id);
+    gs_io_park(root);
+    check(worker.observers && pending && !signals, "linked before parking");
+    gs_task_leave();
+    check(!worker.observers && !pending && cancels == before + 1, "detach on root shutdown");
+
+    gs_thread observer = {0};
+    gs_contained failure = {0};
+    observer.run = abort_observer;
+    int closed = closes;
+    check(gs_run_contained(&observer, &failure) && failure.len == 8, "contained abort");
+    free(failure.msg);
+    check(!worker.observers && !pending && !gs_tasks.root && closes == closed + 1,
+          "contained abort must detach and close before worker exit");
+
+    end_during_start = 1;
+    check(gs_task_enter(0), "observe racing exit");
+    root = gs_task_next();
+    gs_io_thread_begin(token, worker.id);
+    gs_io_park(root);
+    check(!gs_threads && !worker.observers && signals == 1, "exit during registration signals once");
+    notify(previous.domain, previous.job, previous.serial, 0);
+    check(!gs_tasks.head && gs_tasks.io_pending == 1, "old observation cannot resume the new root");
+    finish();
+    check(gs_task_next() == root && gs_io_wait_result() == 1, "consume observation");
+    gs_io_thread_begin(token, worker.id);
+    gs_io_park(root);
+    check(!pending && signals == 1 && gs_task_next() == root && gs_io_wait_result() == 0,
+          "already completed worker needs no event");
+    gs_task_leave();
+}
+
 int main(void) {
     unsigned char out[4096];
     file = tmpfile();
@@ -217,6 +280,7 @@ int main(void) {
           "retired socket ticket");
     gs_task_leave();
     fclose(file);
+    thread_observers();
     puts("host request lifetime verified");
     return 0;
 }

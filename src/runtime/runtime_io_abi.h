@@ -2,7 +2,8 @@
    runtime owns buffers and identifies a wait by root, job and request number.
    A submission may return an immediate result with no request. Otherwise
    it publishes a request and poll delivers its final callback. Cancellation
-   does not invoke application callbacks inline. All phases use the creating thread. */
+   does not invoke application callbacks inline. Only gs_thread_driver.notify
+   may run outside the creating thread. */
 typedef void (*gs_io_completion)(uint64_t domain, uint64_t job, uint64_t serial, int64_t result);
 enum gs_net_kind { GS_NET_LISTEN, GS_NET_ACCEPT, GS_NET_CONNECT, GS_NET_READ, GS_NET_WRITE, GS_NET_SHUTDOWN, GS_NET_CONNECT_HOST };
 typedef struct {
@@ -47,3 +48,10 @@ typedef struct {
     int (*enable)(void *loop);
     int (*wait)(void *loop, uint64_t domain, uint64_t job, uint64_t serial, void **request);
 } gs_stop_driver;
+/* Only notify runs on a different thread. A matching completion on the
+   owner loop must detach the observer before closing the event handle. */
+typedef struct {
+    const gs_io_driver *io;
+    int (*start)(void *loop, uint64_t domain, uint64_t job, uint64_t serial, void **request);
+    void (*notify)(void *request);
+} gs_thread_driver;

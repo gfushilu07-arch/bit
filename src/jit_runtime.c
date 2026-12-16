@@ -133,6 +133,7 @@ static void gs_jit_trace(void) {
 static const GooseJitSymbol gs_jit_symbols[] = {
     GS_JIT_SYMBOL(gs_jit_current_thread)
     GS_JIT_SYMBOL(gs_uv_stop_token)
+    GS_JIT_SYMBOL(gs_uv_thread_token)
     GS_JIT_SYMBOL(gs_uv_backend_token)
     GS_JIT_SYMBOL(gs_uv_file_errno)
     GS_JIT_SYMBOL(gs_process_capture)

@@ -120,7 +120,18 @@ typedef pthread_cond_t gs_cond;
    message until a wait takes it. Workers still
    running at process exit are killed by teardown (§11.2). */
 
+/* One record per asynchronous observer, owned by the waiting executor.
+   No task-slot address escapes its executor. All links and sends are
+   protected by gs_threads_mutex, including removal before handle close. */
+typedef struct gs_thread_watch {
+    struct gs_thread_watch *next;
+    void (*notify)(void *);
+    void *request;
+    int64_t id;
+} gs_thread_watch;
+
 typedef struct gs_thread {
+    gs_thread_watch *observers;
     struct gs_thread *next;
     int64_t id;
     void (*run)(void (*)(uint8_t *), uint8_t *);
@@ -134,6 +145,36 @@ static gs_thread *gs_threads;
 static int64_t gs_numthreads;
 static gs_mutex gs_threads_mutex = GS_MUTEX_INIT;
 static gs_cond gs_threads_done = GS_COND_INIT;
+
+/* Probe with NULL, then register under the same lock after the event handle
+   exists. A worker that ended in between is reported as already done. */
+static int gs_thread_observe(int64_t id, gs_thread_watch *watch) {
+    gs_mutex_lock(&gs_threads_mutex);
+    int state = id < 0 || id >= gs_numthreads || id == gs_current_thread_id ? -1 : 0;
+    for (gs_thread *t = gs_threads; !state && t; t = t->next) {
+        if (t->id != id) continue;
+        state = 1;
+        if (watch) {
+            watch->id = id;
+            watch->next = t->observers;
+            t->observers = watch;
+        }
+    }
+    gs_mutex_unlock(&gs_threads_mutex);
+    return state;
+}
+
+static void gs_thread_unobserve(gs_thread_watch *watch) {
+    gs_mutex_lock(&gs_threads_mutex);
+    for (gs_thread *t = gs_threads; t; t = t->next) {
+        if (t->id != watch->id) continue;
+        gs_thread_watch **p = &t->observers;
+        while (*p && *p != watch) p = &(*p)->next;
+        if (*p) *p = watch->next;
+        break;
+    }
+    gs_mutex_unlock(&gs_threads_mutex);
+}
 
 /* A fatal exit can originate inside a roster critical section. If the
    list is busy, use the same exit path as for an outstanding worker. */
@@ -186,6 +227,9 @@ static void gs_aborted_add(int64_t id, uint8_t *msg, int64_t len) {
 static int gs_run_contained(gs_thread *t, gs_contained *c) {
     if (gs_setjmp(c->jump)) {
         gs_contain = NULL;
+        /* The jump bypassed task::run. Drain native operations and detach
+           observers before reclaiming worker storage or publishing exit. */
+        if (c->leave_root) c->leave_root();
         return 1;
     }
     gs_contain = c;
@@ -220,6 +264,7 @@ static void *gs_thread_main(void *p)
     while (*slot != t) slot = &(*slot)->next;
     *slot = t->next;
     if (aborted) gs_aborted_add(t->id, contain.msg, contain.len);
+    for (gs_thread_watch *w = t->observers; w; w = w->next) w->notify(w->request);
     free(t);
     gs_cond_broadcast(&gs_threads_done);
     gs_mutex_unlock(&gs_threads_mutex);
@@ -251,6 +296,7 @@ GS_API int64_t gs_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
     t->release = release;
     t->entry = entry;
     t->contained = contained;
+    t->observers = NULL;
     t->args = (uint8_t *)malloc(argsize ? (size_t)argsize : 1);
     if (!t->args) {
         free(t);

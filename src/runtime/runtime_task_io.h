@@ -1,6 +1,9 @@
 /* A request's buffer lives outside the movable task slot table. It remains
    available to the driver until acknowledgement, even on cancellation. */
 typedef struct gs_io_operation {
+#if GS_NEED_THREADS
+    gs_thread_watch watch;
+#endif
     uint64_t serial;
     void *request;
     int64_t result;
@@ -15,6 +18,9 @@ typedef struct gs_io_operation {
 static void gs_io_complete(uint64_t domain, uint64_t job, uint64_t serial, int64_t result) {
     gs_task_slot *s = gs_task_lookup(job);
     if (gs_tasks.domain != domain || !s || !s->io || s->io->serial != serial || !s->io->request) return;
+#if GS_NEED_THREADS
+    if (s->io->watch.notify) gs_thread_unobserve(&s->io->watch);
+#endif
     s->io->request = NULL;
     s->io->result = result;
     if (s->io->opening && result >= 0) {
@@ -93,6 +99,33 @@ static gs_io_operation *gs_io_reserve(uint64_t driver) {
     return s->io;
 }
 
+GS_API void gs_io_thread_begin(uint64_t token, int64_t id) {
+    gs_task_slot *s = gs_task_lookup(gs_tasks.current);
+#if GS_NEED_THREADS
+    int active = gs_tasks.virtual_clock ? -1 : gs_thread_observe(id, NULL);
+    if (active < 0) { gs_task_set_error(s, GS_TASK_CLOSED); return; }
+    const gs_thread_driver *driver = (const gs_thread_driver *)(uintptr_t)token;
+    gs_io_operation *r = gs_io_reserve((uint64_t)(uintptr_t)driver->io);
+    if (!r || !active) return;
+    if (driver->start(gs_tasks.io_loop, gs_tasks.domain, s->id, r->serial, &r->request) < 0) {
+        gs_task_set_error(s, GS_TASK_CAPACITY);
+        return;
+    }
+    ++gs_tasks.io_pending;
+    r->watch.request = r->request;
+    r->watch.notify = driver->notify;
+    if (!gs_thread_observe(id, &r->watch)) {
+        /* Completion raced event creation. No observer was linked. */
+        r->watch.notify = NULL;
+        driver->notify(r->request);
+    }
+#else
+    (void)token;
+    (void)id;
+    gs_task_set_error(s, GS_TASK_CLOSED);
+#endif
+}
+
 GS_API int64_t gs_io_stop_enable(uint64_t token) {
     const gs_stop_driver *driver = (const gs_stop_driver *)(uintptr_t)token;
     if (!gs_tasks.current || gs_tasks.virtual_clock) return -EINVAL;
@@ -108,7 +141,7 @@ GS_API void gs_io_stop_begin(uint64_t token) {
     if (r->request) ++gs_tasks.io_pending;
 }
 
-GS_API int64_t gs_io_stop_result(void) {
+GS_API int64_t gs_io_wait_result(void) {
     gs_task_slot *s = gs_task_lookup(gs_tasks.current);
     if (!s || !s->io || s->io->request) abort();
     int64_t result = s->io->result;

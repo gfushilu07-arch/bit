@@ -1,0 +1,7 @@
+Failed { -1 }
+Failed { -1 }
+Failed { -2 }
+Cancelled { 2 }
+Completed { true }
+Completed { true }
+Completed { false }

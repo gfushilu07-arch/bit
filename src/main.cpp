@@ -2531,6 +2531,7 @@ int Main(int argc, char **argv) {
         io_dir.clear();
         for (auto sp : cg.usedexterns)
             if (sp->sf->cname == "gs_uv_stop_token" || sp->sf->cname == "gs_uv_backend_token" ||
+                sp->sf->cname == "gs_uv_thread_token" ||
                 sp->sf->cname == "gs_uv_file_errno" || sp->sf->cname == "gs_process_capture" ||
                 sp->sf->cname == "gs_process_capture_managed")
                 io_dir = cat(JitLibPath(DirOf(exe)), "/async");

@@ -70,7 +70,7 @@ inline const set<string_view> &StandardDocNames(string_view module) {
         { "io", {
             "io::ReadResult", "io::ReadResult.Data", "io::ReadResult.Data.len", "io::ReadResult.Data.bytes",
             "io::ReadResult.Eof", "io::ReadResult.ReadError", "io::ReadResult.ReadError.code",
-            "io::error_kind", "io::STOP_INTERRUPT", "io::STOP_TERMINATE", "io::enable_stop", "io::wait_stop",
+            "io::error_kind", "io::STOP_INTERRUPT", "io::STOP_TERMINATE", "io::enable_stop", "io::wait_stop", "io::wait_thread",
             "io::read_at", "io::open_reader", "io::create_new", "io::Progress", "io::Progress.Known",
             "io::Progress.Known.count", "io::Progress.Unknown", "io::WriteResult", "io::WriteResult.Written",
             "io::WriteResult.Written.count", "io::WriteResult.WriteError", "io::WriteResult.WriteError.code",

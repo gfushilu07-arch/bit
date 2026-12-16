@@ -1,0 +1,4 @@
+format = 1;
+name = "logstore_wait";
+entry = "main.goose";
+paths = [["logstore", "../../examples/logstore/store"], ["sqlite", "../../examples/blobput/sqlite"]];

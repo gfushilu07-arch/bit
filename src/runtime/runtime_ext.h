@@ -432,9 +432,11 @@ GS_API int64_t gs_file_reader_read_checked(uint64_t token, int64_t max, gs_rref 
 GS_API int64_t gs_file_reader_close(uint64_t token);
 extern uint64_t gs_uv_backend_token(void);
 extern uint64_t gs_uv_stop_token(void);
+extern uint64_t gs_uv_thread_token(void);
+GS_API void gs_io_thread_begin(uint64_t token, int64_t id);
 GS_API int64_t gs_io_stop_enable(uint64_t driver);
 GS_API void gs_io_stop_begin(uint64_t driver);
-GS_API int64_t gs_io_stop_result(void);
+GS_API int64_t gs_io_wait_result(void);
 extern int64_t gs_uv_file_errno(int64_t code);
 extern int64_t gs_process_capture(sl_u8 argv, sl_u8 cwd, int64_t timeout, sl_u8 out, sl_u8 err, void *code, void *nout, void *nerr);
 extern int64_t gs_process_capture_managed(sl_u8 argv, sl_u8 cwd, int64_t timeout, sl_u8 out, sl_u8 err, void *code, void *nout, void *nerr);
