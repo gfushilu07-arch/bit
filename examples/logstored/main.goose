@@ -68,15 +68,16 @@ async fn handle(peer: linear net::Socket, id: i64, deadline: task::Instant) {
 }
 
 async fn serve(limit: i64) -> i64 {
-    match await net::listen(net::loopback(0)) {
-        Opened listener => {
-            defer net::close(take listener);
-            let address = net::local_addr(listener);
-            if address.family != 4 || address.port == 0 { return -1; }
-            port = address.port;
-            print("READY ", port);
-            if !flush_stdout_checked() { return -1; }
-            async scope clients {
+    // End the listener's lifetime before waiting for admitted clients.
+    async scope clients {
+        match await net::listen(net::loopback(0)) {
+            Opened listener => {
+                defer net::close(take listener);
+                let address = net::local_addr(listener);
+                if address.family != 4 || address.port == 0 { return -1; }
+                port = address.port;
+                print("READY ", port);
+                if !flush_stdout_checked() { return -1; }
                 while limit == 0 || accepted < limit {
                     await task::select(clients.below(max_clients));
                     match await net::accept(listener) {
@@ -89,11 +90,11 @@ async fn serve(limit: i64) -> i64 {
                         OpenError code => { return code; },
                     }
                 }
-            }
-            return 0;
-        },
-        OpenError code => { return code; },
+            },
+            OpenError code => { return code; },
+        }
     }
+    return 0;
 }
 
 async fn supervised(limit: i64) -> i64 {
@@ -126,9 +127,9 @@ fn main() {
         if !valid || n == 0 || n > 2147483647 || limit != 0 { invalid(); }
         limit = n as i64;
     }
-    let probe = logstore::count(argv[1]);
-    if probe.status.code != 0 {
-        write_stderr(str("logstored: cannot query database (", probe.status.code, ")\n"));
+    let probe = logstore::check_counts(argv[1]);
+    if probe.code != 0 {
+        write_stderr(str("logstored: cannot query database (", probe.code, ")\n"));
         exit(1);
     }
     qlimit<queries::Reply>(queries::capacity);

@@ -156,21 +156,25 @@ fn query(path: const u8[:], filter: bool, level: const u8[:]) -> Result {
 // SQLite's busy handler, not to the total duration of the query.
 fn query_with_wait(path: const u8[:], filter: bool, level: const u8[:], busy_ms: i32) -> Result {
     var total = 0;
-    let sql = if filter { "SELECT count(*) FROM logstore_events WHERE level = ?1" } else { "SELECT count(*) FROM logstore_events" };
     var result = Result { status: sqlite::Status {} };
-    if busy_ms < 0 {
-        result.status = sqlite::failure(21, "negative busy timeout");
-        return result;
-    }
-    if !regular(file::identity(path)) {
-        result.status = sqlite::failure(14, "expected an existing regular database file");
-        return result;
-    }
-    result.status = sqlite::with_database(path, false) {
-        let db = it;
-        if busy_ms > 0 { sqlite::require_ok(sqlite::exec(db, str("PRAGMA busy_timeout=", busy_ms))); }
-        sqlite::with_statement(db, sql) { read_count(it, filter, level, total) }
-    };
+    result.status = with_count_statement(path, filter, busy_ms) { read_count(it, filter, level, total) };
     if result.status.code == 0 { result.count = total; }
     return result;
+}
+
+// Prepare the stricter query to resolve both the table and its level column.
+// Do not step the statement or scan existing rows at service startup.
+fn check_counts(path: const u8[:]) -> sqlite::Status {
+    return with_count_statement(path, true, 0) { sqlite::Status {} };
+}
+
+fn with_count_statement<F>(path: const u8[:], filter: bool, busy_ms: i32) -> sqlite::Status {
+    if busy_ms < 0 { return sqlite::failure(21, "negative busy timeout"); }
+    if !regular(file::identity(path)) { return sqlite::failure(14, "expected an existing regular database file"); }
+    let sql = if filter { "SELECT count(*) FROM logstore_events WHERE level = ?1" } else { "SELECT count(*) FROM logstore_events" };
+    return sqlite::with_database(path, false) {
+        let db = it;
+        if busy_ms > 0 { sqlite::require_ok(sqlite::exec(db, str("PRAGMA busy_timeout=", busy_ms))); }
+        sqlite::with_statement(db, sql) { F(it) }
+    };
 }

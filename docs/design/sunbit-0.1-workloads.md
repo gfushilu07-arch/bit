@@ -71,6 +71,12 @@
 
 [自动复验](../../test/logstored_service.py)在回滚日志模式下持有 [SQLite 排他锁](https://www.sqlite.org/lockingv3.html)。以查询真实返回 SQLITE_BUSY、客户端收到 504 和第二个查询再次遇锁为同步条件，避免用固定延时猜测操作顺序。macOS arm64 上 JIT 和原生的 `-O0`、`-O2` 均通过 11 组计数、回滚、锁冲突、连接满载、在途停机及重启验收，8 份工程锁保持不变。
 
+### 服务就绪和停止接收
+
+复审 `179dda88` 时，用只有 record 列的表启动，旧版全表计数成功，筛选请求却返回 500。根据 [SQLite 的准备阶段](https://sqlite.org/c3ref/prepare.html)和[执行阶段](https://sqlite.org/c3ref/step.html)，启动检查现在复用实际筛选语句，只准备并释放语句，未解析出 level 列就退出。独立 CLI 的不筛选计数保持原行为。
+
+有限模式还会在到达连接上限后继续监听，后来的客户端能建立连接却得不到处理。对照 [Go 1.25 的 Shutdown](https://github.com/golang/go/blob/go1.25.0/src/net/http/server.go#L2986) 和 [axum 0.8.6 的关闭顺序](https://github.com/tokio-rs/axum/blob/axum-v0.8.6/axum/src/serve/mod.rs#L282)，把监听句柄的作用域放进任务组。回归先保留第一个连接，在第二个连接得到响应后确认第三个连接被拒绝，再用第一个连接查库。
+
 ## countd 的设计取舍
 
 [libuv v1.53.0 TCP 示例](https://github.com/libuv/libuv/blob/v1.53.0/docs/code/tcp-echo-server/main.c) 展示按连接处理 EOF、写入完成和关闭回调。Sunbit 已封装同版本的 libuv，本例只使用公开的 `net` 和 `task` 接口，以 `defer` 登记资源清理。[Tokio mini-redis 的 server.rs](https://github.com/tokio-rs/mini-redis/blob/3d93b42bc363220f85af4fc9e1bebd35b588a4a3/src/server.rs) 独立管理监听、每个连接及关闭通知。[Tokio 的停机说明](https://tokio.rs/tokio/topics/shutdown) 把接收停止条件、通知任务、等待任务结束分开。这次在独立客户端测试中分别观察请求清理和进程退出，无需为工程增加第三方依赖。

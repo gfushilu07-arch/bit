@@ -105,6 +105,33 @@ def serving(command, cwd, env, db, limit=None):
         yield Service(proc)
 
 
+def readiness(command, cwd, env, db):
+    # A plain COUNT(*) would accept this database. The filtered query must
+    # be usable before READY, without changing or creating the schema.
+    wrong = cwd / "wrong-schema.db"
+    with closing(sqlite3.connect(wrong)) as con:
+        con.execute("CREATE TABLE logstore_events(record TEXT)")
+    before = wrong.read_bytes()
+    with child([*command, wrong, "1"], cwd, env, STOP_EVENT) as proc:
+        assert line(proc.stdout) == b""
+        out, err = proc.communicate(timeout=10)
+        assert proc.returncode == 1 and not out and b"cannot query database" in err, (out, err)
+    assert wrong.read_bytes() == before
+
+    # The second reply is a synchronization point. The listener should
+    # already be closed, but the first admitted client must still work.
+    with serving(command, cwd, env, db, 2) as s, s.connect() as first:
+        s.request("/health")
+        try:
+            with socket.create_connection(s.address, timeout=3):
+                raise AssertionError("listener still open after finite admission ended")
+        except ConnectionRefusedError:
+            pass
+        first.sendall(wire(s.port, "/count?level=error"))
+        expect(first, 200, b"2\n")
+        s.finish(1)
+
+
 def parity(command, cwd, env, db, counts):
     bad = [("/count?", 400), ("/count?level=1&level=2", 400), ("/count?other=x", 400),
            ("/count?level=%ff", 400), ("/count?level=%", 400), ("/other", 404)]
@@ -301,6 +328,7 @@ def check(bit, examples, root):
             assert not (work / "absent.db").exists()
             db, counts = sample(cli, logq, work, settings)
             before = db.read_bytes()
+            readiness(server, work, settings, db)
             parity(server, work, settings, db, counts)
             contention(server, work, settings, db)
             saturation(server, work, settings, db)
@@ -310,7 +338,7 @@ def check(bit, examples, root):
                 s.finish(1)
             with exclusive(db):
                 assert db.read_bytes() == before
-            print(opt, backend, len(counts), "counts, rollback, contention, timeout, overload, stop and restart passed",
+            print(opt, backend, len(counts), "counts, startup, finite listener, rollback, contention, timeout, overload, stop and restart passed",
                   flush=True)
     assert all(p.read_bytes() == data for p, data in locks.items())
     print(len(locks), "offline locks unchanged")
