@@ -15,7 +15,7 @@ ERRORS = {
     "async_bundle_obligations": [(9, 5, "unpack resource bundle pair"), (17, 5, "reader r has no registered close")],
     "async_bundle_scope": [(7, 15, "unpack resource fields before passing them to a cold coroutine"),
                            (18, 5, "unpack resource bundle pair"), (30, 5, "reader r has no registered close")],
-    "linear_thread_parameter": [(4, 1, "thread_fn parameters must be flat")],
+    "linear_thread_parameter": [(4, 18, "thread_fn parameters must be flat")],
     "linear_queue": [(7, 30, "queue elements must be flat")],
 }
 RUN = ["typing/linear_values", "stdlib/host_handle_bundle", "codegen/async_bundle_cleanup",
