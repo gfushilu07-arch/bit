@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "project": {"name":"userapi","entry":"userapi.goose"},
+  "roots": [],
+  "packages": []
+}
