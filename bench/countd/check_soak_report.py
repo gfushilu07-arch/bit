@@ -2,13 +2,15 @@
 from copy import deepcopy
 import gzip
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from soak_report import FULL_RUN, hourly_summary, inspect_log, summarize
+from soak_report import FULL_RUN, hourly_summary, inspect_log, run_directory, summarize
 
 
 def fixture():
@@ -54,6 +56,60 @@ def traced_fixture():
 
 
 class SoakReport(unittest.TestCase):
+    def test_persistent_run_names(self):
+        with TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, XDG_STATE_HOME=tmp):
+                self.assertEqual(run_directory("test-01"), Path(tmp) / "sunbit/countd/test-01")
+            with patch.dict(os.environ, XDG_STATE_HOME="relative"):
+                self.assertEqual(run_directory("x"), Path.home() / ".local/state/sunbit/countd/x")
+            for name in ("", ".", "..", "../escape", "/tmp", "a/b", "a\\b", "a" * 81):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    run_directory(name)
+
+    @unittest.skipUnless(os.name == "posix", "live probes use flock on the sampling host")
+    def test_live_writer_and_interrupted_snapshot(self):
+        import fcntl
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_STATE_HOME=tmp):
+            folder = run_directory("trial")
+            folder.mkdir(parents=True)
+            path = folder / "samples.jsonl"
+            rows = fixture()
+            rows[0]["run_id"] = "trial"
+
+            def progress(code):
+                result = subprocess.run([sys.executable, Path(__file__).with_name("soak_report.py"),
+                                         "--run-id", "trial", "--progress", "--hourly"],
+                                        capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, code, result)
+                return json.loads(result.stdout)
+
+            with path.open("xb", buffering=0) as log:
+                fcntl.flock(log, fcntl.LOCK_EX)
+                log.write(encode(rows[:3]))
+                self.assertEqual(progress(0)["state"], "starting")
+                log.write(encode(rows[3:5]))
+                self.assertTrue(progress(0)["writer_active"])
+            data = path.read_bytes()
+            lost = progress(1)
+            self.assertFalse(lost["writer_active"])
+            self.assertEqual((lost["state"], lost["last_state"], lost["samples"]), ("interrupted", "sampling", 2))
+            self.assertFalse(lost["completed_48h"])
+            self.assertEqual(inspect_log(path, progress=True)["state"], "sampling")
+            with self.assertRaisesRegex(ValueError, "run ID"):
+                inspect_log(path, progress=True, run_id="another")
+            for short in (False, True):
+                with self.assertRaises(ValueError):
+                    inspect_log(path, short=short)
+            self.assertEqual(path.read_bytes(), data)
+            path.write_bytes(encode(rows[:7]))
+            self.assertEqual(progress(1)["last_state"], "stopped")
+            path.write_bytes(encode(rows))
+            complete = progress(0)
+            self.assertEqual(complete["state"], "complete")
+            self.assertFalse(complete["writer_active"] or complete["completed_48h"])
+            path.write_bytes(encode([dict(event="error", run_id="trial", utc=rows[0]["utc"], detail="failed")]))
+            self.assertEqual(progress(1)["state"], "error")
+
     def test_client_phase_peaks(self):
         self.assertNotIn("phase_peaks", summarize(fixture(), 0))
         rows = traced_fixture()

@@ -19,7 +19,7 @@ import sys
 import time
 
 from latency import percentiles
-from soak_report import check_build, timestamp, unique_fields
+from soak_report import check_build, run_directory, timestamp, unique_fields
 from steady import PROJECT, child, line, live_process_usage, send, standalone_environment
 from countd_service import request, server
 
@@ -267,7 +267,9 @@ def main():
     source.add_argument("--reuse-build", type=Path, metavar="DIR",
                         help="copy countd from an original measurement with matching sources and digest")
     ap.add_argument("--source-revision", required=True, help="full Git SHA used for the compiler and project")
-    ap.add_argument("--output", required=True, type=Path, help="new directory for binary, source manifest and JSONL evidence")
+    output = ap.add_mutually_exclusive_group(required=True)
+    output.add_argument("--output", type=Path, help="new directory for binary, source manifest and JSONL evidence")
+    output.add_argument("--run-id", help="new named measurement under the user's persistent state directory")
     ap.add_argument("--seconds", type=int, default=48*3600)
     ap.add_argument("--wave-seconds", type=float, default=5)
     ap.add_argument("--sample-seconds", type=float, default=60)
@@ -279,15 +281,27 @@ def main():
     if (args.seconds < 1 or not math.isfinite(args.wave_seconds) or args.wave_seconds < 0.1 or
         not math.isfinite(args.sample_seconds) or args.sample_seconds < max(4, args.wave_seconds)):
         ap.error("invalid duration or sampling interval")
-    work = args.output.resolve()
-    work.mkdir(parents=True, exist_ok=False)
+    try:
+        work = run_directory(args.run_id) if args.run_id is not None else args.output.resolve()
+        work.mkdir(mode=0o700, parents=True, exist_ok=False)
+    except (OSError, ValueError) as exc:
+        ap.error(str(exc))
     app = work / "countd"
     env = dict(os.environ, SUNBIT_HOME=str(work/"cache"), GOOSE_HOME=str(work/"cache"))
     project = PROJECT / "bit.project"
     hashes = {p: sha(PROJECT / p) for p in ("main.goose", "bit.project", "bit.lock")}
     with (work / "samples.jsonl").open("x", encoding="utf-8", buffering=1) as log:
+        if args.run_id is not None:
+            import fcntl
+            # The kernel releases the lock even if the sampler cannot write
+            # an error record. The workload and its children never inherit it.
+            fcntl.flock(log, fcntl.LOCK_EX)
+            print(work / "samples.jsonl", flush=True)
+
         def emit(event, **values):
             stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+            if args.run_id is not None and log.tell() == 0:
+                values["run_id"] = args.run_id
             log.write(json.dumps(dict(event=event, utc=stamp, **values), separators=(",", ":")) + "\n")
             log.flush()
             os.fsync(log.fileno())

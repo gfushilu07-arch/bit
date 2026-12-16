@@ -84,6 +84,21 @@ python3 bench/countd/soak_report.py build/countd-48h/samples.jsonl
 
 在新目录加上 `--seconds 15 --wave-seconds 1 --sample-seconds 5` 可以快速复验连接计数、故障路径、资源采样、停机和重启。用 `soak_report.py LOG --short` 核对短测自身的持续时间。正式结果检查要求完整 48 小时及停机、重启记录，缺少其中任何一项都会报错。遇到异常，保留输出目录中的二进制、最后一个完整窗口及带时间的错误记录；用同一构建运行短测即可复验同组故障。
 
+### 在 Linux 或 WSL 上保留长测记录
+
+长测可以用 `--run-id` 代替 `--output`。在采样机执行第一条命令并保留终端，另开终端查看进度。两个终端须使用同一用户和状态目录。示例中的名称只能用于一个新轮次。
+
+```sh
+python3 bench/countd/soak.py --exe "$PWD/build/bit" --source-revision "$(git rev-parse HEAD)" --run-id trial-01
+python3 bench/countd/soak_report.py --run-id trial-01 --progress --hourly
+```
+
+默认目录为 `~/.local/state/sunbit/countd/trial-01/`。若设置了绝对路径 `XDG_STATE_HOME`，就用它替代 `~/.local/state`。请选择持久的本机 Linux 文件系统。名称限 1 至 80 个 ASCII 字符，以字母或数字开头，后面还可用点、下划线和连字符。已有目录不会被覆盖。也可将 `--run-id` 与下节的 `--reuse-build` 组合。
+
+`--run-id` 配合 `--progress` 会检查采样器是否持有日志锁。预热期间可见 `starting`。若写入者已退出且没有完整收尾，结果为 `interrupted`，退出码为 1。`last_state` 保留中断前能确认的阶段。将日志另存后，用文件路径读取快照，快照不判断原进程是否存活。[判定依据与限制](../../docs/design/countd-bounded-concurrency.md#持久目录和中断识别)
+
+采样器正常退出后，在原机运行 `python3 bench/countd/soak_report.py --run-id trial-01 --hourly` 验收。WSL 退出或主机重启后，保留原目录，用新名称从零计时。
+
 ### 用同一份服务二进制重新计时
 
 在 Linux 上，将 `original_dir` 指向可信的首次构建目录，里面要有 `countd` 和首行记录了构建信息的 `samples.jsonl`。将 `original_revision` 设为当时的完整 Git 提交号，`new_dir` 设为尚未创建的目录。保持 `examples/countd` 的源码、清单和锁与原构建一致。

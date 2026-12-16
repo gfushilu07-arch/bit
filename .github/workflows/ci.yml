@@ -120,10 +120,11 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: |
+          export XDG_STATE_HOME="$PWD/build/soak-state"
           python bench/countd/soak.py --exe build/bit --source-revision "${{ github.sha }}" \
-            --seconds 15 --wave-seconds 1 --sample-seconds 5 --output build/countd-soak-smoke
-          python bench/countd/soak_report.py build/countd-soak-smoke/samples.jsonl --short
-          python bench/countd/check_soak_failures.py --reuse-build build/countd-soak-smoke \
+            --seconds 15 --wave-seconds 1 --sample-seconds 5 --run-id ci-smoke
+          python bench/countd/soak_report.py --run-id ci-smoke --short
+          python bench/countd/check_soak_failures.py --reuse-build "$XDG_STATE_HOME/sunbit/countd/ci-smoke" \
             --source-revision "${{ github.sha }}" --output build/countd-soak-failures
 
       - name: Check runtime header drift

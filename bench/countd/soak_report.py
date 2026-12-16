@@ -5,6 +5,7 @@ import gzip
 from itertools import groupby
 import json
 from math import ceil, isfinite
+import os
 from pathlib import Path
 import re
 from statistics import median
@@ -15,6 +16,29 @@ START = ["build", "ready", "warm"]
 TAIL = ("drained", "stop", "restart")
 RESOURCES = ("open_fds", "rss_bytes")
 CLIENTS = ("normal", "slow")
+
+
+def run_directory(name):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", name):
+        raise ValueError("invalid run ID: use a single name starting with a letter or digit")
+    base = Path(os.environ.get("XDG_STATE_HOME", ""))
+    if not base.is_absolute():
+        base = Path.home() / ".local/state"
+    return base / "sunbit/countd" / name
+
+
+def read_live_log(path):
+    # Only probe a named run on the sampler's machine. An exported copy
+    # has no writer lock, even when the original is still being appended.
+    if os.name != "posix":
+        raise ValueError("check a live run on the sampler host, or pass a log path for a snapshot")
+    import fcntl
+    with path.open("rb") as log:
+        try:
+            fcntl.flock(log, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return log.read(), True
+        return log.read(), False
 
 
 def number(value, minimum=0):
@@ -339,8 +363,12 @@ def finite_float(token):
     return value
 
 
-def inspect_log(path, *, progress=False, short=False, previous=None, hourly=False):
-    data = read_log(path)
+def inspect_log(path, *, progress=False, short=False, previous=None, hourly=False, run_id=None):
+    active = None
+    if run_id is not None and progress:
+        data, active = read_live_log(path)
+    else:
+        data = read_log(path)
     if previous:
         prefix = read_log(previous)
         if not prefix.endswith(b"\n") or not data.startswith(prefix):
@@ -364,7 +392,23 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
         if not isinstance(row, dict):
             raise ValueError(f"expected an object on line {line_no}")
         rows.append(row)
-    report = summarize(rows, 0 if short or progress else FULL_RUN, progress=progress)
+    if run_id is not None and rows and rows[0].get("run_id") != run_id:
+        raise ValueError("log does not belong to the requested run ID")
+    if active is not None and [row["event"] for row in rows] == START[:len(rows)]:
+        # The first sample follows the startup and warm-up requests. Never
+        # accept these rows alone for a short test or a full measurement.
+        if rows:
+            check_build(rows[0])
+            for row in rows:
+                timestamp(row)
+        report = dict(state="starting", samples=0, completed_48h=False)
+    else:
+        report = summarize(rows, 0 if short or progress else FULL_RUN, progress=progress)
+    if active is not None:
+        report.update(run_id=run_id, writer_active=active)
+        if not active and report["state"] not in ("complete", "error"):
+            report["last_state"] = report["state"]
+            report["state"] = "interrupted"
     report["partial_line"] = partial
     if hourly:
         windows = (r for r in rows if r["event"] in ("sample", "drained"))
@@ -374,7 +418,9 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("log", type=Path)
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("log", nargs="?", type=Path)
+    source.add_argument("--run-id", help="inspect a persistent run on the sampler host")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--short", action="store_true", help="validate the recorded smoke-test duration")
     mode.add_argument("--progress", action="store_true", help="inspect a snapshot without certifying a 48-hour run")
@@ -382,12 +428,13 @@ def main():
     ap.add_argument("--hourly", action="store_true", help="include hourly load, resource peaks and median trends")
     args = ap.parse_args()
     try:
-        result = inspect_log(args.log, progress=args.progress, short=args.short, previous=args.previous,
-                             hourly=args.hourly)
+        path = run_directory(args.run_id) / "samples.jsonl" if args.run_id is not None else args.log
+        result = inspect_log(path, progress=args.progress, short=args.short, previous=args.previous,
+                             hourly=args.hourly, run_id=args.run_id)
     except (OSError, EOFError, KeyError, ValueError, TypeError, OverflowError) as exc:
-        ap.error(f"{args.log}: {exc}")
+        ap.error(f"{args.log or args.run_id}: {exc}")
     print(json.dumps(result, indent=2, allow_nan=False))
-    return 1 if result["state"] == "error" else 0
+    return 1 if result["state"] in ("error", "interrupted") else 0
 
 
 if __name__ == "__main__":

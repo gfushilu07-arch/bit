@@ -59,6 +59,16 @@ python3 bench/countd/check_soak_report.py
 
 设计参考 [k6 1.0.0 的逐条 JSON 输出](https://github.com/grafana/k6/blob/v1.0.0/internal/output/json/json.go)、[Prometheus procfs 0.16.1 的进程读取](https://github.com/prometheus/procfs/blob/v0.16.1/proc.go)和 [Python 3.14 的计时接口](https://github.com/python/cpython/blob/v3.14.0/Doc/library/time.rst)。Linux 采样器负责获取进程资源。进度与最终报告复用同一套记录校验，仅依赖 Python 标准库，可在其他系统分析快照。短测用于复验故障路径，持续运行期间的资源变化另行核实。[Grafana 长测指南](https://grafana.com/docs/k6/latest/testing-guides/test-types/soak-testing/) · [开环与闭环负载研究](https://static.usenix.org/events/nsdi06/tech/full_papers/schroeder/schroeder_html/index.html)
 
+### 持久目录和中断识别
+
+2026-12-16 · [SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) · 第三轮的 WSL 临时目录在复查时已不存在。最后一份本地快照含 139 个窗口，没有进程退出、停机或重启证据。用 `--progress` 读取这份快照得到 `sampling`，仅说明最后一条完整记录是采样。无法据此断定中断时间或原因。
+
+- [XDG 0.8](https://specifications.freedesktop.org/basedir-spec/0.8/) 将跨启动保留的状态放在用户状态目录。参照 [Prometheus 3.5 的数据目录锁](https://github.com/prometheus/prometheus/blob/v3.5.0/tsdb/tsdbutil/dir_locker.go)和 [Cargo 0.91 的文件锁](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/util/flock.rs)，[命名长测](../../bench/countd/README.md#在-linux-或-wsl-上保留长测记录)独占新目录并锁住原始日志，沿用每条记录写入后的 `fsync`。不引入数据库或后台服务。
+- 采样器持有 [Linux 独占文件锁](https://man7.org/linux/man-pages/man2/flock.2.html)。同机进度查询非阻塞地尝试共享锁，冲突时记录 `writer_active=true`。这只能证明查询时锁被占用。还需比较连续快照的前缀、单调计时和接入数来判断负载是否推进。文件锁随文件描述符关闭而释放，避免将旧 PID 误认成原进程。该约定只用于本机原目录，网络文件系统或复制出的日志应使用快照模式。
+- [tmux](https://github.com/tmux/tmux/wiki/Getting-Started) 能让终端分离，[WSL 的实例生命周期](https://devblogs.microsoft.com/commandline/systemd-support-is-now-available-in-wsl/)还受宿主控制。第四轮分离后只留下一个完整窗口，复查时锁已释放。即使外层脚本写下 0，缺少停机和重启记录也不能通过。原机查询报告 `interrupted`，原始字节复制到另一台机器仍可校验。后续在 Windows 前台保留 WSL 命令。
+
+正式验收沿用 48 小时、原构建身份、逐窗口负载、在途停机与重启的全部要求。中断后换新名称和新目录，旧日志不续写，时长不相加。
+
 ### 逐小时比较负载与资源
 
 [SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) · 2026-12-13。若内存在中途连续增长后又回落，只比首尾两小时就可能错过这段变化。以下两条命令分别用于看进度和检查已结束的长测。`--hourly` 只增加报告字段，沿用相同的输入校验与退出码。
