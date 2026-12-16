@@ -53,3 +53,7 @@ bit doc --locked --offline --project examples/httpread/bit.project --package htt
 [消息长度优先级](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3)、[分块格式](https://www.rfc-editor.org/rfc/rfc9112.html#section-7.1)及 [205 语义](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.6)决定边界。参照 [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.8) 和 [Go 1.25 的协议切换判断](https://github.com/golang/go/blob/go1.25.0/src/net/http/response.go#L329)，区分升级提示与 101。对于重复长度或编码冲突，本包采用严格拒绝策略，不做容错合并。
 
 [httparse 1.10.1](https://github.com/seanmonstar/httparse/blob/v1.10.1/src/lib.rs) 和[作者说明](https://seanmonstar.com/blog/httparse-v1-0/)展示了从连续输入借用字段并报告数据不足的做法。整块输入适用，但网络反复复用接收缓冲时需要另行保留已读字节。[Go 1.25](https://github.com/golang/go/blob/go1.25.0/src/net/http/transfer.go) 把正文边界与头解析分开。本包采用可暂停的解析状态，保存字段偏移与自有字节，避免每片从开头重扫。编译和运行无需上述实现或本机库。[Gareau 与 Lemire 的流式 JSON 测量](https://www.jaelgareau.com/en/publication/gareau_lemire-vldb26/)涉及另一种输入格式，这里只借鉴区分输入组织和吞吐的实验思路。
+
+## 适用于协程的定长存储
+
+[SUNB-106](https://multica.ai/sunbit/issues/SUNB-106) 增加 `Bounded`。原 `Parser` 的动态存储不能跨越 await。两种存储现在共用同一状态机。Bounded 可保留 8192 字节正文、64 个字段、8192 字节头部与尾字段、8192 字节块封装。构造时可缩小预算。两种类型都可以用 `feed_final(p, data, interim)` 跳过临时响应；interim 从零开始，超过 max_interim 时调用方必须拒绝。状态转换与字段清空由解析器负责。使用完整示例见 [httpclient](../httpclient/README.md)。

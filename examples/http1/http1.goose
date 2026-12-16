@@ -37,6 +37,26 @@ root struct Parser {
     chunked:       bool       = false,
 }
 
+// Fixed-capacity storage can live in an async frame. The text buffer holds
+// ordinary fields and one temporary size line within the two byte budgets.
+struct Bounded {
+    limits:        Limits      = Limits { header_bytes: 8192, fields: 64, body_bytes: 8192, framing_bytes: 8192 },
+    state:         State       = State.More,
+    status:        i64         = 0,
+    consumed:      i64         = 0,
+    body:          u8[..8192]  = [],
+    fields:        Field[..64] = [],
+    text:          u8[..16384] = [],
+    phase:         Phase       = Phase.StatusLine,
+    start:         i64         = 0,
+    cr:            bool        = false,
+    header_bytes:  i64         = 0,
+    field_count:   i64         = 0,
+    framing_bytes: i64         = 0,
+    remaining:     i64         = -1,
+    chunked:       bool        = false,
+}
+
 fn equal_name(a: const u8[:], b: const u8[:]) -> bool {
     if a.len != b.len { return false; }
     for i in a.len {
@@ -67,7 +87,7 @@ fn token(c: u8) -> bool {
     return false;
 }
 
-fn status_line(p: Parser&, line: const u8[:]) -> State {
+fn status_line<P>(p: P&, line: const u8[:]) -> State {
     if line.len < 13 || line[..9] != "HTTP/1.1 " || line[12] != ' ' { return State.BadStatus; }
     var code: i64 = 0;
     for c in line[9..12] {
@@ -94,7 +114,7 @@ fn number(s: const u8[:], base: i64) -> i64 {
     return n;
 }
 
-fn end_headers(p: Parser&) -> State {
+fn end_headers<P>(p: P&) -> State {
     if p.status < 200 || p.status == 204 {
         if p.chunked || p.remaining >= 0 { return State.BadLength; }
         return State.Done;
@@ -122,7 +142,7 @@ fn parse_field(line: const u8[:]) -> Field, bool {
     return Field { 0, colon, a, b }, true;
 }
 
-fn field_line(p: Parser&, line: const u8[:], trailer: bool) -> State {
+fn field_line<P>(p: P&, line: const u8[:], trailer: bool) -> State {
     if line.len == 0 {
         if trailer { return State.Done; }
         return end_headers(p);
@@ -200,7 +220,7 @@ fn chunk_size(line: const u8[:]) -> i64 {
     return if size < 0 || !extensions(line[i..]) { -1 } else { size };
 }
 
-fn size_line(p: Parser&, line: const u8[:]) -> State {
+fn size_line<P>(p: P&, line: const u8[:]) -> State {
     let size = chunk_size(line);
     if size < 0 { return State.BadChunk; }
     if size > 0 && p.status == 205 { return State.BadLength; }
@@ -212,7 +232,7 @@ fn size_line(p: Parser&, line: const u8[:]) -> State {
 
 // Keep only ordinary header lines. The suffix of text doubles as scratch for
 // status, chunk sizes and trailers. Offsets stay valid when text grows.
-fn end_line(p: Parser&) -> State {
+fn end_line<P>(p: P&) -> State {
     let before = p.phase;
     let line = p.text[p.start..];
     let result = match before {
@@ -226,7 +246,7 @@ fn end_line(p: Parser&) -> State {
     return result;
 }
 
-fn framing(p: Parser&, c: u8) -> State {
+fn framing<P>(p: P&, c: u8) -> State {
     if p.phase == Phase.ChunkSize || p.phase == Phase.ChunkCR || p.phase == Phase.ChunkLF {
         if p.framing_bytes >= p.limits.framing_bytes { return State.FramingLimit; }
         p.framing_bytes += 1;
@@ -265,9 +285,16 @@ fn valid_limits(l: Limits) -> bool {
 
 // Consume at most one response. Pass the unused suffix to a fresh parser.
 // Errors are terminal. A partial body must not be used unless state is Done.
-fn feed(p: Parser&, data: const u8[:]) -> i64 {
+fn feed(p: Parser&, data: const u8[:]) -> i64 { return consume(p, data); }
+fn feed(p: Bounded&, data: const u8[:]) -> i64 { return consume(p, data); }
+fn fits(p: const Parser&) -> bool { return valid_limits(p.limits); }
+fn fits(p: const Bounded&) -> bool {
+    let l = p.limits;
+    return valid_limits(l) && l.header_bytes <= 8192 && l.fields <= 64 && l.body_bytes <= 8192 && l.framing_bytes <= 8192;
+}
+fn consume<P>(p: P&, data: const u8[:]) -> i64 {
     if p.state != State.More { return 0; }
-    if p.consumed == 0 && !valid_limits(p.limits) {
+    if !fits(p) {
         p.state = State.BadLimits;
         return 0;
     }
@@ -299,10 +326,63 @@ fn feed(p: Parser&, data: const u8[:]) -> i64 {
 }
 
 // Signal normal end of the stream. Never call this to turn a transport error into EOF.
-fn finish(p: Parser&) -> State {
+fn finish(p: Parser&) -> State { return finish_message(p); }
+fn finish(p: Bounded&) -> State { return finish_message(p); }
+fn finish_message<P>(p: P&) -> State {
     if p.state == State.More {
-        if p.consumed == 0 && !valid_limits(p.limits) { p.state = State.BadLimits; }
+        if !fits(p) { p.state = State.BadLimits; }
         else { p.state = if p.phase == Phase.CloseBody { State.Done } else { State.Truncated }; }
     }
     return p.state;
+}
+
+// Start a new response after an informational one. A ninth interim response
+// stops the decoder. The caller rejects excess hints and any trailing bytes.
+fn reset<P>(p: P&) {
+    p.state = State.More;
+    p.status = 0;
+    p.consumed = 0;
+    p.body = [];
+    p.fields = [];
+    p.text = [];
+    p.phase = Phase.StatusLine;
+    p.start = 0;
+    p.cr = false;
+    p.header_bytes = 0;
+    p.field_count = 0;
+    p.framing_bytes = 0;
+    p.remaining = -1;
+    p.chunked = false;
+}
+const max_interim = 8;
+fn feed_final<P>(p: P&, data: const u8[:], interim: i64&) -> i64 {
+    var used = 0;
+    while used < data.len && p.state == State.More {
+        used += feed(p, data[used..]);
+        if p.state == State.Done && p.status < 200 {
+            interim += 1;
+            if interim > max_interim { break; }
+            reset(p);
+        }
+    }
+    return used;
+}
+
+// Use only validated host/target bytes. Reject any field separators, even
+// for callers with their own origin-form and DNS validation.
+fn json_request(method: const u8[:], host: const u8[:], port: u16, target: const u8[:],
+                body: const u8[:], authorization: const u8[:], keep: bool) -> u8[>..] {
+    var out: u8[>..] = [];
+    let write = method == "POST" || method == "PUT";
+    if !write && (body.len != 0 || (method != "GET" && method != "DELETE")) { return out; }
+    if host.len == 0 || port == 0 || target.len == 0 || target[0] != '/' { return out; }
+    for s in [host, target] { for c in s { if c < 33 || c > 126 { return out; } } }
+    for c in authorization { if c < 32 || c > 126 { return out; } }
+    out.append(str(method, " ", target, " HTTP/1.1\r\nHost: ", host, ":", port,
+                   "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"));
+    if authorization.len > 0 { out.append("Authorization: "); out.append(authorization); out.append("\r\n"); }
+    if write { out.append(str("Content-Type: application/json\r\nContent-Length: ", body.len, "\r\n")); }
+    out.append(if keep { "Connection: keep-alive\r\n\r\n" } else { "Connection: close\r\n\r\n" });
+    out.append(body);
+    return out;
 }

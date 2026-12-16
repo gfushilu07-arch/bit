@@ -173,3 +173,29 @@ async fn request_until(client: Client, port: u16, deadline: task::Instant) -> Re
     }
     return Result { code: invalid };
 }
+
+// A fresh verified transport. The empty diagnostic means the whole reply
+// was copied and all resources were released. Do not nest task::run.
+fn roundtrip(host: const u8[:], port: u16, roots: const u8[:], data: const u8[:], limit: i64,
+             deadline: task::Instant, wire: u8[>..]&, code: i32&) -> const u8[:] {
+    code = 0;
+    let client = open(host, roots, data, limit);
+    defer close(client);
+    if time::now_ns() >= deadline.ns { return "preparation timed out"; }
+    if client.error != 0 { code = client.error; return reason(client.error); }
+    match task::run(request_until(client, port, deadline)) {
+        Completed r => {
+            code = r.value.code;
+            if r.value.code == too_large { return "response exceeds wire limit"; }
+            if r.value.code != 0 { return reason(r.value.code); }
+        },
+        Cancelled c => {
+            if c.reason == task::DEADLINE { return timeout_reason(client); }
+            return "request cancelled";
+        },
+        Failed => { return "executor failed"; },
+    }
+    if time::now_ns() >= deadline.ns { return "response timed out"; }
+    if !response(client, wire) { return "incomplete TLS response"; }
+    return "";
+}

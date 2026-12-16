@@ -1,0 +1,4 @@
+format = 1;
+name = "httpsclient";
+entry = "httpsclient.goose";
+paths = [["httpclient","../httpclient"],["http1","../http1"],["url","../url"],["tls","../tlsecho/tls"]];

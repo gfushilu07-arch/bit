@@ -109,6 +109,7 @@ jobs:
           compiler="build/${{ runner.os == 'Windows' && 'Debug/bit.exe' || 'bit' }}"
           python test/tlsecho_cli.py --exe "$compiler" --backend "${backend[0]}"
           python test/getjson_cli.py --exe "$compiler" --backend "${backend[0]}"
+          python test/httpclient_cli.py --exe "$compiler" --backend "${backend[0]}"
           python test/url_cli.py --exe "$compiler" --backend "${backend[0]}"
 
       - name: Verify countd soak reports and client diagnostics

@@ -11,7 +11,6 @@ import url;
 const usage = "usage: getjson HOST PORT CA.pem /PATH[?QUERY] FIELD [DEADLINE_MS]\n";
 const max_body = 1048576;
 const max_wire = max_body + 65536;
-const max_interim = 8;
 
 fn fail(message: const u8[:]) -> i64 {
     write_stderr(str("getjson: ", message, "\n"));
@@ -28,8 +27,7 @@ fn valid_target(s: const u8[:]) -> bool {
 }
 
 fn request(host: const u8[:], port: u16, target: const u8[:]) -> u8[>..] {
-    return str("GET ", target, " HTTP/1.1\r\nHost: ", host, ":", port,
-               "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n");
+    return http1::json_request("GET", host, port, target, "", "", false);
 }
 
 // each_member checks escape syntax and returns the spelling inside the quotes.
@@ -84,57 +82,39 @@ fn fetch(host: const u8[:], port: u16, ca_path: const u8[:], target: const u8[:]
     if n <= 0 || n > max_body { return fail("cannot read CA within 1 MiB"); }
     if time::now_ns() >= deadline.ns { return fail("preparation timed out"); }
     let data = request(host, port, target);
-    let client = tls::open(host, roots, data, max_wire);
-    defer tls::close(client);
-    if time::now_ns() >= deadline.ns { return fail("preparation timed out"); }
-    if client.error != 0 { return fail(tls::reason(client.error)); }
-    match task::run(tls::request_until(client, port, deadline)) {
-        Completed r => {
-            if r.value.code == tls::too_large { return fail("response exceeds wire limit"); }
-            if r.value.code != 0 { return fail(tls::reason(r.value.code)); }
-        },
-        Cancelled c => {
-            if c.reason == task::DEADLINE { return fail(tls::timeout_reason(client)); }
-            return fail("request cancelled");
-        },
-        Failed => { return fail("executor failed"); },
-    }
-    if time::now_ns() >= deadline.ns { return fail("response timed out"); }
-    if !tls::response(client, wire) { return fail("incomplete TLS response"); }
-    return 0;
+    var code: i32 = 0;
+    let error = tls::roundtrip(host, port, roots, data, max_wire, deadline, wire, code);
+    return if error.len == 0 { 0 } else { fail(error) };
 }
 
 fn response(wire: const u8[:], field: const u8[:], deadline: task::Instant) -> i64 {
-    var offset: i64 = 0;
-    for i in max_interim + 1 {
-        if time::now_ns() >= deadline.ns { return fail("response timed out"); }
-        var p = http1::Parser { limits: http1::Limits { body_bytes: max_body, framing_bytes: 32768 } };
-        offset += http1::feed(p, wire[offset..]);
-        let parsed = http1::finish(p);
-        if time::now_ns() >= deadline.ns { return fail("response timed out"); }
-        if parsed != http1::State.Done { return fail(str("HTTP ", parsed)); }
-        if p.status < 200 { continue; }
-        if offset != wire.len { return fail("trailing HTTP bytes"); }
-        // We never issue a Range request. A complete JSON value may still
-        // be just a fragment of a different representation (RFC 9110 §15.3.7).
-        if p.status == 206 { return fail("unexpected HTTP partial content"); }
-        if p.status >= 300 { return fail(str("HTTP status ", p.status)); }
-        if p.body.len == 0 { return fail("empty response body"); }
-        let state, value = select_value(p.body, field);
-        if time::now_ns() >= deadline.ns { return fail("response timed out"); }
-        match state {
-            Invalid => { return fail("invalid JSON object"); },
-            Missing => { return fail("field not found"); },
-            Duplicate => { return fail("duplicate field"); },
-            Found => {
-                write_stdout(value);
-                write_stdout("\n");
-                if !flush_stdout_checked() { return fail("cannot write stdout"); }
-                return 0;
-            },
-        }
+    if time::now_ns() >= deadline.ns { return fail("response timed out"); }
+    var p = http1::Parser { limits: http1::Limits { body_bytes: max_body, framing_bytes: 32768 } };
+    var interim = 0;
+    let offset = http1::feed_final(p, wire, interim);
+    let parsed = http1::finish(p);
+    if time::now_ns() >= deadline.ns { return fail("response timed out"); }
+    if interim > http1::max_interim { return fail("too many informational responses"); }
+    if parsed != http1::State.Done { return fail(str("HTTP ", parsed)); }
+    if offset != wire.len { return fail("trailing HTTP bytes"); }
+    // We never issue a Range request. A complete JSON value may still
+    // be just a fragment of a different representation (RFC 9110 §15.3.7).
+    if p.status == 206 { return fail("unexpected HTTP partial content"); }
+    if p.status >= 300 { return fail(str("HTTP status ", p.status)); }
+    if p.body.len == 0 { return fail("empty response body"); }
+    let state, value = select_value(p.body, field);
+    if time::now_ns() >= deadline.ns { return fail("response timed out"); }
+    match state {
+        Invalid => { return fail("invalid JSON object"); },
+        Missing => { return fail("field not found"); },
+        Duplicate => { return fail("duplicate field"); },
+        Found => {
+            write_stdout(value);
+            write_stdout("\n");
+            if !flush_stdout_checked() { return fail("cannot write stdout"); }
+            return 0;
+        },
     }
-    return fail("too many informational responses");
 }
 
 fn get(host: const u8[:], port: u16, ca_path: const u8[:], target: const u8[:],
