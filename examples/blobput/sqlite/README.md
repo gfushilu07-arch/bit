@@ -8,6 +8,8 @@ bit test --locked --offline --native
 bit doc with_memory
 ```
 
+Use `sqlite::bind_i64(statement, index, value)` for exact signed 64-bit integers. Parameter indices start at 1. Check the returned Status before stepping the statement.
+
 Create a project with `bit init notes`. Replace `notes/main.goose` with this example before adding the package.
 
 ```sunbit

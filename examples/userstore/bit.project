@@ -1,0 +1,4 @@
+format = 1;
+name = "userstore";
+entry = "userstore.goose";
+paths = [["userapi", "../userapi"], ["sqlite", "../blobput/sqlite"]];

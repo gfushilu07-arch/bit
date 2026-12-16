@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "project": {"name":"userstore","entry":"userstore.goose"},
+  "roots": ["sqlite","userapi"],
+  "packages": [
+    {"name":"sqlite","kind":"path","path":"../blobput/sqlite","requires":[]},
+    {"name":"userapi","kind":"path","path":"../userapi","requires":[]}
+  ]
+}

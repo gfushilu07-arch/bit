@@ -12,6 +12,7 @@ extern "sqlite3" {
     fn sqlite3_exec(db: u64, sql: const u8&, callback: u64, arg: u64, error: u64) -> i32;
     fn sqlite3_get_autocommit(db: u64) -> i32;
     fn sqlite3_prepare_v2(db: u64, sql: const u8&, n: i32, stmt: u64&, tail: u64) -> i32;
+    fn sqlite3_bind_int64(stmt: u64, i: i32, value: i64) -> i32;
     fn sqlite3_bind_text(stmt: u64, i: i32, p: const u8&, n: i32, destructor: u64) -> i32;
     fn sqlite3_bind_blob(stmt: u64, i: i32, p: const u8&, n: i32, destructor: u64) -> i32;
     fn sqlite3_bind_null(stmt: u64, i: i32) -> i32;
@@ -183,6 +184,9 @@ fn transaction<F>(db: Database) -> Status {
     return result;
 }
 
+fn bind_i64(s: Statement, i: i32, value: i64) -> Status {
+    return checked(s.db, sqlite3_bind_int64(s.owner.handle, i, value));
+}
 fn bind_text(s: Statement, i: i32, value: const u8[:]) -> Status {
     if value.len > 2147483647 { return failure(18, "text exceeds SQLite size limit"); }
     if value.len == 0 { return checked(s.db, sqlite3_bind_text(s.owner.handle, i, "\0"[0], 0, transient)); }
