@@ -1,0 +1,4 @@
+format = 1;
+name = "poolbench";
+entry = "main.goose";
+paths = [["logstore","../../examples/logstore/store"], ["sqlite","../../examples/blobput/sqlite"], ["workpool","../../examples/workpool"]];

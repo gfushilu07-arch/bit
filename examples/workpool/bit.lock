@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "project": {"name":"workpool","entry":"workpool.goose"},
+  "roots": [],
+  "packages": []
+}

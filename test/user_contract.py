@@ -14,7 +14,7 @@ from release_target import standalone_environment
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 FLAGS = ["--locked", "--offline"]
-PROJECTS = ("userapi", "http1server", "http1", "url", "httproute", "userd", "blobput/sqlite", "userstore")
+PROJECTS = ("userapi", "http1server", "http1", "url", "httproute", "userd", "blobput/sqlite", "userstore", "workpool")
 
 
 def encode(value):
@@ -131,7 +131,7 @@ fn main() {
     for opt in ("-O0", "-O2"):
         run([bit, "build", *FLAGS, opt, "-o", exe])
         for backend in ("--jit", "--native"):
-            for name in ("userapi", "httproute", "userd"):
+            for name in ("userapi", "httproute", "userd", "workpool"):
                 report = json.loads(run([bit, "test", *FLAGS, opt, backend, "--json"], root / name))
                 if not report["passed"] or report["failed"]:
                     raise AssertionError((name, report))

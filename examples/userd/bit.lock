@@ -1,7 +1,7 @@
 {
   "format": 1,
   "project": {"name":"userd","entry":"main.goose"},
-  "roots": ["http1","http1server","httproute","userapi","userstore"],
+  "roots": ["http1","http1server","httproute","userapi","userstore","workpool"],
   "packages": [
     {"name":"http1","kind":"path","path":"../http1","requires":[]},
     {"name":"http1server","kind":"path","path":"../http1server","requires":["http1","url"]},
@@ -9,6 +9,7 @@
     {"name":"sqlite","kind":"path","path":"../blobput/sqlite","requires":[]},
     {"name":"url","kind":"path","path":"../url","requires":[]},
     {"name":"userapi","kind":"path","path":"../userapi","requires":[]},
-    {"name":"userstore","kind":"path","path":"../userstore","requires":["sqlite","userapi"]}
+    {"name":"userstore","kind":"path","path":"../userstore","requires":["sqlite","userapi"]},
+    {"name":"workpool","kind":"path","path":"../workpool","requires":[]}
   ]
 }

@@ -120,7 +120,7 @@ fn main() {
     }
     let status = userstore::init(argv[1]);
     if status.code != 0 { write_stderr(str("userd: cannot initialize database (", status.code, ")\n")); exit(1); }
-    qlimit<work::Message>(work::capacity);
+    work::start();
     let outcome = task::run(supervised(limit));
     work::drain();
     match outcome {

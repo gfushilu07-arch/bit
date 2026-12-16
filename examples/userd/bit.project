@@ -1,4 +1,4 @@
 format = 1;
 name = "userd";
 entry = "main.goose";
-paths = [["httproute","../httproute"],["userapi","../userapi"],["url","../url"],["http1","../http1"],["http1server","../http1server"],["userstore","../userstore"],["sqlite","../blobput/sqlite"]];
+paths = [["workpool","../workpool"],["httproute","../httproute"],["userapi","../userapi"],["url","../url"],["http1","../http1"],["http1server","../http1server"],["userstore","../userstore"],["sqlite","../blobput/sqlite"]];
