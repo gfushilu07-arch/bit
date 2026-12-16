@@ -70,9 +70,10 @@ covers creating a project, running its tests and building the verifier offline.
 
 The [countd service](examples/countd/README.md) shows how to build a standalone loopback TCP server, cancel a stalled request, and keep serving. Its [countctl client](examples/countctl/README.md) sends a binary file and verifies the reply.
 The [dbtables client](examples/dbtables/README.md) counts tables in an existing database using the host SQLite library.
-The current source includes a [JSON Lines importer](examples/logstore/README.md)
+Starting with `snapshot-bf7427e`, the toolchain includes a [JSON Lines importer](examples/logstore/README.md)
 and a [read-only loopback HTTP service](examples/logstored/README.md).
-Both use the same SQLite query package. Build them with the matching source toolchain.
+Both use the same SQLite query package. Keep the bundled compiler, runtime
+and standard library together and install the host SQLite library.
 
 For a writable loopback example, build [userd](examples/userd/README.md) and
 [userctl](examples/userctl/README.md) from current source. Use synthetic data
@@ -87,23 +88,24 @@ See the [toolchain requirements and local results](docs/design/sunbit-0.1-worklo
 ### Try a Sunbit candidate
 
 Sunbit has entered the 0.1 series. Fresh source builds report `0.1.0`.
-Sign in to GitHub to download the verified candidate [`snapshot-6196c60`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281).
+Sign in to GitHub to download the verified candidate [`snapshot-bf7427e`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024).
 From the unpacked directory, run `python3 -I -B test/registry_release.py`
 (`python` on Windows) to try the [Git registry drill](docs/packages.md#running-the-packaged-registry-drill)
 with temporary keys and local repositories.
 Use `bit doc --std path` to explore the bundled standard library offline.
 `bit test --json` keeps the format 1 report. For a machine-readable distinction
 between a timeout and exit code 124, use `bit test --timeout-ms 5000 --json=2`
-with a format 2 reader. The bundled `projtest` reads format 1.
+with a format 2 reader. The bundled [`projtest`](examples/projtest/README.md)
+uses format 1 by default and requests format 2 with `--file-timeout-ms`.
 Use [`bit vendor --locked`](docs/packages.md#exporting-locked-sources) to
 export the dependencies of a locked project. Copy the project, including
 `bit.lock` and `vendor/`, to the receiving machine. Run `bit check --vendored`
 and keep `--vendored` on subsequent build and test commands.
-[Archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-6196c60-四平台验收)
-cover all four targets. To roll back to [`snapshot-69be123`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49485985590),
-restore its compiler, runtime and standard library together. Both candidates
-ship the same standard modules. Keep the original project sources and lock
-when trying a dependency upgrade.
+[Archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-bf7427e-四平台验收)
+cover all four targets. To roll back to [`snapshot-6196c60`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281),
+restore its compiler, runtime and standard library together. Keep the original
+project sources and lock. Retain the newer toolchain for `logstore` and
+`logstored`, which need `file::identity` and `io::wait_thread` respectively.
 
 Projects pinned to source that still uses `own` can use `snapshot-da4dbf1`
 with its bundled standard library. Keep a copy of the original lock when migrating

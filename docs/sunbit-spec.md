@@ -6,9 +6,9 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 同时通过源码 CI 和四平台下载件验收的首个 `linear` 工具链为 `snapshot-80ce965`。[候选与逐平台摘要](design/sunbit-project-packages.md#snapshot-80ce965-四平台候选验收)
 
-Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-6196c60`](design/sunbit-v1-review.md#snapshot-6196c60-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
+Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-bf7427e`](design/sunbit-v1-review.md#snapshot-bf7427e-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
 
-从源码使用 `logstore` 和 `logstored` 时，编译器、运行时和标准库须配套。`snapshot-6196c60` 缺少 `file::identity` 和 `io::wait_thread`。新版 `projtest` 可向该候选的 `bit test` 请求格式 2，旧版 `projtest` 仍按格式 1 工作。[各项能力的源码起点和回退验证](design/sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)
+`snapshot-bf7427e` 首次随包提供 `logstore`、`logstored` 和支持两级时限的 `projtest`。前两个工程需配套的编译器、运行时和标准库。回退到 `snapshot-6196c60` 会缺少 `file::identity` 和 `io::wait_thread`。新版 `projtest` 可向两版的 `bit test` 请求格式 2，旧版 `projtest` 仍按格式 1 工作。[各项能力的源码起点和回退验证](design/sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)
 
 [可写服务与独立客户端](design/sunbit-0.1-workloads.md#可写服务与独立客户端)从源码构建。`userd` 的常驻工作线程需要 `aba92d20` 引入的 `io::notify_progress`、`io::wait_progress` 和配套运行时。本批运行时标识为 `fc8df77b0efe`。`userctl` 无需这两个接口。升级或回退时请成套切换工具链，保留原工程和锁文件。当前已验收的下载件尚未包含这两个工程。
 

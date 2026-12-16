@@ -78,11 +78,11 @@ The projects and their local Git repositories are disposable.
 To replay a new run, download its artifacts into `dist/` with the directories
 merged. Set `VERSION` to the candidate name, `TARGET` to the matching host
 platform and `PREVIOUS` to the pinned older toolchain archive outside `dist/`.
-For SUNB-109, use the accepted SUNB-95 archive for the same CPU and OS as
-`PREVIOUS`. This comparison needs its original `logstore` and `logstored`
-projects. Until that archive is pinned, omit `--previous-archive` and
-`--countd-baseline` for a candidate-only check. This leaves rollback unverified.
-For SUNB-95, use `snapshot-6196c60` as `PREVIOUS`.
+For SUNB-109, use [`snapshot-bf7427e`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024)
+for the same CPU and OS as `PREVIOUS`. This comparison needs its original
+`logstore` and `logstored` projects. Omitting `--previous-archive` and
+`--countd-baseline` runs a candidate-only check and leaves rollback unverified.
+To replay SUNB-95 (`snapshot-bf7427e`), use `snapshot-6196c60` as `PREVIOUS`.
 To replay SUNB-82 (`snapshot-6196c60`), use `snapshot-69be123` as `PREVIOUS`.
 To replay SUNB-72 (`snapshot-69be123`), use `snapshot-54c07c9` as `PREVIOUS`.
 To replay SUNB-63 (`snapshot-54c07c9`), use `snapshot-039c79b` as `PREVIOUS`.

@@ -2,7 +2,7 @@
 
 2026-12-09，维护者在 [Multica SUNB-12](https://multica.ai/sunbit/issues/01a25588-dccb-7991-906a-d3d2be2ec6c7) 的四平台验收通过后决定进入 **0.1**，暂不进入 v1 稳定化。维护者希望等 Sunbit 足以承担完整的开发需求后再评议 v1。CLI、解析器和文件处理是 0.1 已有证据的起点，不作为缩小 v1 目标的决定。
 
-源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前通过四平台验收的候选为 [`snapshot-6196c60`](#snapshot-6196c60-四平台验收)。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
+源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前通过四平台验收的候选为 [`snapshot-bf7427e`](#snapshot-bf7427e-四平台验收)。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
 
 | 范围 | 本轮可复验的行为 | 需要维护者界定的边界 |
 | --- | --- | --- |
@@ -28,9 +28,40 @@
 
 ### logstore 本地升级和回退
 
-2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 使用 Apple Clang 21.0.0 构建 `local-e1967480`，清空编译时标准库和 TinyCC 路径，关闭预选内建包。macOS arm64 和 x64（Rosetta）分别解包后，核对了 48 个输入文件、异步后端和程序架构。与下节固定的 C10 原版归档交叉重建 `logq`、`packidx`、`projtest`，三阶段输出和原锁一致。C10 未包含 `logstored`，也无法编译当前服务源码。要继续使用这个服务须保留新工具链，详见[版本要求和本地测量](sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)。
+2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 使用 Apple Clang 21.0.0 构建 `local-e1967480`，清空编译时标准库和 TinyCC 路径，关闭预选内建包。macOS arm64 和 x64（Rosetta）分别解包后，核对了 48 个输入文件、异步后端和程序架构。与原始 C10 归档交叉重建 `logq`、`packidx`、`projtest`，三阶段输出和原锁一致。C10 未包含 `logstored`，也无法编译当前服务源码。要继续使用这个服务须保留新工具链，详见[版本要求和本地测量](sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)。
 
-两个目标的本地包均通过 CLI、JSON 与 LSP 诊断、两级超时及 JIT 与原生 `-O0`、`-O2` 的服务测试。每组对照 11 次计数，8 份锁保持不变。以上只记录本地预检。托管 CI、四平台全内建包和下载摘要通过后再切换候选及回退基线。
+两个目标的本地包均通过 CLI、JSON 与 LSP 诊断、两级超时及 JIT 与原生 `-O0`、`-O2` 的服务测试。每组对照 11 次计数，8 份锁保持不变。以上只记录本地预检。托管结果及下载件摘要见下文。
+
+## snapshot-bf7427e 四平台验收
+
+2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · [源码 bf7427ee](https://github.com/gfushilu07-arch/sunbit/commit/bf7427eea66b8128cee34944a5f264e789111975) · [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765029732) · [候选归档和 SHA256SUMS](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024)
+
+同一提交通过五项源码检查、四项平台构建及解包检查、一次汇总校验和四项工程验收。工作流跳过正式发布。对照工具链为 [`snapshot-6196c60`](#snapshot-6196c60-四平台验收)。本次运行时标识为 `c5cb2536196b`。标准库仍有 29 个模块，公开声明从 839 条增加至 848 条。
+
+下载后逐一核对 GitHub 六个产物的提交、大小和外层摘要，再核对八件下载和跨平台交接文件。`SHA256SUMS` 本身的 SHA-256 为 `ece09922ba43f911e9f66c96203643bd411ffb0db799611f57253874946e4fb1`。各包的 `bit`、`goose`、`logq`、`packidx` 均符合目标架构，独立 `logq` 与包内副本一致。每个包核对 84 个构建与复验输入。扩大到说明、工具和其他示例后，每包共核对 281 个与提交逐字节一致的文件。
+
+| 目标 | C 编译器 | SQLite 版本整数 | 工具链归档 SHA-256 | 平台日志 |
+| --- | --- | --- | --- | --- |
+| windows-x64 | MSVC 19.44.35230.0 | 3053004 | `aedd96341b6dd32c4bdc1df72ee4e9fa8ba573a75da486b1424a1d0291520c17` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024/job/153309212756) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024/job/153326248900) |
+| linux-x64 | GNU 11.4.0 | 3037002 | `4e1f8b0ab947c8c532d73c9b6f87d7bafef663dc9a1fc65f2b87819dbc06c8ac` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024/job/153309213115) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024/job/153326248967) |
+| macos-arm64 | AppleClang 17.0.0.17000013 | 3043002 | `9ef2130e6591621549336ab4e62cea5784ff3aa4ef2fc6fee2f9e2036b9efdb6` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024/job/153319110070) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024/job/153326248884) |
+| macos-x64 | AppleClang 17.0.0.17000013 | 3043002 | `3cd2ed70bbf5a78dbf2a05c91874ed789eca183dbd4022f869d72d618d2dc507` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024/job/153309213243) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024/job/153326248828) |
+
+<details>
+<summary>独立 logq 下载件的 SHA-256</summary>
+
+```text
+2c71f0faa88a5d5999be7f7718b06c35aeb13cdbc3c7669da89a40693c5d0cca  logq-snapshot-bf7427e-windows-x64.exe
+9fcf77e1971b3e48fd4313cb6e16b36e1e351207ca09dc08d0567eff06b95a19  logq-snapshot-bf7427e-linux-x64
+1c03117b2b7c4b726344d7e29c9906e1765ef0b03b52f92a511f5d6cd84fae2e  logq-snapshot-bf7427e-macos-arm64
+21186a5ff135ae5bb30751ab30a29647084bd9939641ec5f95023dc6bfc773ad  logq-snapshot-bf7427e-macos-x64
+```
+
+</details>
+
+四个平台均用 C10 原配的 `projtest` 工程按旧版、新版、旧版重建。原源码、锁和默认的格式 1 报告不变。两版编译器均能向新版工具提供格式 2。逐文件时限、工程总时限和程序主动退出 124 可区分。19 个线程复制错误及修正例在 CLI、JSON 和 LSP 下通过。各平台的 JIT、原生在 `-O0` 和 `-O2` 下每组完成 11 次只读计数对照，8 份锁不变。[应用与工具的最低版本](sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)
+
+首轮 [b90e0194](https://github.com/gfushilu07-arch/sunbit/actions/runs/49763917965) 沿用了旧版线程参数第 1 列的预期。修正为参数名所在的第 18 列后，四个目标均通过 9 个位置检查和 7 个程序。新提交首次分配 macOS arm64 执行器失败，同一运行只重试失败作业和后续检查。托管 macOS x64 跳过样例 27 至 31。同一下载件在 Apple Silicon 的 Rosetta 下补跑 33 个样例，JIT 和原生全部通过，五个补测程序的架构均为 x86_64。Windows 未强制硬件 GPU。
 
 ## snapshot-6196c60 四平台验收
 

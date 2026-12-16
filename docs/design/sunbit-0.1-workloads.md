@@ -4,14 +4,15 @@
 
 ## 源码与下载件的能力对照
 
-2026-12-15 · [SUNB-82](https://multica.ai/sunbit/issues/01a26eb8-a2d6-7d28-8fdf-27f37f62ad5d) · 当前候选为 [`snapshot-6196c60`](sunbit-v1-review.md#snapshot-6196c60-四平台验收)，回退版本为 [`snapshot-69be123`](sunbit-v1-review.md#snapshot-69be123-四平台验收)。本轮增加随包演练并修复旧版 Git 的副本校验。编译器、运行时、标准库与示例源码保持不变。
+2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 当前候选为 [`snapshot-bf7427e`](sunbit-v1-review.md#snapshot-bf7427e-四平台验收)，回退版本为 [`snapshot-6196c60`](sunbit-v1-review.md#snapshot-6196c60-四平台验收)。
 
-| 场景 | [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498893703) | [四平台候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281) | 使用边界 |
+| 场景 | [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765029732) | [四平台候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024) | 使用边界 |
 | --- | --- | --- | --- |
 | 建库与接口查询 | 检查建库、测试、CLI 和 LSP 的结果 | 在仓库外运行 `bit init --lib`，两个路径工程和一个锁定 Git 修订的工程使用同一库。可离线查询标准库、本工程、依赖和交接目录 | 已做自动试用，尚无独立团队长期维护的证据 |
 | SQLite 升级 | 验证两个应用从空缓存取得固定修订并执行事务 | 旧版生成原锁。精确版本保持 1.4.0，显式放宽范围后采纳 1.4.1，拒绝改变空 BLOB 语义的 1.6.0。恢复原锁后两版均可离线测试 | 版本号来自测试索引。真实升级应保留应用自己的数据语义测试 |
 | 路径与网络取数 | 对照路径操作、TCP 分块收发、URL 解析及 HTTPS 回环 | 带 TLS 后端时，每平台的 JIT、原生在 `-O0` 和 `-O2` 各通过 27 个 HTTPS 用例。无后端时，URL 解析可独立运行，`getjson` 明确报告缺库 | TLS 库需另行构建。回环结果不覆盖公网部署、代理或长期可用性 |
-| 工程回退 | 检查同版对照、损坏归档和错误诊断会被拒绝 | 两版各有 29 个标准模块、839 条公开声明。`logq`、`packidx`、`countd`、`urlresolve` 和 `getjson` 经升级与回退均保留原锁 | 保留旧工具链和原工程。依赖升级后须另验数据兼容性 |
+| 只读 HTTP 查询 | 核对线程诊断、SQLite 事务和等待逻辑 | `logstore` 和 `logstored` 在 JIT 与原生的两档优化下每组核对 11 次计数，覆盖争用、超时、过载和重启 | 只监听回环地址，需要系统 SQLite |
+| 工程回退 | 检查同版对照、损坏归档和错误诊断会被拒绝 | 标准库保持 29 个模块，公开声明从 839 条增加至 848 条。`logq`、`packidx`、`projtest`、`countd`、`urlresolve` 和 `getjson` 经升级与回退均保留原锁 | 保留旧工具链和原工程。依赖升级后须另验数据兼容性 |
 | Git 包索引 | 在隔离 Git 仓库覆盖签名投稿、查包和按锁离线重建 | [随包演练](sunbit-registry-delivery.md#四平台候选复验)通过镜像切换、撤回后按锁冷取和断网重建。每个平台五种来源、三个阶段，清单、锁与交付文件保持不变 | 仅使用临时回环服务。索引和两个副本只保存元数据，未开通公共站点 |
 
 0.1 可继续用于这些场景的试用。是否扩大生产范围仍需考察 [SUNB-41 连续运行结果](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd)、实际下游需求和[稳定接口的维护范围](sunbit-v1-review.md#与-rust-对照优先补什么)。本次验收不改变 v1 决策。
@@ -28,7 +29,7 @@
 
 在解包目录执行 `python3 -I -B test/user_packages.py --exe ./bit`。需要 Python、Git、原生 C 工具链和系统 SQLite。脚本在不同缓存建立三个锁定到本地 Git 修订的工程，移走作者仓库后检查编译、测试、文档和定义跳转。服务只监听 IPv4 回环地址，无鉴权或入站 TLS。请使用虚构资料和临时数据库。工作线程遇到底层调用长期阻塞时，停机仍可能等待。[同机短测与适用范围](../../bench/userd/README.md)
 
-本地解包覆盖 Windows x64、Linux x64（Ubuntu 22.04，WSL）、macOS arm64 和 macOS x64（Rosetta）。每个目标按原锁重建客户端和服务，另在 JIT 与原生模式下各运行 14 组 HTTP 对照，检查冲突、过载、取消、提交后丢失响应及重启。上批工具链在 Windows 和 Linux 用 `b90e0194` 构建，在 macOS 用 `e1967480` 构建，两者的编译器、标准库和示例源码相同，运行时均为 `c5cb2536196b`。使用上批原工程，按旧版、本批、旧版依次离线构建，`logstore` 和 `logstored` 每次均查得 2，锁文件与数据库副本字节保持不变。托管候选需在 [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) 下载件通过验收后按[复验步骤](../testing.md#running-the-suite)另行验证。
+本地解包覆盖 Windows x64、Linux x64（Ubuntu 22.04，WSL）、macOS arm64 和 macOS x64（Rosetta）。每个目标按原锁重建客户端和服务，另在 JIT 与原生模式下各运行 14 组 HTTP 对照，检查冲突、过载、取消、提交后丢失响应及重启。上批工具链在 Windows 和 Linux 用 `b90e0194` 构建，在 macOS 用 `e1967480` 构建，两者的编译器、标准库和示例源码相同，运行时均为 `c5cb2536196b`。使用上批原工程，按旧版、本批、旧版依次离线构建，`logstore` 和 `logstored` 每次均查得 2，锁文件与数据库副本字节保持不变。托管候选的回退检查使用 `snapshot-bf7427e` 的原始工程。[复验步骤](../testing.md#running-the-suite)
 
 在 macOS 两份完整归档中，`bit toolchain` 均列出 physics、gfx、audio、ui。隔离原构建目录和预选包缓存后，每份归档核对了 151 项构建输入，按原锁重建三个消费工程，33 个示例均通过 JIT 和原生运行。客户端复验使用 `229a3881` 的测试脚本，逐次比对首次请求、重试和重定向的绝对截止时间，再独立检查超时后的连接关闭。此脚本从源码仓库运行。
 
@@ -36,7 +37,7 @@ SUNB-109 复审时，给 macOS arm64 包换入 x64 的 `sunbit-io.a` 或 Linux �
 
 ### logstore 与测试工具的版本要求
 
-2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 对照包为上表的 C10。以下使用源码 `e1967480` 的本地 Release 构建，未启用全部预选包。四平台候选尚待验收。单独复制新标准库文件到 C10 无法补齐运行时支持。
+2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 首个验收通过的下载件为 [`snapshot-bf7427e`](sunbit-v1-review.md#snapshot-bf7427e-四平台验收)，对照包 C10 为 `snapshot-6196c60`。下文的本地测量使用源码 `e1967480`，未启用全部预选包。单独复制新标准库文件到 C10 无法补齐运行时支持。
 
 | 能力 | C10 的适用范围 | 本批实现和复验入口 |
 | --- | --- | --- |
@@ -105,7 +106,7 @@ macOS arm64 上，29 个标准库模块保留原有 839 条公开声明，新增
 
 ## logstored 的只读查询
 
-2026-12-16 · [SUNB-94](https://multica.ai/sunbit/issues/01a278bc-770b-77f7-972e-adc42c3370f3) · 此处记录本地源码复验。上表的 `snapshot-6196c60` 尚未包含本批应用。
+2026-12-16 · [SUNB-94](https://multica.ai/sunbit/issues/01a278bc-770b-77f7-972e-adc42c3370f3) · 此处记录本地源码复验。旧版 `snapshot-6196c60` 未包含这两个工程。
 
 [导入命令](../../examples/logstore/README.md)和[本机 HTTP 服务](../../examples/logstored/README.md)在独立工程中使用同一份 logstore 路径包。CLI 保持原来的遇锁立即返回行为。服务沿用 [countd 的四个处理名额](countd-bounded-concurrency.md)和[工作线程完成通知](sunbit-thread-wait.md)。标准库无需了解 SQLite。新增的锁等待选项只存在于查询包。路由、并发预算、请求期限及停机策略由应用负责。
 
