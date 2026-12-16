@@ -3119,7 +3119,8 @@ inline void TypeCheck::CheckExternSpec(FnSpec *spec) {
         !(ast.IsTaskModule(sf->line.fileidx) && sf->cname == "gs_io_park") &&
         !(FileFunction(sf) && sf->cname == "gs_io_open_take"))
         Error(sf->line, "the asynchronous I/O driver is private");
-    if ((sf->cname.starts_with("gs_file_reader_") || sf->cname == "gs_file_errno_kind") && !FileFunction(sf))
+    if ((sf->cname.starts_with("gs_file_reader_") || sf->cname == "gs_file_errno_kind" ||
+         sf->cname == "gs_file_identity") && !FileFunction(sf))
         Error(sf->line, "the native file resource bridge is private");
     if (sf->cname.starts_with("gs_task_") && !ast.IsTaskModule(sf->line.fileidx))
         Error(sf->line, "the task executor driver is private");
