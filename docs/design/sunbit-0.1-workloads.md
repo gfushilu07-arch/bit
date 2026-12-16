@@ -4,22 +4,25 @@
 
 ## 源码与下载件的能力对照
 
-2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 当前候选为 [`snapshot-bf7427e`](sunbit-v1-review.md#snapshot-bf7427e-四平台验收)，回退版本为 [`snapshot-6196c60`](sunbit-v1-review.md#snapshot-6196c60-四平台验收)。
+2026-12-16 · [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb) · 当前候选为 [`snapshot-949caaa`](sunbit-v1-review.md#snapshot-949caaa-四平台验收)，回退版本为 [`snapshot-bf7427e`](sunbit-v1-review.md#snapshot-bf7427e-四平台验收)。
 
-| 场景 | [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765029732) | [四平台候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024) | 使用边界 |
+| 场景 | [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690666) | [四平台候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542) | 使用边界 |
 | --- | --- | --- | --- |
 | 建库与接口查询 | 检查建库、测试、CLI 和 LSP 的结果 | 在仓库外运行 `bit init --lib`，两个路径工程和一个锁定 Git 修订的工程使用同一库。可离线查询标准库、本工程、依赖和交接目录 | 已做自动试用，尚无独立团队长期维护的证据 |
 | SQLite 升级 | 验证两个应用从空缓存取得固定修订并执行事务 | 旧版生成原锁。精确版本保持 1.4.0，显式放宽范围后采纳 1.4.1，拒绝改变空 BLOB 语义的 1.6.0。恢复原锁后两版均可离线测试 | 版本号来自测试索引。真实升级应保留应用自己的数据语义测试 |
 | 路径与网络取数 | 对照路径操作、TCP 分块收发、URL 解析及 HTTPS 回环 | 带 TLS 后端时，每平台的 JIT、原生在 `-O0` 和 `-O2` 各通过 27 个 HTTPS 用例。无后端时，URL 解析可独立运行，`getjson` 明确报告缺库 | TLS 库需另行构建。回环结果不覆盖公网部署、代理或长期可用性 |
 | 只读 HTTP 查询 | 核对线程诊断、SQLite 事务和等待逻辑 | `logstore` 和 `logstored` 在 JIT 与原生的两档优化下每组核对 11 次计数，覆盖争用、超时、过载和重启 | 只监听回环地址，需要系统 SQLite |
-| 工程回退 | 检查同版对照、损坏归档和错误诊断会被拒绝 | 标准库保持 29 个模块，公开声明从 839 条增加至 848 条。`logq`、`packidx`、`projtest`、`countd`、`urlresolve` 和 `getjson` 经升级与回退均保留原锁 | 保留旧工具链和原工程。依赖升级后须另验数据兼容性 |
+| 可写 REST 服务 | 检查请求解析、常驻线程、事务、过载、取消和重启 | 移走源码仓库后离线重建服务、客户端和探测程序。JIT 和原生各通过 14 组 HTTP 对照 | 仅 IPv4 回环，使用合成数据，无身份认证 |
+| 工程回退 | 检查同版对照、损坏归档和错误诊断会被拒绝 | 标准库保持 29 个模块，公开声明从 848 条增加至 850 条。`logq`、`packidx`、`projtest`、`countd`、`urlresolve` 和 `getjson` 经升级与回退均保留原锁 | 保留旧工具链和原工程。依赖升级后须另验数据兼容性 |
 | Git 包索引 | 在隔离 Git 仓库覆盖签名投稿、查包和按锁离线重建 | [随包演练](sunbit-registry-delivery.md#四平台候选复验)通过镜像切换、撤回后按锁冷取和断网重建。每个平台五种来源、三个阶段，清单、锁与交付文件保持不变 | 仅使用临时回环服务。索引和两个副本只保存元数据，未开通公共站点 |
 
 0.1 可继续用于这些场景的试用。是否扩大生产范围仍需考察 [SUNB-41 连续运行结果](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd)、实际下游需求和[稳定接口的维护范围](sunbit-v1-review.md#与-rust-对照优先补什么)。本次验收不改变 v1 决策。
 
 ### 可写服务与独立客户端
 
-2026-12-16 · [SUNB-96](https://multica.ai/sunbit/issues/01a27d37-bedb-7687-907f-e3dde250eb42) · [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb)。四平台本地构建使用 `421544c0` 的应用源码，关闭预选包，随包加入本轮的复验脚本。macOS 两种架构另用 `4687e068` 验证了全部预选包。上表的候选仍为最近一次通过托管验收的版本。
+2026-12-16 · [SUNB-96](https://multica.ai/sunbit/issues/01a27d37-bedb-7687-907f-e3dde250eb42) · [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb)。首次随包验收通过的版本为 [`snapshot-949caaa`](sunbit-v1-review.md#snapshot-949caaa-四平台验收)。四个平台均从原锁重建服务和客户端，并用 D07 原有的 CLI 和 HTTP 服务复核同一数据库。升级前、升级后、回退后两种查询都返回 2，锁与数据库副本逐字节不变。
+
+此前四平台本地构建使用 `421544c0` 的应用源码，关闭预选包，随包加入本轮的复验脚本。macOS 两种架构另用 `4687e068` 验证了全部预选包。
 
 | 使用场景 | 工具链和依赖 | 实测结果 |
 | --- | --- | --- |
@@ -33,7 +36,7 @@
 
 在 macOS 两份完整归档中，`bit toolchain` 均列出 physics、gfx、audio、ui。隔离原构建目录和预选包缓存后，每份归档核对了 151 项构建输入，按原锁重建三个消费工程，33 个示例均通过 JIT 和原生运行。客户端复验使用 `229a3881` 的测试脚本，逐次比对首次请求、重试和重定向的绝对截止时间，再独立检查超时后的连接关闭。此脚本从源码仓库运行。
 
-SUNB-109 复审时，给 macOS arm64 包换入 x64 的 `sunbit-io.a` 或 Linux 的任一链接参数文件并重新计算摘要，旧清单检查均会通过。[归档检查](../../test/release_inventory.py)现逐个核对静态库内目标文件的格式和架构，并按系统检查两份链接参数的内容与顺序。三种混包均已被拒绝。核对架构只能识别平台错配，同架构文件的来源还需对照构建作业记录的摘要，并在目标系统实际链接和运行。
+SUNB-109 复审时，给 macOS arm64 包换入 x64 的 `sunbit-io.a` 或 Linux 的任一链接参数文件并重新计算摘要，旧清单检查均会通过。[归档检查](../../test/release_inventory.py)现逐个核对静态库内目标文件的名称、唯一性、格式和架构，并按系统检查两份链接参数的内容与顺序。Linux x64 必须包含 37 个目标文件，其余三个目标各 39 个。三种混包均已被拒绝。核对架构只能识别平台错配，同架构文件的来源还需对照构建作业记录的摘要，并在目标系统实际链接和运行。
 
 ### logstore 与测试工具的版本要求
 

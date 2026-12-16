@@ -75,20 +75,20 @@ and a [read-only loopback HTTP service](examples/logstored/README.md).
 Both use the same SQLite query package. Keep the bundled compiler, runtime
 and standard library together and install the host SQLite library.
 
-For a writable loopback example, build [userd](examples/userd/README.md) and
-[userctl](examples/userctl/README.md) from current source. Use synthetic data
+The first candidate with the writable loopback server [userd](examples/userd/README.md)
+and client [userctl](examples/userctl/README.md) is `snapshot-949caaa`. Use synthetic data
 and a new database. Any local client can change records. The server needs
 system SQLite and the matching runtime with `io::wait_progress`.
 From an unpacked build containing these projects, run
 `python3 -I -B test/user_packages.py --exe ./bit` (Windows uses `python` and
 `.\bit.exe`). The drill uses local Git repositories, a C compiler and temporary
 databases. It checks concurrent edits, lost responses, shutdown and recovery.
-See the [toolchain requirements and local results](docs/design/sunbit-0.1-workloads.md#可写服务与独立客户端).
+See the [toolchain requirements and four-platform results](docs/design/sunbit-0.1-workloads.md#可写服务与独立客户端).
 
 ### Try a Sunbit candidate
 
 Sunbit has entered the 0.1 series. Fresh source builds report `0.1.0`.
-Sign in to GitHub to download the verified candidate [`snapshot-bf7427e`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024).
+Sign in to GitHub to download the verified candidate [`snapshot-949caaa`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542).
 From the unpacked directory, run `python3 -I -B test/registry_release.py`
 (`python` on Windows) to try the [Git registry drill](docs/packages.md#running-the-packaged-registry-drill)
 with temporary keys and local repositories.
@@ -101,11 +101,12 @@ Use [`bit vendor --locked`](docs/packages.md#exporting-locked-sources) to
 export the dependencies of a locked project. Copy the project, including
 `bit.lock` and `vendor/`, to the receiving machine. Run `bit check --vendored`
 and keep `--vendored` on subsequent build and test commands.
-[Archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-bf7427e-四平台验收)
-cover all four targets. To roll back to [`snapshot-6196c60`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281),
+[Archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-949caaa-四平台验收)
+cover all four targets. To roll back to [`snapshot-bf7427e`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024),
 restore its compiler, runtime and standard library together. Keep the original
-project sources and lock. Retain the newer toolchain for `logstore` and
-`logstored`, which need `file::identity` and `io::wait_thread` respectively.
+project sources and lock. The older toolchain runs its original `logstore`
+and `logstored` projects. Keep the newer toolchain for `userd`, which uses
+`io::notify_progress` and `io::wait_progress`.
 
 Projects pinned to source that still uses `own` can use `snapshot-da4dbf1`
 with its bundled standard library. Keep a copy of the original lock when migrating

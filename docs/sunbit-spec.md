@@ -6,11 +6,11 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 同时通过源码 CI 和四平台下载件验收的首个 `linear` 工具链为 `snapshot-80ce965`。[候选与逐平台摘要](design/sunbit-project-packages.md#snapshot-80ce965-四平台候选验收)
 
-Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-bf7427e`](design/sunbit-v1-review.md#snapshot-bf7427e-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
+Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-949caaa`](design/sunbit-v1-review.md#snapshot-949caaa-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
 
 `snapshot-bf7427e` 首次随包提供 `logstore`、`logstored` 和支持两级时限的 `projtest`。前两个工程需配套的编译器、运行时和标准库。回退到 `snapshot-6196c60` 会缺少 `file::identity` 和 `io::wait_thread`。新版 `projtest` 可向两版的 `bit test` 请求格式 2，旧版 `projtest` 仍按格式 1 工作。[各项能力的源码起点和回退验证](design/sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)
 
-[可写服务与独立客户端](design/sunbit-0.1-workloads.md#可写服务与独立客户端)从源码构建。`userd` 的常驻工作线程需要 `aba92d20` 引入的 `io::notify_progress`、`io::wait_progress` 和配套运行时。本批运行时标识为 `fc8df77b0efe`。`userctl` 无需这两个接口。升级或回退时请成套切换工具链，保留原工程和锁文件。当前已验收的下载件尚未包含这两个工程。
+`snapshot-949caaa` 首次随包提供[可写服务与独立客户端](design/sunbit-0.1-workloads.md#可写服务与独立客户端)。`userd` 的常驻工作线程需要 `aba92d20` 引入的 `io::notify_progress`、`io::wait_progress` 和配套运行时。本批运行时标识为 `fc8df77b0efe`。`userctl` 无需这两个接口。回退至 `snapshot-bf7427e` 时请成套切换工具链，保留原工程和锁文件。四个平台都验证了旧版 `logstore` 和 `logstored`，继续使用 `userd` 则须保留新版。该服务仅适合用合成数据在本机回环地址试用，无身份认证。
 
 [源码与下载件的能力对照](design/sunbit-0.1-workloads.md#源码与下载件的能力对照)列出相对 `snapshot-039c79b` 新增的具名返回借用检查、受管子进程、同步读取结果和 SQLite 作用域规则。工程测试默认仍可使用 `--json` 生成格式 1 报告。逐文件超时的机器可读结果要求显式选择 [`--json=2`](packages.md#reading-a-json-test-report)。[升级与回退边界](design/sunbit-v1-review.md#源码升级与回退边界)
 

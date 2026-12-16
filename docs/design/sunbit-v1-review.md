@@ -2,7 +2,7 @@
 
 2026-12-09，维护者在 [Multica SUNB-12](https://multica.ai/sunbit/issues/01a25588-dccb-7991-906a-d3d2be2ec6c7) 的四平台验收通过后决定进入 **0.1**，暂不进入 v1 稳定化。维护者希望等 Sunbit 足以承担完整的开发需求后再评议 v1。CLI、解析器和文件处理是 0.1 已有证据的起点，不作为缩小 v1 目标的决定。
 
-源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前通过四平台验收的候选为 [`snapshot-bf7427e`](#snapshot-bf7427e-四平台验收)。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
+源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前通过四平台验收的候选为 [`snapshot-949caaa`](#snapshot-949caaa-四平台验收)。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
 
 | 范围 | 本轮可复验的行为 | 需要维护者界定的边界 |
 | --- | --- | --- |
@@ -31,6 +31,39 @@
 2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 使用 Apple Clang 21.0.0 构建 `local-e1967480`，清空编译时标准库和 TinyCC 路径，关闭预选内建包。macOS arm64 和 x64（Rosetta）分别解包后，核对了 48 个输入文件、异步后端和程序架构。与原始 C10 归档交叉重建 `logq`、`packidx`、`projtest`，三阶段输出和原锁一致。C10 未包含 `logstored`，也无法编译当前服务源码。要继续使用这个服务须保留新工具链，详见[版本要求和本地测量](sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)。
 
 两个目标的本地包均通过 CLI、JSON 与 LSP 诊断、两级超时及 JIT 与原生 `-O0`、`-O2` 的服务测试。每组对照 11 次计数，8 份锁保持不变。以上只记录本地预检。托管结果及下载件摘要见下文。
+
+## snapshot-949caaa 四平台验收
+
+2026-12-16 · [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb) · [源码 949caaaf](https://github.com/gfushilu07-arch/sunbit/commit/949caaaf2a53e3ff7f793099e0c75a2fe34d0235) · [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690666) · [候选归档和 SHA256SUMS](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542)
+
+同一提交通过五项源码检查、四项平台构建及解包检查、一次汇总校验和四项工程验收。工作流跳过正式发布。对照工具链为 [`snapshot-bf7427e`](#snapshot-bf7427e-四平台验收)。本次运行时标识为 `fc8df77b0efe`。标准库仍有 29 个模块，公开声明从 848 条增加至 850 条。
+
+下载后逐一核对 GitHub 六个产物的提交、大小和外层摘要，再核对八件下载和跨平台交接文件。`SHA256SUMS` 本身的 SHA-256 为 `2e9832fcdfea9e3593a4f4010b211f81acf01afe2d72d82dd8f35c89d8278984`。各包的 `bit`、`goose`、`logq`、`packidx` 均符合目标架构，独立 `logq` 与包内副本一致。每个包核对 151 个构建与复验输入。扩大到说明、工具和其他示例后，每包共核对 342 个与提交逐字节一致的文件。
+
+| 目标 | C 编译器 | SQLite 版本整数 | 工具链归档 SHA-256 | 平台日志 |
+| --- | --- | --- | --- | --- |
+| windows-x64 | MSVC 19.44.35230.0 | 3053004 | `a7153b8a834dfd02435a011284d3f6dd0e2c61ee89253d1e6526fcf355fe8ea0` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542/job/153338694550) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542/job/153363422515) |
+| linux-x64 | GNU 11.4.0 | 3037002 | `5d2ba1d5cb99ec9f076bc2a3ef3d3283ec1e2d63c144f1a87a885cc5e7947d47` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542/job/153338694666) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542/job/153363422275) |
+| macos-arm64 | AppleClang 17.0.0.17000013 | 3043002 | `ecabeb89cc5950d0ccd3370d58fb718a049b9e110d699c4e6b16f485124399c0` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542/job/153353868198) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542/job/153363422361) |
+| macos-x64 | AppleClang 17.0.0.17000013 | 3043002 | `52726a0fdb5abc5f865736e868be1c756046384e4785e27cde8451d8e07eacd5` | [解包](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542/job/153338694696) · [工程与回退](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542/job/153363422323) |
+
+<details>
+<summary>独立 logq 下载件的 SHA-256</summary>
+
+```text
+58002a7f833a8936385933192f4745261fa54b43ab59fffe09c9afc853669a2b  logq-snapshot-949caaa-windows-x64.exe
+4eebba6bf52e8614126d8b9064fcd9334b4d145a8583340fd57fa432e61fd1ff  logq-snapshot-949caaa-linux-x64
+af87d5fd93d7f383c8e5d354ff77864d720eae549a6b67a5ff47e98192a21c5c  logq-snapshot-949caaa-macos-arm64
+7fe3806aba079fd9a566db0dcb7d43f309f1c55ac6ca042ff4670b5835d65896  logq-snapshot-949caaa-macos-x64
+```
+
+</details>
+
+每个平台都在仓库外按原锁重建 `userd` 和 `userctl`。把包源码仓库移走后，服务、客户端和独立探测程序仍可离线检查、测试、查文档、跳转定义和构建。JIT 和原生模式各通过 14 组 HTTP 对照，核对 JSON 字节、写冲突、过载、响应丢失、停机和重启。明文及 TLS 客户端另在 JIT、原生的 `-O0` 和 `-O2` 上验证。TLS 后端需要单独构建。可写服务仅用于本机回环和合成数据。[使用方法与限制](sunbit-0.1-workloads.md#可写服务与独立客户端)
+
+使用 `snapshot-bf7427e` 原配的查询工程，按旧版、本批、旧版依次重建。四个平台每一阶段的 `logstore` 和 `logstored` 均查得 2，原始工程、锁文件和数据库副本字节不变。旧版缺少运行 `userd` 所需的两个进度通知接口。保留 `snapshot-949caaa` 才能继续运行这个服务。
+
+macOS arm64 首次未分配到构建机器，在同一提交和运行上重试失败作业后通过。托管 macOS x64 跳过样例 27 至 31，下载同一归档后在 Rosetta 下补测，33 个样例均通过 JIT 和原生执行，五个补测程序的架构均为 x86_64。Windows 未强制硬件 GPU。
 
 ## snapshot-bf7427e 四平台验收
 
