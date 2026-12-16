@@ -70,6 +70,9 @@ covers creating a project, running its tests and building the verifier offline.
 
 The [countd service](examples/countd/README.md) shows how to build a standalone loopback TCP server, cancel a stalled request, and keep serving. Its [countctl client](examples/countctl/README.md) sends a binary file and verifies the reply.
 The [dbtables client](examples/dbtables/README.md) counts tables in an existing database using the host SQLite library.
+The current source includes a [JSON Lines importer](examples/logstore/README.md)
+and a [read-only loopback HTTP service](examples/logstored/README.md).
+Both use the same SQLite query package. Build them with the matching source toolchain.
 
 ### Try a Sunbit candidate
 

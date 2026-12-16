@@ -1,0 +1,4 @@
+format = 1;
+name = "logstored";
+entry = "main.goose";
+paths = [["logstore", "../logstore/store"], ["sqlite", "../blobput/sqlite"], ["http1server", "../http1server"], ["http1", "../http1"], ["url", "../url"]];

@@ -3,6 +3,7 @@ import records;
 import sqlite;
 
 fn main() {
+    assert(logstore::query_with_wait("", false, "", -1).status.code == 21);
     var count = 0;
     var saved: u8[>..] = [];
     var level: u8[>..] = [];

@@ -59,6 +59,18 @@
 | 仅用 `snapshot-54c07c9` 下载件复验新增检查 | Windows x64、WSL Linux x64、macOS arm64 和 Rosetta 下的 macOS x64 均通过单版本检查 |
 | 托管 `snapshot-54c07c9` → `snapshot-69be123` → `snapshot-54c07c9` | 四个目标均通过独立工程检查，macOS arm64 另从下载件完成全程复验。见[编译器版本、摘要和平台日志](sunbit-v1-review.md#snapshot-69be123-四平台验收) |
 
+## logstored 的只读查询
+
+2026-12-16 · [SUNB-94](https://multica.ai/sunbit/issues/01a278bc-770b-77f7-972e-adc42c3370f3) · 此处记录本地源码复验。上表的 `snapshot-6196c60` 尚未包含本批应用。
+
+[导入命令](../../examples/logstore/README.md)和[本机 HTTP 服务](../../examples/logstored/README.md)在独立工程中使用同一份 logstore 路径包。CLI 保持原来的遇锁立即返回行为。服务沿用 [countd 的四个处理名额](countd-bounded-concurrency.md)和[工作线程完成通知](sunbit-thread-wait.md)。标准库无需了解 SQLite。新增的锁等待选项只存在于查询包。路由、并发预算、请求期限及停机策略由应用负责。
+
+- [SQLx 0.8.6 的 SQLite 连接线程](https://github.com/launchbadge/sqlx/blob/v0.8.6/sqlx-sqlite/src/connection/worker.rs#L96-L110)用有界队列串行操作一个连接。这里每次查询独占线程和连接，最多两份，只复制参数和带编号的结果，避免跨线程保留 SQLite 借用。代价是每次查询都要创建线程和打开数据库。
+- [Tower 0.5.2 的 LoadShed](https://github.com/tower-rs/tower/blob/tower-0.5.2/tower/src/load_shed/mod.rs#L40-L59)与 [David Yanacek 的过载处理经验](https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/)强调在工作积压前拒绝超量请求。[NSDI 2025 的 Rajomon](https://www.usenix.org/conference/nsdi25/presentation/xing)研究多服务调用路径的准入控制。单进程示例只借鉴区分请求成本的思路，查询满载就回 503，让仍有连接名额的健康检查绕开数据库。
+- [Tokio 1.48 对阻塞调用的说明](https://github.com/tokio-rs/tokio/blob/tokio-1.48.0/tokio/src/task/blocking.rs#L103-L118)与 [SQLite 的忙等待契约](https://sqlite.org/c3ref/busy_timeout.html)给出了取消边界。HTTP 超时和线程退出分别计数。确认线程退出、结果归属和请求是否仍在等待后，才能复用该位置。停机时先关闭网络再收回尚在执行的线程。
+
+[自动复验](../../test/logstored_service.py)在回滚日志模式下持有 [SQLite 排他锁](https://www.sqlite.org/lockingv3.html)。以查询真实返回 SQLITE_BUSY、客户端收到 504 和第二个查询再次遇锁为同步条件，避免用固定延时猜测操作顺序。macOS arm64 上 JIT 和原生的 `-O0`、`-O2` 均通过 11 组计数、回滚、锁冲突、连接满载、在途停机及重启验收，8 份工程锁保持不变。
+
 ## countd 的设计取舍
 
 [libuv v1.53.0 TCP 示例](https://github.com/libuv/libuv/blob/v1.53.0/docs/code/tcp-echo-server/main.c) 展示按连接处理 EOF、写入完成和关闭回调。Sunbit 已封装同版本的 libuv，本例只使用公开的 `net` 和 `task` 接口，以 `defer` 登记资源清理。[Tokio mini-redis 的 server.rs](https://github.com/tokio-rs/mini-redis/blob/3d93b42bc363220f85af4fc9e1bebd35b588a4a3/src/server.rs) 独立管理监听、每个连接及关闭通知。[Tokio 的停机说明](https://tokio.rs/tokio/topics/shutdown) 把接收停止条件、通知任务、等待任务结束分开。这次在独立客户端测试中分别观察请求清理和进程退出，无需为工程增加第三方依赖。

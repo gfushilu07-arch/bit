@@ -149,15 +149,27 @@ fn count(path: const u8[:]) -> Result { return query(path, false, ""); }
 fn count(path: const u8[:], level: const u8[:]) -> Result { return query(path, true, level); }
 
 fn query(path: const u8[:], filter: bool, level: const u8[:]) -> Result {
+    return query_with_wait(path, filter, level, 0);
+}
+
+// Only this read connection waits for a lock. The timeout applies to
+// SQLite's busy handler, not to the total duration of the query.
+fn query_with_wait(path: const u8[:], filter: bool, level: const u8[:], busy_ms: i32) -> Result {
     var total = 0;
     let sql = if filter { "SELECT count(*) FROM logstore_events WHERE level = ?1" } else { "SELECT count(*) FROM logstore_events" };
     var result = Result { status: sqlite::Status {} };
+    if busy_ms < 0 {
+        result.status = sqlite::failure(21, "negative busy timeout");
+        return result;
+    }
     if !regular(file::identity(path)) {
         result.status = sqlite::failure(14, "expected an existing regular database file");
         return result;
     }
     result.status = sqlite::with_database(path, false) {
-        sqlite::with_statement(it, sql) { read_count(it, filter, level, total) }
+        let db = it;
+        if busy_ms > 0 { sqlite::require_ok(sqlite::exec(db, str("PRAGMA busy_timeout=", busy_ms))); }
+        sqlite::with_statement(db, sql) { read_count(it, filter, level, total) }
     };
     if result.status.code == 0 { result.count = total; }
     return result;

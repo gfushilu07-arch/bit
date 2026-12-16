@@ -32,3 +32,5 @@ fn main() {
 ```
 
 `logstore::import_file(database, source)`、`logstore::count(database)` 和 `logstore::count(database, level)` 都返回 `Result`。先检查 `status.code`，成功时 `count` 为 64 位整数。可以单独运行 `bit test --project examples/logstore/store/bit.project --locked --offline` 验证库。
+
+同一个数据库也能由 [logstored 回环 HTTP 服务](../logstored/README.md)只读查询。原命令和 `count` 保留遇锁立即返回的行为。需要在工作线程中等锁时，使用 `logstore::query_with_wait(path, filter, level, busy_ms)`。末项为非负的 `i32` 毫秒数，0 关闭等待，负值返回错误码 21。它仅设置本次只读连接的 SQLite 等锁时间，整个查询的期限由调用方另行控制。

@@ -182,6 +182,7 @@ jobs:
           python test/sqlite_batch_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           python test/logstore_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           python "$package/test/logstore_wait.py" --exe "$package/bit$suffix"
+          python test/logstored_service.py --exe "$package/bit$suffix" --examples "$package/examples"
           cmake -S "$package/examples/tlsecho/backend" -B tls-pilot -DCMAKE_BUILD_TYPE=Release
           cmake --build tls-pilot --target sunbit_tls --config Release --parallel 4
           cmake --install tls-pilot --config Release --component client --prefix "$PWD/tls-stage"
