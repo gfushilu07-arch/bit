@@ -60,7 +60,9 @@ macOS arm64 上，29 个标准库模块保留原有 839 条公开声明，新增
 
 生成清单时，命名错误的归档也能得到有效摘要。参考 [Rust 1.90 的发行清单](https://github.com/rust-lang/rust/blob/1.90.0/src/tools/build-manifest/src/main.rs)按目标关联文件和摘要，Sunbit 在四台机器分别运行程序前，先在一台机器上[联合核验八份下载件](../../test/release_inventory.py)。沿用原来的 `SHA256SUMS` 格式，工作流摘要另列运行链接、提交和各目标的两个摘要。
 
-从 SUNB-95 起，[复验命令](../testing.md#running-the-suite)用 `--logstore-source .` 比较提交与每个归档中 48 个文件的摘要，另查异步后端的 5 个必需文件是否齐全且非空。即使替换锁文件后重算整个归档的摘要，[回归测试](../../test/release_rollback.py)也要求拒绝。目标机再用 `--require-logstore` 核对接口、诊断、超时和服务行为。目标机只取验收脚本与夹具，所有待验证工程和标准库都来自归档。
+复审 SUNB-95 的 `517b4b02` 时，原有 48 项校验漏掉了被替换的 `stdlib/json.goose`、额外的服务测试和空对象形式的后端元数据。对照 [Go 1.25 的归档成员检查](https://github.com/golang/go/blob/go1.25.0/src/cmd/distpack/test.go)和 [Cargo 0.91 的解包验证](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/cargo_package/verify.rs)，[复验命令](../testing.md#running-the-suite)改用 `--logstore-source .` 递归核对标准库、所选工程、依赖和测试，含两份配套脚本共 84 个输入。新增构建输入会自动加入对照，包中多出的测试会被拒绝。异步后端的版本、源码摘要和许可文件与仓库中的 libuv 对照，静态库和两个链接参数文件均须存在且非空。[反例](../../test/release_rollback.py)每次重算外层摘要。
+
+目标机用 `--require-logstore` 核对接口、诊断、超时和服务行为。只取验收脚本与夹具，所有待验证工程和标准库都来自归档。三阶段回退和超时报告检查共用严格 JSON 对照，重复字段、布尔值冒充计数及错误的数字类型都会失败。Rosetta 上曾有一次后续工程返回空报告，保留 1500 毫秒时限重跑未复现。失败时保留命令、报告和标准错误，现有证据不足以判断原因。
 
 逐个读取 ZIP 和 tar.gz 中的 `bit`、`goose`、`logq`、`packidx`。四个程序各出现一次，Unix 程序须有执行权限。读取 ELF、PE 或 [Mach-O 单架构头](https://github.com/golang/go/blob/go1.25.0/src/debug/macho/macho.go)，在 macOS 实际运行前另用 `lipo` 复核。按[打包规则](../../scripts/package_release.py)比对两个驱动的内容，并核对包内外的 `logq`。这些检查不执行下载的代码。版本自报、离线构建和跨版本行为仍由目标机实测。
 

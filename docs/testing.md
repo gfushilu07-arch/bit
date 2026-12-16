@@ -108,9 +108,12 @@ python3 test/release_project.py --assets dist --platform "$TARGET" --version "$V
 
 For [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90),
 run the inventory against a clean checkout of the exact candidate commit.
-`--logstore-source .` compares individual sources, manifests and locks in
-each archive with this checkout and checks the platform's async library,
-metadata, license and linker responses. The project job consumes the
+`--logstore-source .` walks the standard library and the example and benchmark
+trees selected in [release_inventory.py](../test/release_inventory.py). It
+rejects missing, changed, duplicate or extra Sunbit sources, build mappings,
+manifests and locks. It compares the async backend's version, source digest
+and license with the vendored libuv files and requires the platform library
+and both linker responses to be nonempty. The project job consumes the
 downloaded copies. `--require-logstore` checks installed APIs, CLI and LSP
 diagnostics, test deadlines and the locked SQLite service at both optimization
 levels. With `--previous-archive` it also builds the previous package's original

@@ -2,6 +2,7 @@
 from collections import Counter
 import hashlib
 import io
+import json
 from pathlib import Path
 import struct
 import subprocess
@@ -11,10 +12,11 @@ import tempfile
 import zipfile
 
 from release_applications import check_missing_tls
-from release_inventory import REGISTRY_FILES, inventory, logstore_sources
+from projtest_cli import check_report_json
+from release_inventory import LogstoreInputs, REGISTRY_FILES, inventory
 from release_preview import ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package, rollback_asset
 from release_project import archive_name, check_assets, check_registry_report, standalone_name
-from release_reliability import check_report_json, require_previous_reader
+from release_reliability import require_previous_reader
 from release_target import RELEASE_TARGETS
 from release_vendor import HANDOFF, unpack
 from stdlib_contract import changes, fingerprint, public_rows
@@ -117,12 +119,15 @@ def check_programs(root):
     reject(valid + files[:-1] + [(files[-1][0], b"")], "empty registry file", require_registry=True)
 
     checkout = Path(__file__).resolve().parents[1]
-    sources = [(name, (checkout / name).read_bytes()) for name in logstore_sources(checkout)]
+    inputs = LogstoreInputs(checkout)
+    sources = [(name, (checkout / name).read_bytes()) for name in sorted(inputs.files)]
 
     def driver(target):
         lib = "sunbit-io.lib" if target == "windows-x64" else "sunbit-io.a"
-        return [("tcclib/async/" + name, b"fixture") for name in
-                (lib, "backend.json", "LICENSE-libuv", "link-cc.rsp", "link-msvc.rsp")]
+        newline = b"\r\n" if target == "windows-x64" else b"\n"
+        return [("tcclib/async/backend.json", json.dumps(inputs.backend).encode() + newline),
+                ("tcclib/async/LICENSE-libuv", (checkout / "third_party/libuv/LICENSE").read_bytes()),
+                *(("tcclib/async/" + name, b"fixture") for name in (lib, "link-cc.rsp", "link-msvc.rsp"))]
 
     for target, header in headers.items():
         write(target, programs(header) + files + sources + driver(target))
@@ -130,9 +135,17 @@ def check_programs(root):
     # Rebuild the outer SHA256SUMS on every attempt. The inner lock must
     # still match this revision even if all outer digests are valid.
     packages = valid + sources + driver("macos-arm64")
-    lock = "examples/logstored/bit.lock"
-    reject([(n, b"old" if n == lock else v) for n, v in packages], "differs from the candidate source",
+    for path in ("examples/logstored/bit.lock", "stdlib/json.goose", "examples/http1server/tests/request_test.goose"):
+        reject([(n, b"old" if n == path else v) for n, v in packages], f"{path}: differs from the candidate source",
+               logstore_source=checkout)
+    reject(packages + [("examples/logstored/tests/stale_test.goose", b"fn main() {}")], "unexpected build input",
            logstore_source=checkout)
+    reject([(n, b"{}" if n.endswith("/backend.json") else v) for n, v in packages], "vendored libuv",
+           logstore_source=checkout)
+    reject([(n, b'{"version":"old",' + v[1:] if n.endswith("/backend.json") else v) for n, v in packages],
+           "duplicate field in backend.json", logstore_source=checkout)
+    reject([(n, b"old" if n.endswith("/LICENSE-libuv") else v) for n, v in packages],
+           "LICENSE-libuv: differs", logstore_source=checkout)
     reject(packages + [sources[0]], "duplicate", logstore_source=checkout)
     reject(packages[:-1] + [(packages[-1][0], b"")], "empty logstore input", logstore_source=checkout)
     reject([(n, v) for n, v in packages if n != "tcclib/async/sunbit-io.a"], "missing logstore inputs",

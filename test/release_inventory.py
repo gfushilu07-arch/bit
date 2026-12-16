@@ -1,6 +1,7 @@
 """Verify the whole download set on one host without extracting or running its programs."""
 import argparse
 import hashlib
+import json
 from pathlib import Path, PurePosixPath
 import stat
 import tarfile
@@ -19,27 +20,48 @@ REGISTRY_FILES = (
 
 # Anchor platform-independent sources to the checkout that built the
 # candidate. A recomputed archive checksum alone cannot detect a stale lock.
-LOGSTORE_PROJECTS = {
-    "blobput/sqlite": ("sqlite.goose", "sqlite.build"),
-    "url": ("url.goose",),
-    "http1": ("http1.goose",),
-    "http1server": ("http1server.goose",),
-    "logq": ("main.goose", "query.goose", "input.goose"),
-    "logstore/store": ("logstore.goose", "tests/stream_test.goose"),
-    "logstore": ("command.goose", "main.goose", "tests/command_test.goose"),
-    "logstored": ("main.goose", "queries.goose", "route.goose", "tests/route_test.goose"),
-    "projtest": ("main.goose", "timed.goose"),
-}
+LOGSTORE_TREES = (
+    "stdlib", "bench/logstore_wait", "examples/blobput/sqlite", "examples/url",
+    "examples/http1", "examples/http1server", "examples/logq", "examples/logstore",
+    "examples/logstored", "examples/projtest",
+)
 
 
-def logstore_sources(root):
-    names = ["stdlib/file.goose", "stdlib/io.goose", "stdlib/net.goose", "stdlib/task.goose",
-             "test/logstore_wait.py", "test/release_target.py"]
-    names.extend(f"bench/logstore_wait/{name}" for name in
-                 ("bit.lock", "bit.project", "main.goose", "dispatch.goose", "stall.goose"))
-    for project, sources in LOGSTORE_PROJECTS.items():
-        names.extend(f"examples/{project}/{name}" for name in ("bit.project", "bit.lock", *sources))
-    return {name: hashlib.sha256((root / name).read_bytes()).digest() for name in names}
+def build_input(path):
+    return path.suffix in (".goose", ".build") or path.name in ("bit.project", "bit.lock")
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate field in backend.json")
+    return fields
+
+
+class LogstoreInputs:
+    def __init__(self, root):
+        # Match the recursive copies in package_release.py, including dependency
+        # tests and nested projects. Ignore local guard files and build outputs.
+        names = {"test/logstore_wait.py", "test/release_target.py"}
+        for tree in LOGSTORE_TREES:
+            files = {p.relative_to(root).as_posix() for p in (root / tree).rglob("*")
+                     if build_input(p) and p.is_file()}
+            if not any(path.endswith(".goose") for path in files):
+                raise ValueError(f"{tree}: no sources in the candidate checkout")
+            if tree != "stdlib":
+                names.update((f"{tree}/bit.project", f"{tree}/bit.lock"))
+            names.update(files)
+        self.files = {name: hashlib.sha256((root / name).read_bytes()).digest() for name in names}
+
+        vendor = root / "third_party/libuv"
+        archives = list(vendor.glob("libuv-v*.tar.gz"))
+        if len(archives) != 1:
+            raise ValueError("expected one vendored libuv source archive")
+        archive, = archives
+        version = archive.name.removeprefix("libuv-v").removesuffix(".tar.gz")
+        self.backend = dict(name="libuv", version=version,
+                            source_sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
+        self.license = hashlib.sha256((vendor / "LICENSE").read_bytes()).digest()
 
 
 def check_package(archive, version, target, logq_digest, *, require_registry=False, sources=None):
@@ -47,11 +69,15 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
     folder = PurePosixPath(f"sunbit-{version}-{target}")
     required = {folder / (name + suffix): name for name in ("bit", "goose", "logq", "packidx")}
     registry = {folder / name for name in REGISTRY_FILES} if require_registry else set()
-    inputs = {folder / name: digest for name, digest in (sources or {}).items()}
+    inputs = {}
+    backend = folder / "tcclib/async/backend.json"
     if sources:
+        inputs.update((folder / name, digest) for name, digest in sources.files.items())
+        inputs[folder / "tcclib/async/LICENSE-libuv"] = sources.license
         library = "sunbit-io.lib" if suffix else "sunbit-io.a"
-        for name in (library, "backend.json", "LICENSE-libuv", "link-cc.rsp", "link-msvc.rsp"):
+        for name in (library, "backend.json", "link-cc.rsp", "link-msvc.rsp"):
             inputs[folder / "tcclib/async" / name] = None
+        trees = tuple(folder / name for name in LOGSTORE_TREES)
     seen = set()
     found = {}
 
@@ -62,12 +88,19 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
                 kind = "registry file" if member in registry else "logstore input"
                 raise ValueError(f"{path}: duplicate, non-regular or empty {kind}")
             expected = inputs.get(member)
-            if expected is not None:
+            if member == backend:
+                with open_member(entry) as stream:
+                    # CMake writes CRLF on Windows. Compare metadata, not line endings.
+                    if json.load(stream, object_pairs_hook=unique_fields) != sources.backend:
+                        raise ValueError(f"{path}: differs from the vendored libuv archive")
+            elif expected is not None:
                 with open_member(entry) as stream:
                     if hashlib.file_digest(stream, "sha256").digest() != expected:
                         raise ValueError(f"{path}: differs from the candidate source")
             seen.add(member)
             return
+        if sources and build_input(member) and any(member.is_relative_to(tree) for tree in trees):
+            raise ValueError(f"{path}: unexpected build input")
         name = required.get(member)
         if name is None:
             return
@@ -105,7 +138,7 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
 
 def inventory(assets, version, *, require_registry=False, logstore_source=None):
     digests = check_assets(assets, version)
-    sources = logstore_sources(logstore_source) if logstore_source is not None else None
+    sources = LogstoreInputs(logstore_source) if logstore_source is not None else None
     rows = []
     for target in RELEASE_TARGETS:
         archive = archive_name(version, target)
@@ -114,8 +147,8 @@ def inventory(assets, version, *, require_registry=False, logstore_source=None):
                       require_registry=require_registry, sources=sources)
         rows.append(f"| {target} | `{digests[archive]}` | `{digests[logq]}` |")
     if sources:
-        rows.extend(["", f"Each archive matches {len(sources)} logstore inputs from the build checkout "
-                     "and includes the asynchronous I/O backend."])
+        rows.extend(["", f"Each archive matches {len(sources.files)} logstore inputs from the build checkout "
+                     f"and the vendored libuv {sources.backend['version']} metadata and license."])
     return "\n".join(["| Verified target | Toolchain SHA-256 | Standalone logq SHA-256 |",
                       "| --- | --- | --- |", *rows])
 

@@ -5,24 +5,10 @@ import shutil
 import sys
 
 from filecopy_cli import real_files
-from projtest_cli import RAW_PATHS, build_replay
+from projtest_cli import RAW_PATHS, build_replay, check_report_json
 from release_target import check_release_target, standalone_environment
 
 HERE = Path(__file__).resolve().parent
-
-
-def check_report_json(data, expected):
-    # Dict equality accepts True and 1.0 for 1. Preserve JSON scalar types
-    # and reject duplicate fields before the decoder discards either value.
-    def unique(pairs):
-        obj = dict(pairs)
-        if len(obj) != len(pairs):
-            raise ValueError("duplicate JSON field in test report")
-        return obj
-
-    actual = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
-    if json.dumps(actual, sort_keys=True) != json.dumps(expected, sort_keys=True):
-        raise ValueError(f"expected report {expected!r}, received {data!r}")
 
 
 def require_previous_reader(version, package):

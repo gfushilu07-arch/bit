@@ -22,6 +22,27 @@ def run(cmd, cwd, env, code=0):
     return r
 
 
+def check_report_json(data, expected):
+    # Dict equality accepts True and 1.0 for 1. Preserve JSON scalar types
+    # and reject duplicate fields before the decoder discards either value.
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate JSON field in test report")
+        return obj
+
+    actual = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+    if json.dumps(actual, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError(f"expected report {expected!r}, received {data!r}")
+
+
+def check_output(result, expected):
+    try:
+        check_report_json(result.stdout, expected)
+    except ValueError as error:
+        raise AssertionError(f"{result.args!r}: {error}; stderr={result.stderr!r}") from error
+
+
 def build_replay(bit, work, env, runner=run):
     # Replay each fixture through a real child even where the filesystem
     # cannot store these names. The fake bit reads its --project argument.
@@ -167,7 +188,7 @@ def check_file_timeouts(bit, work, env, commands, locks, previous):
     expected = [project(query, [passed(slow), exited, passed(later)], 1), *rest]
     for cmd in commands:
         p = run([*cmd, root, bit, "--file-timeout-ms", "10000"], work, env, 1)
-        assert json.loads(p.stdout) == expected, p
+        check_output(p, expected)
 
     native, = commands[0]
     for values in ([], ["0"], ["-1"], ["+1"], ["1ms"], ["2147483648"], ["1", "--file-timeout-ms", "2"]):
@@ -185,16 +206,16 @@ def check_file_timeouts(bit, work, env, commands, locks, previous):
             runner = work / (stage + previous.suffix)
             run([compiler, "build", "--locked", "--offline", "-o", runner], source, fresh)
             p = run([runner, root, compiler], work, fresh, 1)
-            assert json.loads(p.stdout) == legacy, (stage, p)
+            check_output(p, legacy)
             assert all(path.read_bytes() == data for path, data in original.items()), stage
             print(f"projtest: {stage} original sources, lock and format-1 output preserved")
         old = work / ("rollback" + previous.suffix)
         for producer in (bit, previous):
             for reader in (native, old):
                 p = run([reader, root, producer], work, env, 1)
-                assert json.loads(p.stdout) == legacy, p
+                check_output(p, legacy)
             p = run([native, root, producer, "--file-timeout-ms", "10000"], work, env, 1)
-            assert json.loads(p.stdout) == expected, p
+            check_output(p, expected)
         print("projtest: current and previous format-1 matrix, both format-2 producers passed")
 
     # The descendant can create 'survived' only after the supervisor returns.
@@ -208,7 +229,7 @@ def check_file_timeouts(bit, work, env, commands, locks, previous):
         (["--timeout-ms", str(limit), "--file-timeout-ms", "10000"], project_first),
     ]:
         p = run([native, root, bit, *args], work, env, 1)
-        assert json.loads(p.stdout) == [row, *rest], p
+        check_output(p, [row, *rest])
         assert (query / "started").exists(), p
         (query / "release").touch()
         time.sleep(0.25)
@@ -220,7 +241,7 @@ def check_file_timeouts(bit, work, env, commands, locks, previous):
     # must receive the remainder, not a fresh project deadline.
     (query / failure).write_text('import os;\nfn main() { sleep_ms(10000); }\n')
     p = run([native, root, bit, "--file-timeout-ms", "1500", "--timeout-ms", "2400"], work, env, 1)
-    assert json.loads(p.stdout) == [project_first, *rest], p
+    check_output(p, [project_first, *rest])
 
     # A timeout must not hide mutation of a locked input.
     lock = query / "bit.lock"
@@ -297,6 +318,8 @@ def check_snapshot_types(bit, work, env, native):
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("projtest verification requires Python assertions")
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--exe", type=Path, required=True)
     ap.add_argument("--previous-exe", type=Path, help="also exercise the previous package and its projtest")
@@ -359,9 +382,8 @@ def main():
         report = dict(format=1, mode="run", tests=[passed], passed=1, failed=0)
         for cmd in commands:
             r = run([*cmd, timed, bit, "--timeout-ms", "1500"], work, env, 1)
-            slow, fast = json.loads(r.stdout)
-            assert slow == dict(project="a/bit.project", status="timed_out", code=0, report=None), r
-            assert fast == dict(project="b/bit.project", status="exited", code=0, report=report), r
+            check_output(r, [dict(project="a/bit.project", status="timed_out", code=0, report=None),
+                             dict(project="b/bit.project", status="exited", code=0, report=report)])
             started = timed / "a/started"
             assert started.read_text() == "ok", r
             started.unlink()

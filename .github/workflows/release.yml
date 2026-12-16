@@ -260,6 +260,7 @@ jobs:
             /test/release_target.py
             /test/logstore_wait.py
             /bench/logstore_wait/
+            /third_party/libuv/
             /stdlib/
             /examples/blobput/sqlite/
             /examples/url/
