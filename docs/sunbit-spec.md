@@ -122,6 +122,8 @@ Sunbit C1 支持顶层手动协程。声明 `coro fn f(...) yields Y -> R`，调
 
 `print`、`str` 和 `format` 逐个渲染实参。较早实参的自定义 `format` 必须在后续实参的等待之前执行。此时应显式分步。先将前缀渲染到能容纳其输出的定长存储，再等待并输出整行。向调用者已有缓冲区追加时，即使前缀是常量，也应在等待前单独追加，以便子任务能读取该前缀。等待被取消时，已发生的回调副作用与追加保留，后续实参和外层整行输出跳过。[可运行写法](../test/codegen/async_expression_format_order.goose) · [规则与取舍](design/sunbit-coroutines.md#自定义格式化与后续实参中的等待--2026-12-08)
 
+当前源码的 `file::identity(path)` 返回普通文件身份、路径缺失、其他条目或检查失败。最后一级链接归入其他条目，父目录按系统路径解析。只比较两个普通文件身份，不能用一次检查保证随后打开的对象未变。新增接口须配套同版运行时，已有文件读取接口保持原行为。[文件身份](stdlib.md#file) · [回归](../test/stdlib/file_identity.goose)
+
 工作区的同步文件接口可用 `import file;` 导入。`file::open_reader(path)` 返回 `file::OpenResult`，用 `match take result` 消费命名结果。成功分支绑定一个 `linear file::Reader`，失败分支绑定宿主错误码。把 Reader 传给消费形参或从函数返回时写 `take r`。调用 `file::read_into(r, bytes, max)` 可以短借用它。每条可达出口都须移交 Reader 或执行一次关闭，`defer file::close(take r);` 可以在当前作用域登记关闭。手动协程也可接收或取得 Reader。如果仍持有它，须在暂停前登记关闭。[文件接口](../stdlib/file.goose) · [带非局部返回和循环的可执行示例](../test/stdlib/file_reader.goose) · [资源检查与限制](design/sunbit-linear-resources-and-coroutines.md#r1-同步文件原型)
 
 `snapshot-54c07c9` 提供 `file::read_into_checked(r, bytes, max)`，默认上限为 65536 字节，沿用 `read_into` 的短借用规则。结果类型为 `file::ReadResult`。只要成功追加了字节，即使读到文件末尾也返回 `Data`，其中 `len` 是本次追加量。正上限下没有读到数据且已到末尾才返回 `Eof`。零上限返回 `ZeroLimit`，负上限返回 `InvalidLimit`，两者都不读取文件。读取失败返回 `ReadError`，其中 `code` 保存宿主 C 运行库的错误码，无法取得时为 0。只有 `Data` 改变缓冲区。错误发生前文件位置可能已改变，重新读取完整文件应从头打开。原有 `read_into` 签名保留，零上限和 EOF 都返回 0，非法上限和读取失败都返回 -1。[示例与结果对照](stdlib.md#file) · [故障回归](../test/runtime_io.py)

@@ -193,6 +193,42 @@ GS_API int64_t gs_file_errno_kind(int64_t code) {
     return 0;
 }
 
+/* A snapshot of the final entry, without opening a device for reading or
+   following a leaf link. -1 error, 0 missing, 1 regular, 2 other. */
+GS_API int64_t gs_file_identity(sl_u8 path, gs_u64 *volume, gs_u64 *index) {
+    gs_os_char p[GS_OS_PATH_MAX];
+    if (gs_os_native(path, p) <= 0) return -1;
+#ifdef _WIN32
+    DWORD attrs = GetFileAttributesW(p);
+    if (attrs == INVALID_FILE_ATTRIBUTES) {
+        DWORD e = GetLastError();
+        return e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? 0 : -1;
+    }
+    DWORD excluded = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE;
+    if (attrs & excluded) return 2;
+    HANDLE h = CreateFileW(p, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) return -1;
+    BY_HANDLE_FILE_INFORMATION info;
+    int disk = GetFileType(h) == FILE_TYPE_DISK;
+    int ok = disk && GetFileInformationByHandle(h, &info);
+    if (!CloseHandle(h)) return -1;
+    if (!disk) return 2;
+    if (!ok) return -1;
+    if (info.dwFileAttributes & excluded) return 2;
+    *volume = info.dwVolumeSerialNumber;
+    *index = ((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow;
+#else
+    struct stat st;
+    if (fstatat(AT_FDCWD, p, &st, AT_SYMLINK_NOFOLLOW) != 0)
+        return errno == ENOENT ? 0 : -1;
+    if (!S_ISREG(st.st_mode)) return 2;
+    *volume = (uint64_t)st.st_dev;
+    *index = (uint64_t)st.st_ino;
+#endif
+    return 1;
+}
+
 /* Token access belongs to the trusted file module. Each success transfers
    one FILE to the caller and each close consumes it even on an I/O error. */
 GS_API uint64_t gs_file_reader_open(sl_u8 path, gs_i64 *error) {

@@ -4629,6 +4629,7 @@ static uint64_t gs_byte_swap64(uint64_t x) {
 
 )GSRT"
 R"GSRT(GS_API uint8_t gs_os_read_file(sl_u8 path, gs_rref out);
+GS_API int64_t gs_file_identity(sl_u8 path, gs_u64 *volume, gs_u64 *index);
 GS_API uint64_t gs_file_reader_open(sl_u8 path, gs_i64 *error);
 GS_API int64_t gs_file_errno_kind(int64_t code);
 GS_API int64_t gs_file_reader_read(uint64_t token, int64_t max, gs_rref out);
@@ -4763,9 +4764,9 @@ GS_API uint8_t gs_os_random_bytes(sl_u8 out);
 /* os.trim_memory: discards unused complete pages of this thread program's
    data stacks. Defined with the region registry it walks (runtime_impl.h),
    but declared here like the other os primitives, so that no prototype is
-   emitted for it. For generated code only, whose callers write back their
 )GSRT"
-R"GSRT(   cached tops first; C called from Goose must not call it. 0 means an OS
+R"GSRT(   emitted for it. For generated code only, whose callers write back their
+   cached tops first; C called from Goose must not call it. 0 means an OS
    request failed; a top outside its region panics. */
 GS_API uint8_t gs_trim_memory(void);
 /* The shortest digits of a finite double, by magnitude: the ones print
@@ -4998,6 +4999,43 @@ GS_API int64_t gs_file_errno_kind(int64_t code) {
     if (code == EEXIST) return 2;
     if (code == EACCES || code == EPERM) return 3;
     return 0;
+}
+
+)GSRT"
+R"GSRT(/* A snapshot of the final entry, without opening a device for reading or
+   following a leaf link. -1 error, 0 missing, 1 regular, 2 other. */
+GS_API int64_t gs_file_identity(sl_u8 path, gs_u64 *volume, gs_u64 *index) {
+    gs_os_char p[GS_OS_PATH_MAX];
+    if (gs_os_native(path, p) <= 0) return -1;
+#ifdef _WIN32
+    DWORD attrs = GetFileAttributesW(p);
+    if (attrs == INVALID_FILE_ATTRIBUTES) {
+        DWORD e = GetLastError();
+        return e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? 0 : -1;
+    }
+    DWORD excluded = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE;
+    if (attrs & excluded) return 2;
+    HANDLE h = CreateFileW(p, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) return -1;
+    BY_HANDLE_FILE_INFORMATION info;
+    int disk = GetFileType(h) == FILE_TYPE_DISK;
+    int ok = disk && GetFileInformationByHandle(h, &info);
+    if (!CloseHandle(h)) return -1;
+    if (!disk) return 2;
+    if (!ok) return -1;
+    if (info.dwFileAttributes & excluded) return 2;
+    *volume = info.dwVolumeSerialNumber;
+    *index = ((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow;
+#else
+    struct stat st;
+    if (fstatat(AT_FDCWD, p, &st, AT_SYMLINK_NOFOLLOW) != 0)
+        return errno == ENOENT ? 0 : -1;
+    if (!S_ISREG(st.st_mode)) return 2;
+    *volume = (uint64_t)st.st_dev;
+    *index = (uint64_t)st.st_ino;
+#endif
+    return 1;
 }
 
 )GSRT"

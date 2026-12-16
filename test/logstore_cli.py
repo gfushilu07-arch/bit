@@ -44,6 +44,35 @@ def check_store(command, env, work, logq):
     call("import", db, db, code=1, errors=(b"different files",))
     assert not db.exists()
 
+    # SQLite may unlink a file at a reserved name before the first INSERT.
+    for suffix in ("-journal", "-wal", "-shm"):
+        journal = db.with_name(db.name + suffix)
+        journal.write_bytes(b"{}\n")
+        call("import", db, journal, code=1, errors=(b"conflicting SQLite sidecar",))
+        assert not db.exists() and journal.read_bytes() == b"{}\n"
+        journal.unlink()
+    if os.name == "posix":
+        os.mkfifo(source)
+        call("import", db, source, code=1, errors=(b"regular file",))
+        call("count", source, code=1, errors=(b"regular database",))
+        assert not db.exists()
+        source.unlink()
+        source.symlink_to(work)
+        call("import", db, source, code=1, errors=(b"regular file",))
+        source.unlink()
+    db.touch()
+    os.link(db, source)
+    call("import", db, source, code=1, errors=(b"different files",))
+    assert db.stat().st_size == 0
+    source.unlink()
+    source.write_bytes(b"{}\n")
+    journal = db.with_name(db.name + "-journal")
+    os.link(source, journal)
+    call("import", db, source, code=1, errors=(b"conflicting SQLite sidecar",))
+    assert journal.read_bytes() == source.read_bytes() == b"{}\n" and db.stat().st_size == 0
+    journal.unlink()
+    db.unlink()
+
     source.write_bytes(b"{}\nnot JSON")
     call("import", db, source, code=1, errors=(b"input log.jsonl:2:", b"json:"))
     with closing(sqlite3.connect(db)) as con:

@@ -16,9 +16,15 @@
 
 ## 写入与清理
 
-1. `BEGIN IMMEDIATE` 后建表、建索引并准备 INSERT。等待慢输入时持续占用写事务，适用于本地文件和单写者。数据库和输入文件应彼此独立，不检测文件系统别名。
+1. `BEGIN IMMEDIATE` 后建表、建索引并准备 INSERT。等待慢输入时持续占用写事务，适用于本地文件和单写者。打开前进行下述文件检查。
 2. 对每个对象绑定两列，执行并检查直接变更行数，然后重置语句和绑定。触发器 [RAISE(IGNORE)](https://www.sqlite.org/lang_createtrigger.html#the_raise_function) 可能使语句完成但跳过该行。用 [sqlite3_changes](https://www.sqlite.org/c3ref/changes.html) 检查单行 INSERT，零行也按失败回滚。该数值不包含触发器内部的附带改写，应使用本应用管理的表。
 3. 先关闭输入、释放语句，再尝试提交。[SQLite 提交失败](https://www.sqlite.org/lang_transaction.html)后若事务仍打开，由现有 `transaction` 回滚。关闭数据库后向调用方返回结果。读入或写入失败时保留首次错误。输出失败发生在提交之后，不能撤销事务。
+
+## 文件别名与 SQLite 辅助文件
+
+2026-12-16 审计在 4dca2944 复现了两种输入丢失。把空文件用不同路径或硬链接同时传给两项参数，会将输入变成数据库。若把输入命名为数据库名加 `-journal` 或 `-wal`，即使导入失败，SQLite 也可能已经移除了该文件。[SQLite 辅助文件规则](https://www.sqlite.org/tempfiles.html)与 [3.50.4 pager](https://github.com/sqlite/sqlite/blob/version-3.50.4/src/pager.c)说明了这些名字的用途。
+
+参照 [CPython 3.14 的同文件与管道检查](https://github.com/python/cpython/blob/v3.14.0/Lib/shutil.py)和 [Go 1.25 的 SameFile](https://github.com/golang/go/blob/go1.25.0/src/os/types.go)，在创建或打开数据库前比较普通文件身份。末级链接、管道、目录和检查错误均拒绝。导入检查数据库与 `-journal`、`-wal`、`-shm`，新库已有辅助文件时停止。既有库允许 SQLite 恢复自己的辅助文件。只读查询要求数据库为现有普通文件。使用 [POSIX 不跟随末级链接的元数据](https://pubs.opengroup.org/onlinepubs/9799919799/functions/lstat.html)及 [Windows 文件标识](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information)，ReFS 标识可能保守误判。检查与打开分步执行，要求调用方保证期间路径稳定。原锁可用，需同时更新 `bit` 和标准库。
 
 ## 读取结果的边界
 

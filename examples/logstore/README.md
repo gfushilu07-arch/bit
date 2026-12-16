@@ -12,9 +12,11 @@ bit run --project examples/logq/bit.project --locked --offline -- --level error 
 
 预期依次输出 `3`、`3`、`1`、`1`。也可以用 `bit build --project examples/logstore/bit.project --locked --offline -O2 -o logstore` 构建独立命令。Windows 下输出文件名用 `logstore.exe`。
 
-- `logstore import DATABASE FILE` 向专用数据库追加一整个文件，打印本次写入行数。重复导入会重复计数。请用两个不同的普通文件，避免使用指向同一个文件的不同路径。每条记录必须是 UTF-8 JSON 对象，最多 1 MiB，分隔符 LF 或 CRLF 不计入长度。允许空文件和最后一行没有换行符，空白行是错误。
+- `logstore import DATABASE FILE` 向专用数据库追加一整个文件，打印本次写入行数。重复导入会重复计数。请用两个不同的普通文件。数据库可以新建。导入和查询拒绝末级链接与特殊文件。请给 SQLite 保留数据库同名加 `-journal`、`-wal` 和 `-shm` 的文件名。每条记录必须是 UTF-8 JSON 对象，最多 1 MiB，分隔符 LF 或 CRLF 不计入长度。允许空文件和最后一行没有换行符，空白行是错误。
 - `logstore count DATABASE` 只读打开已有库，打印累计行数。加 `--level VALUE` 时按第一个同名字段解码后的字符串逐字节匹配，区分大小写。缺失、null 和非字符串只计入总数。`--level ""` 只匹配空字符串。
 - 参数错误退出 2，操作失败退出 1。坏行或单行写入失败会在标准错误中给出文件、从 1 开始的行号和原因。回滚包含本次建表和插入，首次失败时可能留下空数据库文件。若提交成功后写标准输出失败，已提交的数据仍然存在，重试前请先查库。
+
+更新此示例时请一起更新编译器和标准库。路径检查依赖 `file::identity`，检查到打开期间请勿替换文件。
 
 ## 复用导入和查询库
 

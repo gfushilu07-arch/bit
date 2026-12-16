@@ -10,6 +10,21 @@ enum ReadResult { Data { len: i64 }, Eof, ZeroLimit, InvalidLimit, ReadError { c
 
 enum ErrorKind { Other, NotFound, AlreadyExists, PermissionDenied }
 
+enum Identity { Missing, Regular { volume: u64, index: u64 }, Other, Error }
+extern fn native_identity(path: const u8[:], volume: u64&, index: u64&) -> i64 = "gs_file_identity";
+
+// Inspect the final entry without following a link. Compare two Regular
+// snapshots for aliases only while the files remain in place.
+fn identity(path: const u8[:]) -> Identity {
+    var volume: u64 = 0;
+    var index:  u64 = 0;
+    let kind = native_identity(path, volume, index);
+    if kind == 0 { return Identity.Missing; }
+    if kind == 1 { return Identity.Regular { volume: volume, index: index }; }
+    if kind == 2 { return Identity.Other; }
+    return Identity.Error;
+}
+
 extern fn errno_kind(code: i64) -> i64 = "gs_file_errno_kind";
 
 // Classify a synchronous open, checked read or close error. read_into's -1 carries no errno.

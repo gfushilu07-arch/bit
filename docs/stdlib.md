@@ -1199,6 +1199,15 @@ check, so a `checkfree` function (spec §7.14) can call any of math.
 
 ## file
 
+`file::identity(path)` inspects the last directory entry without following
+a final link. It returns `Identity.Regular { volume, index }` for ordinary
+files, `Missing` for a missing path, `Other` for links, directories and special
+entries, or `Error` when inspection fails. Compare only two Regular results.
+They use the device and inode on POSIX, or the volume serial and 64-bit file
+index on Windows. Identities can be reused after deletion. A match on some
+filesystems, including ReFS, can be ambiguous. This is a preflight check.
+It cannot pin a file across a later open or protect against concurrent changes.
+
 In Sunbit, `file::open_reader` opens a binary stream. The success arm owns
 one Reader. Each read borrows it for the duration of the call. Close it
 exactly once, including on early return.

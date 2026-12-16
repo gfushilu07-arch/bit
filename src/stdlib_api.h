@@ -61,6 +61,9 @@ inline const set<string_view> &StandardDocNames(string_view module) {
             "file::ReadResult.ZeroLimit", "file::ReadResult.InvalidLimit", "file::ReadResult.ReadError",
             "file::ReadResult.ReadError.code", "file::ErrorKind", "file::ErrorKind.Other",
             "file::ErrorKind.NotFound", "file::ErrorKind.AlreadyExists", "file::ErrorKind.PermissionDenied",
+            "file::Identity", "file::Identity.Missing", "file::Identity.Regular",
+            "file::Identity.Regular.volume", "file::Identity.Regular.index", "file::Identity.Other",
+            "file::Identity.Error", "file::identity",
             "file::error_kind", "file::open_reader", "file::read_into", "file::read_into_checked",
             "file::close"
         } },

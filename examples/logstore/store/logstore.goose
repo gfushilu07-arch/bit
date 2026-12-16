@@ -1,7 +1,6 @@
 namespace logstore;
 import file;
 import json;
-import os;
 import records;
 import sqlite;
 import std;
@@ -92,18 +91,37 @@ fn load(db: sqlite::Database, source: const u8[:], count: i64&) -> sqlite::Statu
     return result;
 }
 
+fn regular(entry: file::Identity) -> bool {
+    match entry { Regular => { return true; }, _ => { return false; }, }
+}
+
+// SQLite may remove or overwrite a rollback journal or WAL even on failure.
+// Check before opening the database, including aliases of the input.
+fn check_paths(path: const u8[:], source: const u8[:]) -> sqlite::Status {
+    let input = file::identity(source);
+    let db = file::identity(path);
+    if path == source || (regular(input) && input == db) {
+        return sqlite::failure(21, "input and database must be different files");
+    }
+    if !regular(input) { return sqlite::failure(10, str(source, ": cannot open input as a regular file")); }
+    if db != file::Identity.Missing && !regular(db) { return sqlite::failure(14, "expected a regular database file"); }
+    let suffixes = ["-journal", "-wal", "-shm"];
+    for suffix in suffixes {
+        let sidecar = str(path, suffix);
+        let entry = file::identity(sidecar);
+        if entry == file::Identity.Missing { continue; }
+        if !regular(entry) || entry == input || entry == db || db == file::Identity.Missing {
+            return sqlite::failure(21, str("conflicting SQLite sidecar ", sidecar));
+        }
+    }
+    return sqlite::Status {};
+}
+
 // Append one complete file in a single transaction. Publish the count only on success.
 fn import_file(path: const u8[:], source: const u8[:]) -> Result {
     var count = 0;
-    var result = Result { status: sqlite::Status {} };
-    if path == source {
-        result.status = sqlite::failure(21, "input and database must be different files");
-        return result;
-    }
-    if !file_exists(source) {
-        result.status = sqlite::failure(10, str(source, ": cannot open input"));
-        return result;
-    }
+    var result = Result { status: check_paths(path, source) };
+    if result.status.code != 0 { return result; }
     result.status = sqlite::with_database(path, true) {
         let db = it;
         sqlite::transaction(db) { load(db, source, count) }
@@ -134,6 +152,10 @@ fn query(path: const u8[:], filter: bool, level: const u8[:]) -> Result {
     var total = 0;
     let sql = if filter { "SELECT count(*) FROM logstore_events WHERE level = ?1" } else { "SELECT count(*) FROM logstore_events" };
     var result = Result { status: sqlite::Status {} };
+    if !regular(file::identity(path)) {
+        result.status = sqlite::failure(14, "expected an existing regular database file");
+        return result;
+    }
     result.status = sqlite::with_database(path, false) {
         sqlite::with_statement(it, sql) { read_count(it, filter, level, total) }
     };
