@@ -8,6 +8,8 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`*
 
 Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-6196c60`](design/sunbit-v1-review.md#snapshot-6196c60-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
 
+从源码使用 `logstore` 和 `logstored` 时，编译器、运行时和标准库须配套。`snapshot-6196c60` 缺少 `file::identity` 和 `io::wait_thread`。新版 `projtest` 可向该候选的 `bit test` 请求格式 2，旧版 `projtest` 仍按格式 1 工作。[各项能力的源码起点和回退验证](design/sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)
+
 [源码与下载件的能力对照](design/sunbit-0.1-workloads.md#源码与下载件的能力对照)列出相对 `snapshot-039c79b` 新增的具名返回借用检查、受管子进程、同步读取结果和 SQLite 作用域规则。工程测试默认仍可使用 `--json` 生成格式 1 报告。逐文件超时的机器可读结果要求显式选择 [`--json=2`](packages.md#reading-a-json-test-report)。[升级与回退边界](design/sunbit-v1-review.md#源码升级与回退边界)
 
 [`bit publish` 和 `bit yank`](packages.md#proposing-a-public-git-release-or-withdrawal) 可预检并生成 SSH 签名的 Git 提案。命令只生成审阅材料，维护者可用[索引写入工具](design/sunbit-registry-writer.md)独立复核并推进主分支。官方方案只维护索引，包源码由作者托管。工程清单、锁文件及注册表记录格式保持不变。候选已包含这些命令和索引脚本，公开服务部署另行验收。

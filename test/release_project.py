@@ -244,7 +244,7 @@ def check_registry_report(output, compare_previous):
 def exercise(package, work, assets, target, version, digests, require_threaded_jit, require_package_scopes,
              upgrade_from, require_preview=False, previous_archive=None, require_countd=False, require_stop=False,
              require_concurrency=False, countd_baseline=None, vendor_sha256=None, require_reliability=False,
-             stdlib_report=None, require_applications=False, require_registry=False):
+             stdlib_report=None, require_applications=False, require_registry=False, require_logstore=False):
     suffix = ".exe" if target == "windows-x64" else ""
     bit = package / ("bit" + suffix)
     check_release_target(bit, target)
@@ -285,6 +285,9 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     if require_applications:
         from release_applications import check_applications
         check_applications(bit, previous_bit, work / "applications", env, target, run)
+    if require_logstore:
+        from release_reliability import check_logstore
+        check_logstore(bit, previous_bit, work / "logstore", env, target, run)
     if require_registry:
         drill = package / "test/registry_release.py"
         if not drill.is_file():
@@ -430,6 +433,8 @@ def main():
                         help="test library creation, offline docs, SQLite upgrades and clients without TLS")
     parser.add_argument("--require-registry", action="store_true",
                         help="run the packaged Git registry drill, including rollback with --previous-archive")
+    parser.add_argument("--require-logstore", action="store_true",
+                        help="verify thread diagnostics, projtest deadlines and the locked SQLite HTTP service")
     parser.add_argument("--upgrade-from", type=Path, metavar="EXAMPLES",
                         help="rebuild logq and packidx from the original snapshot-80ce965 examples directory")
     parser.add_argument("--require-preview", action="store_true",
@@ -467,7 +472,7 @@ def main():
                  args.previous_archive, args.require_countd, args.require_stop, args.require_concurrency,
                  args.countd_baseline, args.vendor_sha256, require_reliability=args.require_reliability,
                  stdlib_report=args.stdlib_report, require_applications=args.require_applications,
-                 require_registry=args.require_registry)
+                 require_registry=args.require_registry, require_logstore=args.require_logstore)
 
 
 if __name__ == "__main__":

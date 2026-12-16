@@ -117,6 +117,26 @@ def check_reports(bit, previous, work, env, target, run):
           "pass and exit 124 preserved, byte paths checked, format 2 declined by format-1 readers.", flush=True)
 
 
+def check_logstore(bit, previous, work, env, target, run):
+    """Run the D-series checks against the downloaded package, outside the checkout."""
+    work.mkdir()
+    env = dict(env, SUNBIT_HOME=str(work / "cache"), GIT_ALLOW_PROTOCOL="")
+    env.pop("PYTHONOPTIMIZE", None)
+    for module, symbol in (("file", "identity"), ("io", "wait_thread")):
+        result = run([bit, "doc", "--std", module, symbol], work, env)
+        if result.stderr or f"fn {module}::{symbol}(".encode() not in result.stdout:
+            raise ValueError(f"missing installed standard API: {module}::{symbol}")
+    examples = bit.parent / "examples"
+    compare = ["--previous-exe", previous] if previous else []
+    for script, flags in (
+        ("thread_diagnostics.py", []),
+        ("projtest_cli.py", ["--project", examples / "projtest", *compare]),
+        ("logstored_service.py", ["--examples", examples, "--target", target]),
+    ):
+        result = run([sys.executable, "-B", "-u", HERE / script, "--exe", bit, *flags], work, env, timeout=480)
+        print(script, result.stdout.decode().strip(), flush=True)
+
+
 def check_reliability(bit, previous, work, env, target, run):
     work.mkdir()
     env = dict(env, SUNBIT_HOME=str(work / "cache"), GOOSE_HOME=str(work / "cache"))

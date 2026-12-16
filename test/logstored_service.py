@@ -1,6 +1,7 @@
 """Build the CLI, query library and read-only service offline, then drive real loopback clients."""
 import argparse
 from contextlib import closing, contextmanager, ExitStack
+import errno
 import http.client
 import io
 import json
@@ -17,7 +18,7 @@ import tempfile
 from urllib.parse import quote
 
 from countd_stop import child, line, send
-from release_target import standalone_environment
+from release_target import RELEASE_TARGETS, check_release_target, standalone_environment
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 FLAGS = ["--locked", "--offline"]
@@ -118,17 +119,23 @@ def readiness(command, cwd, env, db):
         assert proc.returncode == 1 and not out and b"cannot query database" in err, (out, err)
     assert wrong.read_bytes() == before
 
-    # The second reply is a synchronization point. The listener should
-    # already be closed, but the first admitted client must still work.
+
+def finite_listener(command, cwd, env, db):
+    # The second reply is a synchronization point. Initiate the third
+    # connection before completing the first request, but don't charge
+    # Windows' delayed refusal to the first client's four-second budget.
     with serving(command, cwd, env, db, 2) as s, s.connect() as first:
         s.request("/health")
-        try:
-            with socket.create_connection(s.address, timeout=3):
-                raise AssertionError("listener still open after finite admission ended")
-        except ConnectionRefusedError:
-            pass
-        first.sendall(wire(s.port, "/count?level=error"))
-        expect(first, 200, b"2\n")
+        with socket.socket() as probe:
+            probe.setblocking(False)
+            code = probe.connect_ex(s.address)
+            first.sendall(wire(s.port, "/count?level=error"))
+            expect(first, 200, b"2\n")
+            if code in (errno.EINPROGRESS, errno.EWOULDBLOCK):
+                _, writable, errors = select.select([], [probe], [probe], 10)
+                assert writable or errors, "connection attempt did not complete"
+                code = probe.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            assert code == errno.ECONNREFUSED, ("expected closed listener", code)
         s.finish(1)
 
 
@@ -282,7 +289,7 @@ def sample(cli, logq, work, env):
     return db, counts
 
 
-def check(bit, examples, root):
+def check(bit, examples, root, target=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GOOSE_", "SUNBIT_"))}
     env.update(SUNBIT_HOME=str(root / "cache"), SUNBIT_CACHE_DIR="", GIT_ALLOW_PROTOCOL="")
     for name in ("logstored", "logstore", "blobput/sqlite", "http1", "http1server", "url", "logq"):
@@ -305,6 +312,8 @@ def check(bit, examples, root):
     def build(name, opt):
         exe = root / (name + opt + bit.suffix)
         run([bit, "build", opt, *FLAGS, "-o", exe], root / name, env, building=True)
+        if target:
+            check_release_target(exe, target)
         return exe
 
     def jit(name, opt):
@@ -329,6 +338,7 @@ def check(bit, examples, root):
             db, counts = sample(cli, logq, work, settings)
             before = db.read_bytes()
             readiness(server, work, settings, db)
+            finite_listener(server, work, settings, db)
             parity(server, work, settings, db, counts)
             contention(server, work, settings, db)
             saturation(server, work, settings, db)
@@ -354,6 +364,8 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--exe", type=Path, required=True)
         parser.add_argument("--examples", type=Path, default=EXAMPLES)
+        parser.add_argument("--target", choices=RELEASE_TARGETS, help="check each rebuilt executable's architecture")
         options = parser.parse_args()
         with tempfile.TemporaryDirectory(prefix="sunbit logstored ") as tmp:
-            check(options.exe.resolve(strict=True), options.examples.resolve(strict=True), Path(tmp).resolve())
+            check(options.exe.resolve(strict=True), options.examples.resolve(strict=True), Path(tmp).resolve(),
+                  options.target)

@@ -17,20 +17,55 @@ REGISTRY_FILES = (
     "test/registry_release.py", "test/registry_lab.py", "test/registry_https.py", "test/public_registry.py",
 )
 
+# Anchor platform-independent sources to the checkout that built the
+# candidate. A recomputed archive checksum alone cannot detect a stale lock.
+LOGSTORE_PROJECTS = {
+    "blobput/sqlite": ("sqlite.goose", "sqlite.build"),
+    "url": ("url.goose",),
+    "http1": ("http1.goose",),
+    "http1server": ("http1server.goose",),
+    "logq": ("main.goose", "query.goose", "input.goose"),
+    "logstore/store": ("logstore.goose", "tests/stream_test.goose"),
+    "logstore": ("command.goose", "main.goose", "tests/command_test.goose"),
+    "logstored": ("main.goose", "queries.goose", "route.goose", "tests/route_test.goose"),
+    "projtest": ("main.goose", "timed.goose"),
+}
 
-def check_package(archive, version, target, logq_digest, *, require_registry=False):
+
+def logstore_sources(root):
+    names = ["stdlib/file.goose", "stdlib/io.goose", "stdlib/net.goose", "stdlib/task.goose",
+             "test/logstore_wait.py", "test/release_target.py"]
+    names.extend(f"bench/logstore_wait/{name}" for name in
+                 ("bit.lock", "bit.project", "main.goose", "dispatch.goose", "stall.goose"))
+    for project, sources in LOGSTORE_PROJECTS.items():
+        names.extend(f"examples/{project}/{name}" for name in ("bit.project", "bit.lock", *sources))
+    return {name: hashlib.sha256((root / name).read_bytes()).digest() for name in names}
+
+
+def check_package(archive, version, target, logq_digest, *, require_registry=False, sources=None):
     suffix = ".exe" if target == "windows-x64" else ""
     folder = PurePosixPath(f"sunbit-{version}-{target}")
     required = {folder / (name + suffix): name for name in ("bit", "goose", "logq", "packidx")}
     registry = {folder / name for name in REGISTRY_FILES} if require_registry else set()
+    inputs = {folder / name: digest for name, digest in (sources or {}).items()}
+    if sources:
+        library = "sunbit-io.lib" if suffix else "sunbit-io.a"
+        for name in (library, "backend.json", "LICENSE-libuv", "link-cc.rsp", "link-msvc.rsp"):
+            inputs[folder / "tcclib/async" / name] = None
     seen = set()
     found = {}
 
     def inspect(path, regular, open_member, entry, *, executable=True):
         member = PurePosixPath(path)
-        if member in registry:
+        if member in inputs or member in registry:
             if member in seen or not regular or not (entry.file_size if suffix else entry.size):
-                raise ValueError(f"{path}: duplicate, non-regular or empty registry file")
+                kind = "registry file" if member in registry else "logstore input"
+                raise ValueError(f"{path}: duplicate, non-regular or empty {kind}")
+            expected = inputs.get(member)
+            if expected is not None:
+                with open_member(entry) as stream:
+                    if hashlib.file_digest(stream, "sha256").digest() != expected:
+                        raise ValueError(f"{path}: differs from the candidate source")
             seen.add(member)
             return
         name = required.get(member)
@@ -56,6 +91,9 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
                 inspect(item.name, item.isfile(), src.extractfile, item, executable=item.mode & stat.S_IXUSR)
     if registry - seen:
         raise ValueError(f"{archive.name}: missing registry files: {sorted(map(str, registry - seen))}")
+    missing_inputs = inputs.keys() - seen
+    if missing_inputs:
+        raise ValueError(f"{archive.name}: missing logstore inputs: {sorted(map(str, missing_inputs))}")
     missing = set(required.values()) - found.keys()
     if missing:
         raise ValueError(f"{archive.name}: missing programs: {sorted(missing)}")
@@ -65,14 +103,19 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
         raise ValueError(f"{archive.name}: logq differs from the standalone download")
 
 
-def inventory(assets, version, *, require_registry=False):
+def inventory(assets, version, *, require_registry=False, logstore_source=None):
     digests = check_assets(assets, version)
+    sources = logstore_sources(logstore_source) if logstore_source is not None else None
     rows = []
     for target in RELEASE_TARGETS:
         archive = archive_name(version, target)
         logq = standalone_name(version, target)
-        check_package(assets / archive, version, target, digests[logq], require_registry=require_registry)
+        check_package(assets / archive, version, target, digests[logq],
+                      require_registry=require_registry, sources=sources)
         rows.append(f"| {target} | `{digests[archive]}` | `{digests[logq]}` |")
+    if sources:
+        rows.extend(["", f"Each archive matches {len(sources)} logstore inputs from the build checkout "
+                     "and includes the asynchronous I/O backend."])
     return "\n".join(["| Verified target | Toolchain SHA-256 | Standalone logq SHA-256 |",
                       "| --- | --- | --- |", *rows])
 
@@ -82,9 +125,11 @@ def main():
     parser.add_argument("--assets", required=True, type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--require-registry", action="store_true", help="require Git registry tools, guides and drill")
+    parser.add_argument("--logstore-source", type=Path, help="compare packaged logstore projects with this checkout")
     args = parser.parse_args()
     try:
-        print(inventory(args.assets, args.version, require_registry=args.require_registry))
+        print(inventory(args.assets, args.version, require_registry=args.require_registry,
+                        logstore_source=args.logstore_source))
     except (OSError, EOFError, ValueError, tarfile.TarError, zipfile.BadZipFile) as error:
         parser.exit(1, f"release inventory: {error}\n")
 

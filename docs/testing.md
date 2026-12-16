@@ -95,15 +95,28 @@ works with `VERSION=snapshot-039c79b` and its original eight files and manifest.
 
 ```sh
 set -e
-python3 test/release_inventory.py --assets dist --version "$VERSION" --require-registry
+python3 test/release_inventory.py --assets dist --version "$VERSION" --require-registry --logstore-source .
 (cd dist && shasum -a 256 -c vendor-handoff.sha256)
 python3 test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
   --vendor-sha256 "$(cut -d' ' -f1 dist/vendor-handoff.sha256)" \
   --previous-archive "$PREVIOUS" --upgrade-from previous/examples \
   --countd-baseline previous/examples/countd --require-threaded-jit \
   --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
-  --require-reliability --require-applications --require-registry --stdlib-report stdlib-report.txt
+  --require-reliability --require-applications --require-registry --require-logstore \
+  --stdlib-report stdlib-report.txt
 ```
+
+For [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90),
+run the inventory against a clean checkout of the exact candidate commit.
+`--logstore-source .` compares individual sources, manifests and locks in
+each archive with this checkout and checks the platform's async library,
+metadata, license and linker responses. The project job consumes the
+downloaded copies. `--require-logstore` checks installed APIs, CLI and LSP
+diagnostics, test deadlines and the locked SQLite service at both optimization
+levels. With `--previous-archive` it also builds the previous package's original
+`projtest` three times, using the previous, current and previous compiler in
+that order. To replay `snapshot-6196c60` or older downloads as the candidate,
+omit both `--logstore-source .` and `--require-logstore`.
 
 For SUNB-82 and newer packages, keep `--require-registry` on **both**
 Python commands above. The inventory checks for complete, unique

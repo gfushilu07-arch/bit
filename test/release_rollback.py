@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 from release_applications import check_missing_tls
-from release_inventory import REGISTRY_FILES, inventory
+from release_inventory import REGISTRY_FILES, inventory, logstore_sources
 from release_preview import ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package, rollback_asset
 from release_project import archive_name, check_assets, check_registry_report, standalone_name
 from release_reliability import check_report_json, require_previous_reader
@@ -78,10 +78,10 @@ def check_programs(root):
                     out.addfile(item, io.BytesIO(data))
         return archive
 
-    def verify(require_registry=False):
+    def verify(require_registry=False, logstore_source=None):
         records = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in downloads]
         (root / "SHA256SUMS").write_bytes("".join(records).encode())
-        return inventory(root, "test", require_registry=require_registry)
+        return inventory(root, "test", require_registry=require_registry, logstore_source=logstore_source)
 
     for target, header in headers.items():
         logq = root / standalone_name("test", target)
@@ -91,10 +91,10 @@ def check_programs(root):
     if any(f"| {target} |" not in summary for target in headers):
         raise AssertionError(f"incomplete release summary: {summary}")
 
-    def reject(entries, reason, *, require_registry=False, **kwargs):
+    def reject(entries, reason, *, require_registry=False, logstore_source=None, **kwargs):
         write("macos-arm64", entries, **kwargs)
         try:
-            verify(require_registry)
+            verify(require_registry, logstore_source)
         except ValueError as error:
             if reason not in str(error):
                 raise
@@ -115,6 +115,28 @@ def check_programs(root):
     reject(valid + files[:-1], "missing registry files", require_registry=True)
     reject(valid + files + files[:1], "duplicate", require_registry=True)
     reject(valid + files[:-1] + [(files[-1][0], b"")], "empty registry file", require_registry=True)
+
+    checkout = Path(__file__).resolve().parents[1]
+    sources = [(name, (checkout / name).read_bytes()) for name in logstore_sources(checkout)]
+
+    def driver(target):
+        lib = "sunbit-io.lib" if target == "windows-x64" else "sunbit-io.a"
+        return [("tcclib/async/" + name, b"fixture") for name in
+                (lib, "backend.json", "LICENSE-libuv", "link-cc.rsp", "link-msvc.rsp")]
+
+    for target, header in headers.items():
+        write(target, programs(header) + files + sources + driver(target))
+    verify(require_registry=True, logstore_source=checkout)
+    # Rebuild the outer SHA256SUMS on every attempt. The inner lock must
+    # still match this revision even if all outer digests are valid.
+    packages = valid + sources + driver("macos-arm64")
+    lock = "examples/logstored/bit.lock"
+    reject([(n, b"old" if n == lock else v) for n, v in packages], "differs from the candidate source",
+           logstore_source=checkout)
+    reject(packages + [sources[0]], "duplicate", logstore_source=checkout)
+    reject(packages[:-1] + [(packages[-1][0], b"")], "empty logstore input", logstore_source=checkout)
+    reject([(n, v) for n, v in packages if n != "tcclib/async/sunbit-io.a"], "missing logstore inputs",
+           logstore_source=checkout)
 
 
 def check_registry_drill():

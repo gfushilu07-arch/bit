@@ -16,6 +16,28 @@
 
 0.1 可继续用于这些场景的试用。是否扩大生产范围仍需考察 [SUNB-41 连续运行结果](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd)、实际下游需求和[稳定接口的维护范围](sunbit-v1-review.md#与-rust-对照优先补什么)。本次验收不改变 v1 决策。
 
+### logstore 与测试工具的版本要求
+
+2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 对照包为上表的 C10。以下使用源码 `e1967480` 的本地 Release 构建，未启用全部预选包。四平台候选尚待验收。单独复制新标准库文件到 C10 无法补齐运行时支持。
+
+| 能力 | C10 的适用范围 | 本批实现和复验入口 |
+| --- | --- | --- |
+| 线程参数与队列 | 已拒绝不能复制的字段 | 编译器从 `ed8f74d6` 起定位到具体字段。[诊断回归](../../test/thread_diagnostics.py)核对 19 个错误、修正后的程序，以及 CLI、JSON、LSP 的位置 |
+| 工程测试 | 随包 `projtest` 默认读格式 1。C10 的 `bit test` 已能生成格式 2 | [新版工具](sunbit-projtest-timeouts.md)从 `c74ee8d4` 支持 `--file-timeout-ms`，建议使用含 `4c66117a` 快照检查的源码。可配 C10 编译器，工程锁格式不变 |
+| SQLite 导入和计数 | 用 C10 检查当前工程会在 `file::Identity` 处失败 | [查询包](sunbit-logstore.md)负责数据格式与事务。文件身份检查需要 `56f25d26` 新增的标准库和运行时接口。回退时保留原工具链配套的应用源码 |
+| 本机 HTTP 服务 | C10 能检查独立的 [HTTP 请求包](../../examples/http1server/README.md)，缺少线程退出通知 | [等待接口](sunbit-thread-wait.md)始于 `8979db85`，`78c19fe5` 修正观察者清理。[服务](../../examples/logstored/README.md)使用含就绪和停机修复的 `e1967480`。路由、限流、锁重试和请求期限都在应用或独立包中实现 |
+
+macOS arm64 上，29 个标准库模块保留原有 839 条公开声明，新增 9 条，合计 848 条。以 C10 的原工程分别用旧、新、旧编译器离线构建，`logq` 两次查询输出 1、0，`packidx` 两个样本输出 12、439。`projtest` 的源码、清单、锁和格式 1 结果在三次构建中一致。新工具调用两版编译器均能读取格式 2，区分文件超时、工程超时和普通退出 124。
+
+在解包根目录执行 `python3 test/logstore_wait.py --exe ./bit --measure` 可重做[阻塞任务短测](sunbit-thread-wait.md#本机复验)。本机 arm64 原生 `-O2` 每种组合交替跑四轮，每轮 200 次，800 个任务全部回收。表中唤醒数是空闲 100 毫秒的中位数。数据只覆盖串行提交的本地工作线程，不能推算 HTTP 并发吞吐或长期可用性。
+
+| 负载与等待方式 | 空唤醒 | 操作/秒 | P95 毫秒 | P99 毫秒 |
+| --- | ---: | ---: | ---: | ---: |
+| SQLite 轮询 | 79.5 | 704.2 | 4.293 | 6.610 |
+| SQLite 退出通知 | 0 | 2824.1 | 1.491 | 2.428 |
+| 文件轮询 | 80 | 723.6 | 3.294 | 7.433 |
+| 文件退出通知 | 0 | 5552.3 | 0.726 | 1.083 |
+
 ### 第一批候选的能力变化
 
 2026-12-15 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6) · 下表保留从 [`snapshot-039c79b`](sunbit-v1-review.md#snapshot-039c79b-四平台验收) 升级到 [`snapshot-54c07c9`](sunbit-v1-review.md#snapshot-54c07c9-四平台验收) 时的验证范围。归档内的文档保留打包提交时的状态。
@@ -37,6 +59,8 @@
 [Go 1.25 的 distpack](https://github.com/golang/go/blob/go1.25.0/src/cmd/distpack/test.go) 在写出归档前检查必要成员和意外文件。[Go 工具链复现说明](https://go.dev/blog/rebuild) 还区分了功能验证与重新构建出逐字节相同的工具链。Sunbit 当前核对下载摘要、架构、原锁及程序输出，未承诺编译器可逐字节复现。
 
 生成清单时，命名错误的归档也能得到有效摘要。参考 [Rust 1.90 的发行清单](https://github.com/rust-lang/rust/blob/1.90.0/src/tools/build-manifest/src/main.rs)按目标关联文件和摘要，Sunbit 在四台机器分别运行程序前，先在一台机器上[联合核验八份下载件](../../test/release_inventory.py)。沿用原来的 `SHA256SUMS` 格式，工作流摘要另列运行链接、提交和各目标的两个摘要。
+
+从 SUNB-95 起，[复验命令](../testing.md#running-the-suite)用 `--logstore-source .` 比较提交与每个归档中 48 个文件的摘要，另查异步后端的 5 个必需文件是否齐全且非空。即使替换锁文件后重算整个归档的摘要，[回归测试](../../test/release_rollback.py)也要求拒绝。目标机再用 `--require-logstore` 核对接口、诊断、超时和服务行为。目标机只取验收脚本与夹具，所有待验证工程和标准库都来自归档。
 
 逐个读取 ZIP 和 tar.gz 中的 `bit`、`goose`、`logq`、`packidx`。四个程序各出现一次，Unix 程序须有执行权限。读取 ELF、PE 或 [Mach-O 单架构头](https://github.com/golang/go/blob/go1.25.0/src/debug/macho/macho.go)，在 macOS 实际运行前另用 `lipo` 复核。按[打包规则](../../scripts/package_release.py)比对两个驱动的内容，并核对包内外的 `logq`。这些检查不执行下载的代码。版本自报、离线构建和跨版本行为仍由目标机实测。
 
@@ -75,7 +99,7 @@
 
 复审 `179dda88` 时，用只有 record 列的表启动，旧版全表计数成功，筛选请求却返回 500。根据 [SQLite 的准备阶段](https://sqlite.org/c3ref/prepare.html)和[执行阶段](https://sqlite.org/c3ref/step.html)，启动检查现在复用实际筛选语句，只准备并释放语句，未解析出 level 列就退出。独立 CLI 的不筛选计数保持原行为。
 
-有限模式还会在到达连接上限后继续监听，后来的客户端能建立连接却得不到处理。对照 [Go 1.25 的 Shutdown](https://github.com/golang/go/blob/go1.25.0/src/net/http/server.go#L2986) 和 [axum 0.8.6 的关闭顺序](https://github.com/tokio-rs/axum/blob/axum-v0.8.6/axum/src/serve/mod.rs#L282)，把监听句柄的作用域放进任务组。回归先保留第一个连接，在第二个连接得到响应后确认第三个连接被拒绝，再用第一个连接查库。
+旧版有限模式在到达连接上限后继续监听，后来的客户端能建立连接却得不到处理。对照 [Go 1.25 的 Shutdown](https://github.com/golang/go/blob/go1.25.0/src/net/http/server.go#L2986) 和 [axum 0.8.6 的关闭顺序](https://github.com/tokio-rs/axum/blob/axum-v0.8.6/axum/src/serve/mod.rs#L282)，把监听句柄的作用域放进任务组。回归先保留第一个连接，在第二个连接得到响应后发起第三次连接，同时用第一个连接查库。要求查询成功，且第三次连接明确收到拒绝。Windows 实机回环探测约 2 秒才报告拒绝，异步探测让这段等待不占用在途请求的 4 秒时限。
 
 ## countd 的设计取舍
 

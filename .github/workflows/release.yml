@@ -176,13 +176,11 @@ jobs:
           python test/dir_entries.py --exe "$package/bit$suffix"
           python test/process_capture.py --exe "$package/bit$suffix"
           python test/safety_boundaries.py --exe "$package/bit$suffix"
-          python test/projtest_cli.py --exe "$package/bit$suffix" --project "$package/examples/projtest"
           python test/http1_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           python test/http1server_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           python test/sqlite_batch_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           python test/logstore_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
           python "$package/test/logstore_wait.py" --exe "$package/bit$suffix"
-          python test/logstored_service.py --exe "$package/bit$suffix" --examples "$package/examples"
           cmake -S "$package/examples/tlsecho/backend" -B tls-pilot -DCMAKE_BUILD_TYPE=Release
           cmake --build tls-pilot --target sunbit_tls --config Release --parallel 4
           cmake --install tls-pilot --config Release --component client --prefix "$PWD/tls-stage"
@@ -260,6 +258,17 @@ jobs:
             /test/release_inventory.py
             /test/release_project.py
             /test/release_target.py
+            /test/logstore_wait.py
+            /bench/logstore_wait/
+            /stdlib/
+            /examples/blobput/sqlite/
+            /examples/url/
+            /examples/http1/
+            /examples/http1server/
+            /examples/logq/
+            /examples/logstore/
+            /examples/logstored/
+            /examples/projtest/
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
@@ -283,7 +292,7 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          python test/release_inventory.py --assets dist --version "$VERSION" --require-registry > inventory.md
+          python test/release_inventory.py --assets dist --version "$VERSION" --require-registry --logstore-source . > inventory.md
           echo "### [Candidate downloads]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) at \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
           cat inventory.md >> "$GITHUB_STEP_SUMMARY"
@@ -342,6 +351,9 @@ jobs:
             /docs/stdlib-modules.tsv
             /test/release_reliability.py
             /test/projtest_cli.py
+            /test/logstored_service.py
+            /test/thread_diagnostics.py
+            /test/runtime/fixtures/logstore_query.goose
             /test/project_test_timeout.py
             /test/process_capture.py
             /test/runtime/fixtures/process_capture.goose
@@ -418,7 +430,7 @@ jobs:
             extra+=(--previous-archive "rollback/$ROLLBACK_ARCHIVE" --countd-baseline previous/examples/countd)
           fi
           python test/release_project.py --assets dist --platform "$TARGET" --version "$VERSION" \
-            --stdlib-report stdlib-report.txt --vendor-sha256 "$VENDOR_SHA256" --require-reliability --require-applications --require-registry \
+            --stdlib-report stdlib-report.txt --vendor-sha256 "$VENDOR_SHA256" --require-reliability --require-applications --require-registry --require-logstore \
             --require-threaded-jit --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
             --upgrade-from previous/examples "${extra[@]}"
         shell: bash

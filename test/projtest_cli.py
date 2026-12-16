@@ -175,10 +175,20 @@ def check_file_timeouts(bit, work, env, commands, locks, previous):
         assert not p.stdout and b"--file-timeout-ms" in p.stderr, p
 
     if previous:
-        old = work / ("old-projtest" + previous.suffix)
-        manifest = previous.parent / "examples/projtest/bit.project"
-        run([previous, "build", "--project", manifest, "--locked", "--offline", "-o", old], work, env)
+        source = work / "previous projtest"
+        shutil.copytree(previous.parent / "examples/projtest", source)
+        files = [source / "bit.project", source / "bit.lock", *source.rglob("*.goose")]
+        original = {path: path.read_bytes() for path in files}
         legacy = [dict(row, report=dict(row["report"], format=1)) for row in expected]
+        for stage, compiler in (("baseline", previous), ("upgrade", bit), ("rollback", previous)):
+            fresh = dict(env, SUNBIT_HOME=str(work / (stage + " home")))
+            runner = work / (stage + previous.suffix)
+            run([compiler, "build", "--locked", "--offline", "-o", runner], source, fresh)
+            p = run([runner, root, compiler], work, fresh, 1)
+            assert json.loads(p.stdout) == legacy, (stage, p)
+            assert all(path.read_bytes() == data for path, data in original.items()), stage
+            print(f"projtest: {stage} original sources, lock and format-1 output preserved")
+        old = work / ("rollback" + previous.suffix)
         for producer in (bit, previous):
             for reader in (native, old):
                 p = run([reader, root, producer], work, env, 1)
@@ -345,11 +355,13 @@ def main():
             locks[app / "bit.lock"] = (app / "bit.lock").read_bytes()
         for values in ([], ["0"], ["+1"], ["2147483648"], ["1", "--timeout-ms", "2"]):
             assert not run([native, timed, bit, "--timeout-ms", *values], work, env, 2).stdout
+        passed = dict(path="tests/one_test.goose", status="passed", exit_code=0)
+        report = dict(format=1, mode="run", tests=[passed], passed=1, failed=0)
         for cmd in commands:
             r = run([*cmd, timed, bit, "--timeout-ms", "1500"], work, env, 1)
             slow, fast = json.loads(r.stdout)
             assert slow == dict(project="a/bit.project", status="timed_out", code=0, report=None), r
-            assert fast["project"] == "b/bit.project" and fast["report"]["passed"] == 1, r
+            assert fast == dict(project="b/bit.project", status="exited", code=0, report=report), r
             started = timed / "a/started"
             assert started.read_text() == "ok", r
             started.unlink()

@@ -26,6 +26,12 @@
 
 常规编译器的基线通过后，另用全部内建模块的工具链补跑 41 个音频、图形、物理和 UI 用例，全部通过。解包件 33 个样例分别通过 JIT 和原生执行。本机 C 与 Objective-C 编译器默认的最低系统版本不同，重打包时将 SDL 的 Objective-C 目标设为本机的 macOS 27.0，两个驱动的字节均未变化。此结果只覆盖当前主机。
 
+### logstore 本地升级和回退
+
+2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 使用 Apple Clang 21.0.0 构建 `local-e1967480`，清空编译时标准库和 TinyCC 路径，关闭预选内建包。macOS arm64 和 x64（Rosetta）分别解包后，核对了 48 个输入文件、异步后端和程序架构。与下节固定的 C10 原版归档交叉重建 `logq`、`packidx`、`projtest`，三阶段输出和原锁一致。C10 未包含 `logstored`，也无法编译当前服务源码。要继续使用这个服务须保留新工具链，详见[版本要求和本地测量](sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)。
+
+两个目标的本地包均通过 CLI、JSON 与 LSP 诊断、两级超时及 JIT 与原生 `-O0`、`-O2` 的服务测试。每组对照 11 次计数，8 份锁保持不变。以上只记录本地预检。托管 CI、四平台全内建包和下载摘要通过后再切换候选及回退基线。
+
 ## snapshot-6196c60 四平台验收
 
 2026-12-15 · [SUNB-82](https://multica.ai/sunbit/issues/01a26eb8-a2d6-7d28-8fdf-27f37f62ad5d) · [源码 6196c603](https://github.com/gfushilu07-arch/sunbit/commit/6196c603d812ee28478593915583860b7198dcf0) · [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498893703) · [候选归档和 SHA256SUMS](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281)
