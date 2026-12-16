@@ -9,9 +9,8 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import threading
-import time
 
-from getjson_cli import fixed, chunks, peer, make_certificates
+from getjson_cli import fixed, chunks, peer, make_certificates, wait_eof
 from release_target import standalone_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,7 +57,18 @@ fn main() {
         policy.redirects = 2;
         policy.retries = 1;
     }
-    if mode == "slow" { policy.timeout_ms = 250; }
+    if mode == "budget" {
+        // Observe the deadline passed to the transport on retry and redirect.
+        var first: i64 = 0;
+        let reply = httpclient::follow(req, policy) { r, deadline =>
+            if first == 0 { first = deadline.ns; }
+            assert(first == deadline.ns);
+            httpclient::one(r, deadline)
+        };
+        show(reply);
+        return;
+    }
+    if mode == "slow" { policy.timeout_ms = 1000; }
     show(httpclient::request(req, policy));
 }
 '''
@@ -92,8 +102,16 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(headers.get("Content-Length", 0)))
         self.server.records.append((self.command, self.path, self.client_address[1], headers, body))
         path = self.path
-        if path in ("/lost", "/no-retry") or (path == "/retry" and len(self.server.records) == 1):
+        if path in ("/lost", "/no-retry") or (path in ("/retry", "/budget") and len(self.server.records) == 1):
             self.close_connection = True
+            return
+        if path == "/later":
+            # Hold the second response until the client cancels. The socket
+            # timeout only bounds a broken client, it never triggers success.
+            self.close_connection = True
+            self.connection.settimeout(5)
+            wait_eof(self.connection)
+            self.server.closed.set()
             return
         if path in ("/stale", "/reconnect", "/eof", "/broken"):
             wire = fixed(b"first", extra=b"Connection: close\r\n" if path == "/reconnect" else b"")
@@ -108,7 +126,8 @@ class Handler(BaseHTTPRequestHandler):
             wire = chunks(b'{"done":true,"version":2}')
         elif path.startswith("/users?"):
             wire = b"HTTP/1.1 103 Early Hints\r\nLink: </x>\r\n\r\n" + fixed(b"ok", b"201 Created")
-        elif path in ("/default", "/redirect", "/cross", "/loop", "/moved", "/slow", "/chain/1", "/chain/2", "/chain/3"):
+        elif path in ("/default", "/redirect", "/cross", "/loop", "/moved", "/slow", "/budget",
+                      "/chain/1", "/chain/2", "/chain/3"):
             target = b"/value"
             if path == "/cross":
                 target = f"http://127.0.0.1:{self.server.other}/value".encode()
@@ -117,14 +136,11 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/chain/"):
                 target = str(int(path[-1]) + 1).encode()
             elif path == "/slow":
-                time.sleep(.16)
                 target = b"/later"
             wire = fixed(b"", b"307 Temporary Redirect", b"Location: " + target + b"\r\n")
         elif path == "/hints":
             wire = b"HTTP/1.1 100 Continue\r\n\r\n" * 9 + fixed(b"late")
         else:
-            if path == "/later":
-                time.sleep(.18)
             wire = fixed(b"value")
         try:
             self.wfile.write(wire)
@@ -138,6 +154,7 @@ class Handler(BaseHTTPRequestHandler):
 def reference():
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         server.records = []
+        server.closed = threading.Event()
         thread = threading.Thread(target=server.serve_forever, args=(.02,), daemon=True)
         thread.start()
         try:
@@ -185,6 +202,8 @@ def plain(cmd, work, env):
         assert go("default", 1) == go("moved", 1) == [b"Error.Ok false 307 "]
         assert go("loop", 1) == go("chain/1", 3) == [b"Error.Redirect false 0 "]
         assert go("retry", 2) == ok
+        assert go("budget", 3) == ok
+        assert [r[1] for r in server.records] == ["/budget", "/budget", "/value"]
         assert go("no-retry", 1) == [b"Error.Empty false 0 "]
         assert go("lost", 1) == [b"Error.Empty true 0 "]
         assert go("broken", 1) == [b"Error.Protocol 0"]
@@ -193,6 +212,8 @@ def plain(cmd, work, env):
         assert go("eof", 1) == [b"Error.Ok false 200 eof"]
         assert go("hints", 1) == [b"Error.Protocol false 0 "]
         assert go("slow", 2) == [b"Error.Deadline false 0 "]
+        assert [r[1] for r in server.records] == ["/slow", "/later"]
+        assert server.closed.wait(5), "redirected HTTP connection still open after deadline"
 
 
 def secure(cmd, work, env):
@@ -204,6 +225,8 @@ def secure(cmd, work, env):
         with peer(work, fixed(b"ok"), mode=mode, closed=closed) as port:
             out = run([*cmd, port, ca, *(["slow"] if mode == "headers" else [])], work, env)
             assert out == [expected], (mode, out)
+        if mode == "headers":
+            assert closed.is_set(), "HTTPS connection still open after deadline"
 
 
 def check(bit, examples, backend, w):
