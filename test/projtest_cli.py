@@ -245,6 +245,9 @@ def check_timed_replay(work, env, native, replay):
     consume(listing, single, True)
     legacy = consume(dict(listing, format=1), single)
     assert b"--file-timeout-ms requires" in legacy.stderr and b"--list --json=2" in legacy.stderr, legacy
+    consume(dict(single, mode="list"), single)
+    consume(dict(listing, tests=[dict(entry, status="timeout")]), single)
+    consume(dict(listing, passed=1, failed=0), single)
     consume(dict(listing, tests=[entry, entry]), single)
     consume(dict(listing, tests=[dict(path="tests/../bad_test.goose")]), single)
     for bad in [dict(single, format=1), dict(single, passed=0),
@@ -254,6 +257,33 @@ def check_timed_replay(work, env, native, replay):
     if os.name != "nt":
         raw = dict(path=None, path_bytes=list(RAW_PATHS[0]))
         consume(dict(listing, tests=[raw]), dict(single, tests=[dict(raw, status="passed", exit_code=0)]), True)
+
+
+def check_snapshot_types(bit, work, env, native):
+    root = work / "snapshot-types"
+    root.mkdir()
+    for name in ("a_bad", "b_later"):
+        run([bit, "init", root / name], work, env)
+    lock = root / "a_bad/bit.lock"
+    lock.unlink()
+
+    def check():
+        # Bound the harness too. An open of a FIFO before run_managed would
+        # otherwise block forever, even with a project deadline.
+        result = subprocess.run([native, root, bit, "--file-timeout-ms", "1000", "--timeout-ms", "2000"],
+                                cwd=work, env=env, capture_output=True, timeout=10)
+        assert result.returncode == 1 and b"bit.lock" in result.stderr and b"upgrade bit" not in result.stderr, result
+        bad, later = json.loads(result.stdout)
+        assert bad == dict(project="a_bad/bit.project", status="exited", code=1, report=None), result
+        assert later["project"] == "b_later/bit.project" and later["report"]["tests"] == [], result
+
+    check()
+    if os.name != "nt":
+        os.mkfifo(lock)
+        check()
+        lock.unlink()
+        lock.symlink_to(root / "b_later/bit.lock")
+        check()
 
 
 def main():
@@ -277,6 +307,7 @@ def main():
         run([bit, "build", *flags, "-O0", "-o", debug], work, env)
         commands = [[native], [debug], [bit, "run", *flags, "-O0", "--"], [bit, "run", *flags, "-O2", "--"]]
         check_path_reports(bit, work, env, commands)
+        check_snapshot_types(bit, work, env, native)
         root = work / "projects"
         root.mkdir()
         first = 'A 空间 & name' if os.name == "nt" else 'A 空间 & "name"\n'

@@ -22,6 +22,12 @@
 3. 核对所选路径的原始字节、唯一条目、状态、退出码及计数。列举和文件执行后都比对清单和锁，文件超时也要检查。合并后先核对输出长度再写到标准输出。遇到不完整结果时继续下一个工程。
 4. 工程级计时包括列举、每次启动和重新检查。在单独的 [`bit test --timeout-ms`](../packages.md#reading-a-json-test-report) 中，文件计时从应用检查和列举完成后开始。两个入口启动的工作量不同。进程组或 Windows 作业外的主动脱离进程，以及强制终止前已完成的外部写入，都不受回收保证。
 
+## 2026-12-16 的快照复审
+
+工程监督进程直接读锁时，若锁是没有写端的 POSIX 命名管道，打开它就会阻塞。用 600 毫秒工程时限复现，外部监控在 2 秒后仍需终止命令。对照 [CPython 3.14 拷贝文件前对 FIFO 的检查](https://github.com/python/cpython/blob/v3.14.0/Lib/shutil.py#L281-L283)与 [Go 1.25 文件系统的普通文件判定](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/internal/fsys/fsys.go#L565-L577)，逐文件模式在每次快照前复用 `each_dir_entry` 核对两份文件类型，遇到非普通文件即报错并继续下一个工程。复核字节时最多读取原长度加一。类型核对和打开文件是两个操作，不保证抵御两者之间的并发替换。原有默认模式没有新增快照步骤。
+
+列举报告只提供路径。含有执行状态、退出码、超时或计数的列举结果不再用于启动逐文件测试。锁缺失等工程错误保留其自身诊断。
+
 ## 取舍和复验
 
 [Nextest 0.9.100](https://github.com/nextest-rs/nextest/releases/tag/cargo-nextest-0.9.100) 引入整场时限，其[逐测试执行模型](https://nexte.st/docs/design/how-it-works/)和[超时处理](https://github.com/nextest-rs/nextest/blob/main/site/src/docs/features/slow-tests.md)将执行及终止交给测试调度器。[Go 1.25 的回归](https://github.com/golang/go/blob/go1.25.0/src/cmd/go/testdata/script/test_json_timeout.txt)同时核对测试超时和包的 JSON 失败结果。Sunbit 已有格式 2 和受管进程接口，可直接复用，无需第三方调度服务。参考 [ICSE 2024 关于超时测试不稳定性的研究](https://arxiv.org/abs/2402.05223)，这里以事件标记和最终状态检验清理，避免断言命令在某个精确毫秒返回。

@@ -9,6 +9,7 @@ fn listed_paths(bytes: u8[:], paths: u8[>..]&) -> bool {
     let version, v = json::as_i64(required_member(root, "format"));
     let mode, m = json::as_string(required_member(root, "mode"));
     if !v || version != 2 || !m || mode != "list" { return false; }
+    if json::member(root, "passed") || json::member(root, "failed") { return false; }
     let tests = required_member(root, "tests");
     guard tests else { return false; }
     match tests.val { Arr => {}, _ => { return false; }, }
@@ -17,6 +18,9 @@ fn listed_paths(bytes: u8[:], paths: u8[>..]&) -> bool {
     var item = tests.first;
     while item {
         if !read_test_path(item, name) { return false; }
+        if json::member(item, "status") || json::member(item, "exit_code") || json::member(item, "timeout_ms") {
+            return false;
+        }
         // Discovery promises byte order and a unique entry per file.
         if paths.len > 0 && compare(paths[previous..paths.len - 1], name) >= 0 { return false; }
         previous = paths.len;
@@ -46,9 +50,21 @@ fn append_result(summary: u8[>..]&, name: u8[:], timed_out: bool, file_ms: i64, 
     }
 }
 
+// Snapshot reads run in the supervisor. Never open a pipe or follow a
+// replacement link here. Recheck after each child, including timed-out ones.
+fn regular_inputs(parent: const u8[:]) -> bool {
+    var project = false;
+    var lock = false;
+    let scanned = each_dir_entry(parent) {
+        if it.name == "bit.project" { project = it.kind == DirEntryKind.File; }
+        if it.name == "bit.lock" { lock = it.kind == DirEntryKind.File; }
+    };
+    return scanned && project && lock;
+}
+
 fn same_file(path: const u8[:], before: u8[:]) -> bool {
     var after: u8[>..] = [];
-    return read_file(path, after) && after == before;
+    return read_file(path, 0, before.len + 1, after) == before.len && after == before;
 }
 
 fn stopped(status: process::Status, used: i64) -> process::Result {
@@ -64,7 +80,13 @@ fn run_files(manifest: const u8[:], bit: const u8[:], project_ms: i64, file_ms: 
     let lock, joined = path::join(parent, "bit.lock");
     var before: u8[>..] = [];
     var locked: u8[>..] = [];
-    let snapshot = found && joined && read_file(manifest, before) && read_file(lock, locked);
+    if !found || !joined || !regular_inputs(parent) || !read_file(manifest, before) || !read_file(lock, locked) {
+        write_stderr("projtest: file deadlines require bit.project and bit.lock to be readable regular files\n");
+        return stopped(process::Status.Exited, 0), false;
+    }
+    fn unchanged() -> bool {
+        return regular_inputs(parent) && same_file(manifest, before) && same_file(lock, locked);
+    }
     var command: (const u8[:])[7] = ["test", "--locked", "--offline", "--json=2", "--project", manifest, "--list"];
     let discovery_ms = remaining_ms();
     if discovery_ms <= 0 { return stopped(process::Status.TimedOut, 0), false; }
@@ -72,10 +94,12 @@ fn run_files(manifest: const u8[:], bit: const u8[:], project_ms: i64, file_ms: 
     if result.status != process::Status.Exited { return result, false; }
     var paths: u8[>..] = [];
     if result.code != 0 || !listed_paths(out[..result.stdout_len], paths) {
-        write_stderr("projtest: --file-timeout-ms requires a successful bit test --list --json=2. If unsupported, upgrade bit or omit --file-timeout-ms.\n");
+        if result.code == 0 || result.stderr_len == 0 || find(err[..result.stderr_len], "--json=2") >= 0 {
+            write_stderr("projtest: --file-timeout-ms requires a successful bit test --list --json=2. If unsupported, upgrade bit or omit --file-timeout-ms.\n");
+        }
         return result, false;
     }
-    if !snapshot || !same_file(manifest, before) || !same_file(lock, locked) {
+    if !unchanged() {
         write_stderr("projtest: could not verify manifest and lock after discovery\n");
         return stopped(process::Status.Exited, result.stderr_len), false;
     }
@@ -97,7 +121,7 @@ fn run_files(manifest: const u8[:], bit: const u8[:], project_ms: i64, file_ms: 
             // When limits tie, the project cannot produce a complete report.
             if remaining <= file_ms { return result, false; }
         } else if result.status != process::Status.Exited { return result, false; }
-        if !same_file(manifest, before) || !same_file(lock, locked) {
+        if !unchanged() {
             write_stderr("projtest: manifest or lock changed during the suite\n");
             return stopped(process::Status.Exited, result.stderr_len), false;
         }
