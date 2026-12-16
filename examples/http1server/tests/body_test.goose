@@ -21,7 +21,7 @@ fn fragments(wire: const u8[:], expected: http1server::State, verb: const u8[:] 
         }
         assert(http1server::finish_request(r) == expected);
         if total < 0 { total = n; }
-        assert(n == total && n == r.head.text.len + r.body.len);
+        assert(n == total && n == r.head.text.len + r.body.len + r.chunk.bytes);
         assert(http1server::feed_request(r, "again") == 0);
         assert(http1server::method(r) == verb);
         if expected == http1server::State.Done {
@@ -43,7 +43,50 @@ async fn copied() {
     assert(r.body == "{}" && http1server::target(r.head) == "/users");
 }
 
+fn chunked() {
+    let head = "POST /users HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: Chunked\r\n";
+    let tail = "GET /users HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let header = str(head, "Trailer: X-Proof\r\nConnection: keep-alive\r\n\r\n");
+    let parts = "1; a=\"b\\\"c\"\r\n{\r\n01;z\r\n}\r\n0;end\r\nX-Proof: yes\r\n\r\n";
+    let good = str(header, parts);
+    fragments(str(good, tail), http1server::State.Done, "POST", "{}", 2, tail.len);
+    fragments(good, http1server::State.Body, "", "", 1);
+    fragments(str(head, "\r\n0\r\n\r\n"), http1server::State.Done, "POST", "", 0);
+    for i in parts.len {
+        var r = http1server::Request {};
+        http1server::feed_request(r, header);
+        http1server::feed_request(r, parts[..i]);
+        assert(http1server::finish_request(r) == http1server::State.Truncated);
+    }
+    for bad in ["Z\r\n", "1;\r\n", "1;x=\"aaa\r\n", "1\n", "1\r\nxab", "2\r\n{}\r0", "8000000000000000\r\n", "0\n\n"] {
+        fragments(str(head, "\r\n", bad), http1server::State.BadChunk);
+    }
+    for bad in ["Host: unsafe", "Content-Length: 0", "Authorization: token", "Bad Header", "Connection: close"] {
+        fragments(str(head, "\r\n0\r\n", bad, "\r\n\r\n", tail), http1server::State.BadHeader);
+    }
+    fragments(str(head, "Trailer: Content-Type\r\n\r\n"), http1server::State.BadHeader);
+    fragments(str(head, "Content-Length: 2\r\n\r\n"), http1server::State.BadLength);
+    fragments(str(head, "Transfer-Encoding: chunked\r\n\r\n"), http1server::State.BadLength);
+    fragments(str(head, "\r\n1001\r\n"), http1server::State.Body);
+    for limit in parts.len {
+        var r = http1server::Request { framing_limit: limit };
+        let n = http1server::feed_request(r, good);
+        assert(n == header.len + r.chunk.bytes + r.body.len && r.chunk.bytes <= limit);
+        assert(r.state == (if limit < parts.len - 2 { http1server::State.FramingLimit } else { http1server::State.Done }));
+    }
+    var once = http1server::Request {};
+    let two = str(good, tail);
+    let n = http1server::feed_request(once, two);
+    assert(n == good.len && once.body == "{}");
+    var next = http1server::Request {};
+    assert(http1server::feed_request(next, two[n..]) == tail.len && next.state == http1server::State.Done);
+    var end = http1server::Request {};
+    http1server::feed_request(end, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive, Close\r\n\r\n");
+    assert(end.state == http1server::State.Done && end.head.close);
+}
+
 fn main() {
+    chunked();
     let head = "POST /users HTTP/1.1\r\nHost: localhost\r\n";
     let tail = " /users HTTP/1.1\r\nHost: localhost\r\n\r\n";
     let next = str("GET", tail);
@@ -64,8 +107,8 @@ fn main() {
         fragments(str(verb, " /users HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\n\r\nx"),
                   http1server::State.Body);
     }
-    fragments(str(head, "Content-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n"), http1server::State.Unsupported);
-    fragments(str(head, "Transfer-Encoding: chunked\r\n\r\n"), http1server::State.Unsupported);
+    fragments(str(head, "Content-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n"), http1server::State.BadLength);
+    fragments(str(head, "Transfer-Encoding: chunked\r\n\r\n"), http1server::State.Truncated);
     fragments(str(head, "Content-Type: x\r\nContent-Type: y\r\n\r\n"), http1server::State.BadHeader);
     fragments(next, http1server::State.BadLimits, "", "", 4097);
     var full = http1server::Request {};

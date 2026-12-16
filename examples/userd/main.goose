@@ -18,45 +18,84 @@ var closed:   i64 = 0;
 var peak:     i64 = 0;
 var port:     u16 = 0;
 
-async fn exchange(peer: linear net::Socket, id: i64, deadline: task::Instant) {
+const max_requests = 16;
+const idle_ms = 1000;
+const request_ms = 4000;
+const connection_ms = 30000;
+var sequence: i64              = 0;
+var active:   i64[max_clients] = [0; max_clients];
+
+fn reserve() -> i64 {
+    for i in max_clients { if active[i] == 0 { active[i] = -1; return i; } }
+    abort("client slot missing");
+}
+fn consume(r: http1server::Request&, pending: u8[..4096]&, data: const u8[:]) {
+    let n = http1server::feed_request(r, data);
+    assert(n == data.len || r.state != http1server::State.More);
+    pending.append(data[n..]);
+}
+async fn exchange(peer: linear net::Socket, slot: i64) {
     defer net::close(take peer);
-    var r = http1server::Request { body_limit: userapi::max_body };
-    while r.state == http1server::State.More {
-        match await net::read_some(peer) {
-            Data data => { http1server::feed_request(r, data.bytes[..data.len]); },
-            Eof => {
-                if r.head.text.len == 0 { return; }
-                http1server::finish_request(r);
-            },
-            ReadError => { return; },
+    var pending: u8[..4096] = [];
+    for index in max_requests {
+        var r = http1server::Request { body_limit: userapi::max_body };
+        if pending.len == 0 {
+            async scope idle until time::after_ms(idle_ms) {
+                match await net::read_some(peer) {
+                    Data data => { pending.append(data.bytes[..data.len]); },
+                    _ => { return; },
+                }
+            }
         }
-    }
-    let decision = route::dispatch(r, port);
-    var reply = userapi::Reply { result: decision.result };
-    if decision.result == userapi::Result.Ok {
-        reply = await work::respond(id, decision.command, deadline.ns);
-    }
-    let code = if r.state == http1server::State.Done { userapi::status(reply.result) } else { http1server::error_status(r.state) };
-    var body: u8[..1024] = [];
-    body.append(userapi::body(reply));
-    let wire, ok = http1server::json_response(code, body, datetime::now(), decision.allow);
-    if !ok { return; }
-    let n = if http1server::method(r) == "HEAD" { wire.len - body.len } else { wire.len };
-    match await net::write_all(peer, wire[..n]) {
-        Written => { await net::shutdown_write(peer); },
-        _ => {},
+        sequence += 1;
+        let id = sequence;
+        active[slot] = id;
+        let deadline = time::after_ms(request_ms);
+        async scope request until deadline {
+            let saved = pending;
+            pending = [];
+            consume(r, pending, saved);
+            while r.state == http1server::State.More {
+                match await net::read_some(peer) {
+                    Data data => { consume(r, pending, data.bytes[..data.len]); },
+                    Eof => { http1server::finish_request(r); },
+                    ReadError => { return; },
+                }
+            }
+            let decision = route::dispatch(r, port);
+            var reply = userapi::Reply { result: decision.result };
+            if decision.result == userapi::Result.Ok {
+                reply = await work::respond(id, decision.command, deadline.ns);
+            }
+            let parsed = r.state == http1server::State.Done;
+            let code = if parsed { userapi::status(reply.result) } else { http1server::error_status(r.state) };
+            let keep = parsed && !r.head.close && index + 1 < max_requests && route::local(http1server::host(r.head), port);
+            var body: u8[..1024] = [];
+            body.append(userapi::body(reply));
+            let wire, ok = http1server::json_response(code, body, datetime::now(), decision.allow, keep);
+            if !ok { return; }
+            let n = if http1server::method(r) == "HEAD" { wire.len - body.len } else { wire.len };
+            match await net::write_all(peer, wire[..n]) {
+                Written => { if !keep { await net::shutdown_write(peer); return; } },
+                _ => { return; },
+            }
+            active[slot] = -1;
+        }
     }
 }
 
-async fn handle(peer: linear net::Socket, id: i64, deadline: task::Instant) {
+async fn handle(peer: linear net::Socket) {
     defer closed += 1;
+    let slot = reserve();
+    defer active[slot] = 0;
     async scope group {
-        let client = group.spawn(exchange(take peer, id, deadline));
-        if await task::select(task::finished(client), time::ready_at(deadline)) != 0 {
+        let client = group.spawn(exchange(take peer, slot));
+        // A timed-out child terminates just this connection.
+        if await task::select(task::finished(client), time::ready_at(time::after_ms(connection_ms))) != 0 {
             task::request_cancel(client);
         }
     }
-    await work::retire(id);
+    if active[slot] > 0 { await work::retire(active[slot]); }
 }
 
 async fn serve(limit: i64) -> i64 {
@@ -75,7 +114,7 @@ async fn serve(limit: i64) -> i64 {
                         Opened peer => {
                             accepted += 1;
                             peak = max(peak, accepted - closed);
-                            clients.launch(handle(take peer, accepted, time::after_ms(4000)));
+                            clients.launch(handle(take peer));
                         },
                         OpenError code => { return code; },
                     }

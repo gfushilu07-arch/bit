@@ -12,6 +12,7 @@ import tempfile
 
 from countd_stop import child, line
 from user_sessions import make_probe, check_sessions
+from user_stop import check_stop
 from logstored_service import run, STOP_EVENT
 from release_target import standalone_environment
 from user_contract import EXAMPLES, FLAGS, PROJECTS, cases, encode, replay
@@ -94,6 +95,68 @@ def reuse(cmd, db, env):
             assert con.execute("SELECT id FROM users WHERE id=17").fetchall() == []
 
 
+def persistent(cmd, db, env):
+    # The process accepts exactly six connections. A hidden reconnect,
+    # processing an ambiguous suffix, or failure to reclaim a slot fails it.
+    with service(cmd, db, env, 6) as (_, port):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        previous = None
+        try:
+            for i, c in enumerate(cases()):
+                if c.status == 413:
+                    # A framing error deliberately terminates the connection.
+                    continue
+                headers = {"Content-Type": c.media}
+                chunked = c.method in ("POST", "PUT")
+                data = [c.data[:1], c.data[1:]] if chunked else None
+                conn.request(c.method, c.path, data, headers, encode_chunked=chunked)
+                response = conn.getresponse()
+                body = response.read()
+                assert response.status == c.status and body == c.expected, (i, response.status, body)
+                assert conn.sock is not None and (previous is None or previous is conn.sock)
+                previous = conn.sock
+                if c.status == 204:
+                    assert "content-length" not in response.headers and "transfer-encoding" not in response.headers
+        finally:
+            conn.close()
+
+        addr = ("127.0.0.1", port)
+        host = f"Host: localhost:{port}\r\n".encode()
+        get = b"GET /health HTTP/1.1\r\n" + host
+        chunk = b"POST /users HTTP/1.1\r\n" + host + b"Transfer-Encoding: chunked\r\nContent-Type: application/json\r\n"
+
+        def capture(wire):
+            with socket.create_connection(addr, timeout=10) as sock:
+                sock.sendall(wire)
+                data = bytearray()
+                while True:
+                    block = sock.recv(4096)
+                    if not block:
+                        return bytes(data)
+                    data.extend(block)
+
+        wire = capture(chunk + b'\r\n1;x=y\r\n{\r\n1\r\n}\r\n0\r\nX-T: ok\r\n\r\n' +
+                       get + b"Connection: keep-alive, close\r\n\r\n" + get + b"\r\n")
+        parts = wire.split(b"HTTP/1.1 ")[1:]
+        assert len(parts) == 2 and parts[0].startswith(b"400 ") and parts[1].startswith(b"200 "), wire
+        for part, expected in zip(parts, (b'{"error":"invalid_id"}', b'{"ok":true}')):
+            head, body = part.split(b"\r\n\r\n")
+            assert body == expected and f"Content-Length: {len(body)}".encode() in head, wire
+        bad = capture(chunk + b"Content-Length: 0\r\n\r\n0\r\n\r\n" + get + b"\r\n")
+        assert bad.startswith(b"HTTP/1.1 400 ") and bad.count(b"HTTP/1.1") == 1 and b"Connection: close" in bad
+        capped = capture((get + b"\r\n") * 17)
+        assert capped.count(b"HTTP/1.1 200 ") == 16 and capped.count(b"Connection: close") == 1
+        with socket.create_connection(addr, timeout=8) as quiet:
+            # Keep the only remaining connection concurrent with this idle
+            # one. Its timer must not be inherited by the new connection.
+            quiet.sendall(get + b"\r\n")
+            response = http.client.HTTPResponse(quiet)
+            response.begin()
+            assert response.read() == b'{"ok":true}'
+            assert issue(port, "GET", "/health") == (200, b'{"ok":true}')
+            assert quiet.recv(1) == b""
+
+
 def exercise(cmd, work, env):
     work.mkdir()
     db = work / "用户.db"
@@ -109,6 +172,8 @@ def exercise(cmd, work, env):
             replay(port, db, part)
     contention(cmd, db, env)
     reuse(cmd, db, env)
+    persistent(cmd, db, env)
+    check_stop(cmd, db, env)
     # A peer may close immediately after handing off the write. Reconcile
     # the result from a fresh process instead of replaying a POST.
     with service(cmd, db, env, 1, trace=True) as (proc, port):

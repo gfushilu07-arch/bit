@@ -193,11 +193,16 @@ fn extensions(s: const u8[:]) -> bool {
     return true;
 }
 
-fn size_line(p: Parser&, line: const u8[:]) -> State {
+fn chunk_size(line: const u8[:]) -> i64 {
     var i: i64 = 0;
     while i < line.len && ascii::hex_value(line[i]) >= 0 { i += 1; }
     let size = number(line[..i], 16);
-    if size < 0 || !extensions(line[i..]) { return State.BadChunk; }
+    return if size < 0 || !extensions(line[i..]) { -1 } else { size };
+}
+
+fn size_line(p: Parser&, line: const u8[:]) -> State {
+    let size = chunk_size(line);
+    if size < 0 { return State.BadChunk; }
     if size > 0 && p.status == 205 { return State.BadLength; }
     if size > p.limits.body_bytes - p.body.len { return State.BodyLimit; }
     p.remaining = size;

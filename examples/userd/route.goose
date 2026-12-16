@@ -67,7 +67,7 @@ fn decode(action: userapi::Action, id: i64, data: const u8[:]) -> Decision {
 }
 
 fn dispatch(r: const http1server::Request&, port: u16) -> Decision {
-    if r.state == http1server::State.Body { return answer(userapi::Result.TooLarge); }
+    if r.state == http1server::State.Body || r.state == http1server::State.FramingLimit { return answer(userapi::Result.TooLarge); }
     if r.state != http1server::State.Done || !local(http1server::host(r.head), port) {
         return answer(userapi::Result.Invalid);
     }

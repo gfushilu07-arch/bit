@@ -1,4 +1,4 @@
-"""Short-connection GET measurements. Build the native server before starting this script."""
+"""Bounded connection reuse for GET measurements. Build the native server before starting this script."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -21,8 +21,8 @@ from countd_stop import child, line
 from release_target import standalone_environment
 
 
-def measure(exe, root, clients, warm, rounds):
-    n = clients * (rounds + warm) + 1
+def measure(exe, root, clients, warm, rounds, per_connection=1):
+    n = clients * (math.ceil(rounds / per_connection) + math.ceil(warm / per_connection)) + 1
     db = root / "users.sqlite"
     with child([exe, db, str(n)], root, standalone_environment(), "terminate") as proc:
         ready = line(proc.stdout).split()
@@ -43,18 +43,15 @@ def measure(exe, root, clients, warm, rounds):
                             samples=peak["samples"] + 1)
                 stopped.wait(.002)
 
-        def request(create):
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
-            try:
-                conn.request("POST" if create else "GET", "/users" if create else "/users/1",
-                             b'{"id":1,"name":"bench"}' if create else None,
-                             {"Connection": "close", "Content-Type": "application/json"})
-                reply = conn.getresponse()
-                body = reply.read()
-                if reply.status != (201 if create else 200) or body != b'{"id":1,"name":"bench","version":1}':
-                    raise AssertionError((reply.status, body))
-            finally:
-                conn.close()
+        def request(conn, create, close):
+            conn.request("POST" if create else "GET", "/users" if create else "/users/1",
+                         b'{"id":1,"name":"bench"}' if create else None,
+                         {"Connection": "close" if close else "keep-alive", "Content-Type": "application/json"})
+            reply = conn.getresponse()
+            body = reply.read()
+            if (reply.status != (201 if create else 200) or body != b'{"id":1,"name":"bench","version":1}'
+                    or reply.will_close != close):
+                raise AssertionError((reply.status, body, reply.will_close))
 
         def batch(size):
             barrier = threading.Barrier(clients)
@@ -62,15 +59,19 @@ def measure(exe, root, clients, warm, rounds):
             def reader(_):
                 barrier.wait(timeout=10)
                 durations = []
-                for _ in range(size):
-                    started = time.perf_counter_ns()
-                    request(False)
-                    durations.append((time.perf_counter_ns() - started) / 1e6)
+                for start in range(0, size, per_connection):
+                    count = min(per_connection, size - start)
+                    with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=8)) as conn:
+                        for i in range(count):
+                            started = time.perf_counter_ns()
+                            request(conn, False, i + 1 == count)
+                            durations.append((time.perf_counter_ns() - started) / 1e6)
                 return durations
 
             return [d for one in pool.map(reader, range(clients)) for d in one]
 
-        request(True)
+        with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=8)) as conn:
+            request(conn, True, True)
         with ThreadPoolExecutor(max_workers=clients) as pool:
             batch(warm)
             sampler = threading.Thread(target=sample)
@@ -88,7 +89,7 @@ def measure(exe, root, clients, warm, rounds):
         if proc.returncode or err or fields[:1] != [b"STOP"] or not peak["samples"] or sampler.is_alive():
             raise AssertionError((out, err, proc.returncode, peak))
         accepted, finished, started, reaped, dropped, sockets, workers = map(int, fields[1:])
-        if accepted != n or finished != n or started != reaped or dropped:
+        if accepted != n or finished != n or started != reaped or started != clients * (warm + rounds) + 1 or dropped:
             raise AssertionError(fields)
     with closing(sqlite3.connect(db)) as con:
         if con.execute("SELECT * FROM users").fetchall() != [(1, "bench", 1)]:
@@ -97,7 +98,7 @@ def measure(exe, root, clients, warm, rounds):
     return dict(peak, qps=round(len(samples) * 1e9 / (last - start), 1),
                 latency_ms={f"p{p}": round(samples[math.ceil(p * len(samples) / 100) - 1], 3)
                             for p in (50, 95, 99)}, exit_ms=round((end - last) / 1e6, 3),
-                peak_clients=sockets, peak_jobs=workers, jobs=started)
+                connections=n, peak_clients=sockets, peak_jobs=workers, jobs=started)
 
 
 if __name__ == "__main__":
@@ -107,6 +108,7 @@ if __name__ == "__main__":
     p.add_argument("--warm", type=int, default=25)
     p.add_argument("--rounds", type=int, default=300)
     p.add_argument("--repeats", type=int, default=3)
+    p.add_argument("--per-connection", type=int, choices=range(1, 17), default=1)
     a = p.parse_args()
     exe = a.server.resolve(strict=True)
     if min(a.clients, a.warm, a.rounds, a.repeats) < 1:
@@ -114,7 +116,7 @@ if __name__ == "__main__":
     results = []
     for _ in range(a.repeats):
         with tempfile.TemporaryDirectory(prefix="userd bench ") as tmp:
-            results.append(measure(exe, Path(tmp), a.clients, a.warm, a.rounds))
+            results.append(measure(exe, Path(tmp), a.clients, a.warm, a.rounds, a.per_connection))
     print(json.dumps(dict(server_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),
                           platform=platform.platform(), python=platform.python_version(), psutil=psutil.__version__,
-                          clients=a.clients, warm_per_client=a.warm, requests_per_client=a.rounds, runs=results)))
+                          clients=a.clients, per_connection=a.per_connection, warm_per_client=a.warm, requests_per_client=a.rounds, runs=results)))

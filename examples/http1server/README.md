@@ -47,16 +47,23 @@ bit doc --package http1server feed --locked --offline
 
 输出的响应以 `HTTP/1.1 200 OK` 开头，`Content-Length` 为 2，正文为数字 2 和换行。应用直接导入 `http1server`，锁中由它引入另外两个包。
 
-## 定长请求和 JSON 响应
+## 带正文的请求和 JSON 响应
 
 [SUNB-98](https://multica.ai/sunbit/issues/SUNB-98) 增加 `Request`、`feed_request` 和 `finish_request`。使用同版源码重新构建即可，路径依赖和旧调用方式不变。以下规则在原有头部限制之上执行。
 
-- 每条消息创建一个 `Request {}`。POST、PUT 需要唯一的 Content-Length，允许为零。其余语法有效的方法只接受空正文，保留方法名供路由判定 404 或 405。拒绝重复或溢出的长度、重复或空的 Content-Type。默认拒绝 Transfer-Encoding。收到错误后关闭连接，不再把剩余字节解释为下一条消息。
+- 每条消息创建一个 `Request {}`。POST、PUT 使用唯一的 Content-Length（允许为零）或单个 Transfer-Encoding 为 chunked 的字段。其余语法有效的方法只接受空正文，保留方法名供路由判定 404 或 405。拒绝重复或溢出的长度、重复或空的 Content-Type。拒绝同时出现长度与传输编码。收到错误后关闭连接，不再把剩余字节解释为下一条消息。
 - `body_limit` 可设为 0 至 4096。先判断长度再复制正文，按字节计数。每次 `feed_request(r, bytes)` 返回本片已消费长度。遇到正常 EOF 时调用 `finish_request(r)` 判断截断。网络错误单独报告。
 - 只有 `r.state == State.Done` 时才分派请求。此时读取 `method(r)`、`target(r.head)`、`host(r.head)`、`content_type(r)` 和 `r.body`。头部单独完成时可能仍缺正文。所有字节由请求持有，返回的视图在重用请求前有效。
 - `json_response(status, body, at, allow)` 接收已经编码的 JSON。204 必须为空且不附长度。405 必须指定不超过 48 字节的有效方法列表，其他状态省略 allow。原 `response` 的文本编码和状态范围不变。
 
 [分片测试](tests/body_test.goose)覆盖每一处切分、复用输入内存、跨等待读取、连续两条请求、上限和截断。消息边界对照 [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3)，采用 [axum 0.8.6](https://github.com/tokio-rs/axum/blob/axum-v0.8.6/axum-core/src/extract/default_body_limit.rs) 中按入口限制正文的思路。旧解析器无需携带正文缓冲区。
+
+### 有界分块请求与连接复用
+
+[SUNB-105](https://multica.ai/sunbit/issues/SUNB-105) · 对照 [RFC 9112 分块编码](https://www.rfc-editor.org/rfc/rfc9112.html#section-7.1)、[连接管理](https://www.rfc-editor.org/rfc/rfc9112.html#section-9)和 [hyper 1.7.0](https://github.com/hyperium/hyper/blob/v1.7.0/src/server/conn/http1.rs)。分块大小行复用响应包的 `http1::chunk_size`，请求和响应采用各自的存储和预算。更新时将两个源码包一起更新。
+
+- 解码后正文仍受 `body_limit` 限制。`framing_limit` 默认及最大 8192 字节，单独计算长度行、扩展、分隔 CRLF、末块和尾字段。每行不含 CRLF 最多 1024 字节。扩展验证后丢弃。只接受 X- 开头的自定义尾字段，计入总字段数但不参与分派。这里不实现摘要校验或通用尾字段语义。
+- 响应默认要求关闭。只有消息完整且客户端未要求关闭、下一次接收仍有预算时，才传入 `json_response(status, body, at, allow, true)`。应用按返回长度留存后缀。为下一请求新建解析器和期限。遇到分帧错误、截断、超限或不支持的传输编码时停止处理，丢弃后缀并关闭。
 
 ## 原有 GET 接收规则
 

@@ -17,7 +17,7 @@ struct Limits {
 
 enum State {
     More, Done, Truncated, BadLimits, HeaderLimit, FieldLimit, TargetLimit,
-    BadLine, Method, Version, BadTarget, BadHeader, BadHost, BadLength, Body, Expectation, Unsupported,
+    BadLine, Method, Version, BadTarget, BadHeader, BadHost, BadLength, Body, Expectation, Unsupported, BadChunk, FramingLimit,
 }
 
 // Fixed-capacity storage can cross await. Access target and host only after Done.
@@ -34,6 +34,9 @@ struct Parser {
     media_start: i64              = 0,
     media_end:   i64              = 0,
     length:      i64              = 0,
+    chunked:     bool             = false,
+    trailers:    bool             = false,
+    close:       bool             = false,
     has_length:  bool             = false,
     cr:          bool             = false,
 }
@@ -76,12 +79,17 @@ fn request_line(p: Parser&, line: const u8[:], multi: bool = false) -> State {
 }
 
 fn connection(value: const u8[:]) -> bool {
+    var close = false;
+    return connection(value, close);
+}
+fn connection(value: const u8[:], close: bool&) -> bool {
     var i = 0;
     loop {
         let a = http1::skip_space(value, i);
         let b = http1::token_end(value, a);
         let name = value[a..b];
         if !http1::equal_name(name, "close") && !http1::equal_name(name, "keep-alive") { return false; }
+        if http1::equal_name(name, "close") { close = true; }
         i = http1::skip_space(value, b);
         if i == value.len { return true; }
         if value[i] != ',' { return false; }
@@ -90,7 +98,10 @@ fn connection(value: const u8[:]) -> bool {
 }
 
 fn field_line(p: Parser&, line: const u8[:], multi: bool = false) -> State {
-    if line.len == 0 { return if p.host_start == 0 { State.BadHost } else { State.Done }; }
+    if line.len == 0 {
+        if p.trailers && !p.chunked { return State.BadHeader; }
+        return if p.host_start == 0 { State.BadHost } else { State.Done };
+    }
     let f, valid = http1::parse_field(line);
     if !valid { return State.BadHeader; }
     p.fields += 1;
@@ -104,10 +115,17 @@ fn field_line(p: Parser&, line: const u8[:], multi: bool = false) -> State {
         p.host_end = p.start + f.end;
     } else if http1::equal_name(name, "content-length") {
         let n = http1::number(value, 10);
-        if p.has_length || n < 0 { return State.BadLength; }
+        if p.has_length || p.chunked || n < 0 { return State.BadLength; }
         if !multi && n != 0 { return State.Body; }
         p.length = n;
         p.has_length = true;
+    } else if multi && http1::equal_name(name, "transfer-encoding") {
+        if p.has_length || p.chunked { return State.BadLength; }
+        if !http1::equal_name(value, "chunked") { return State.Unsupported; }
+        p.chunked = true;
+    } else if multi && http1::equal_name(name, "trailer") {
+        if !valid_trailers(value) { return State.BadHeader; }
+        p.trailers = true;
     } else if multi && http1::equal_name(name, "content-type") {
         if p.media_start != 0 || value.len == 0 { return State.BadHeader; }
         p.media_start = p.start + f.value;
@@ -115,7 +133,7 @@ fn field_line(p: Parser&, line: const u8[:], multi: bool = false) -> State {
     } else if http1::equal_name(name, "expect") { return State.Expectation; }
     else if http1::equal_name(name, "transfer-encoding") || http1::equal_name(name, "trailer") ||
             http1::equal_name(name, "upgrade") ||
-            (http1::equal_name(name, "connection") && !connection(value)) { return State.Unsupported; }
+            (http1::equal_name(name, "connection") && !connection(value, p.close)) { return State.Unsupported; }
     return State.More;
 }
 
@@ -161,10 +179,12 @@ fn finish(p: Parser&) -> State {
 // Only Request.state == Done permits dispatch, even if the head is complete.
 const max_request_body = 4096;
 struct Request {
-    head:       Parser                 = Parser {},
-    body_limit: i64                    = max_request_body,
-    body:       u8[..max_request_body] = [],
-    state:      State                  = State.More,
+    framing_limit: i64                    = max_framing,
+    chunk:         Chunk                  = Chunk {},
+    head:          Parser                 = Parser {},
+    body_limit:    i64                    = max_request_body,
+    body:          u8[..max_request_body] = [],
+    state:         State                  = State.More,
 }
 
 fn method(r: const Request&) -> const u8[:] {
@@ -177,20 +197,100 @@ fn content_type(r: const Request&) -> const u8[:] {
     return r.head.text[r.head.media_start..r.head.media_end];
 }
 
+// Trailer fields carry no application semantics. Admit only the declared
+// extension namespace and discard it. Never allow routing, auth or framing
+// metadata to be reinterpreted after the body.
+fn extension_field(name: const u8[:]) -> bool {
+    return name.len > 2 && http1::equal_name(name[..2], "x-") && http1::token_end(name, 0) == name.len;
+}
+fn valid_trailers(names: const u8[:]) -> bool {
+    var i = 0;
+    loop {
+        let start = http1::skip_space(names, i);
+        let end = http1::token_end(names, start);
+        if !extension_field(names[start..end]) { return false; }
+        i = http1::skip_space(names, end);
+        if i == names.len { return true; }
+        if names[i] != ',' { return false; }
+        i += 1;
+    }
+}
+const max_framing = 8192;
+enum Part { Size, Data, CR, LF, Trailers }
+struct Chunk {
+    part:      Part       = Part.Size,
+    bytes:     i64        = 0,
+    remaining: i64        = 0,
+    line:      u8[..1024] = [],
+    cr:        bool       = false,
+}
+fn end_chunk_line(r: Request&) -> State {
+    let line = r.chunk.line;
+    if r.chunk.part == Part.Trailers {
+        if line.len == 0 { return State.Done; }
+        if r.head.fields >= r.head.limits.fields { return State.FieldLimit; }
+        let f, ok = http1::parse_field(line);
+        if !ok || !extension_field(line[..f.colon]) { return State.BadHeader; }
+        r.head.fields += 1;
+    } else {
+        let n = http1::chunk_size(line);
+        if n < 0 { return State.BadChunk; }
+        if n > r.body_limit - r.body.len { return State.Body; }
+        r.chunk.remaining = n;
+        r.chunk.part = if n == 0 { Part.Trailers } else { Part.Data };
+    }
+    return State.More;
+}
+fn chunks(r: Request&, bytes: const u8[:]) -> i64 {
+    var i = 0;
+    while i < bytes.len && r.state == State.More {
+        if r.chunk.bytes >= r.framing_limit { r.state = State.FramingLimit; break; }
+        if r.chunk.part == Part.Data {
+            let n = min(r.chunk.remaining, bytes.len - i);
+            r.body.append(bytes[i..i + n]);
+            r.chunk.remaining -= n;
+            i += n;
+            if r.chunk.remaining == 0 { r.chunk.part = Part.CR; }
+            continue;
+        }
+        let c = bytes[i];
+        i += 1;
+        r.chunk.bytes += 1;
+        if r.chunk.part == Part.CR {
+            if c != '\r' { r.state = State.BadChunk; break; }
+            r.chunk.part = Part.LF;
+        } else if r.chunk.part == Part.LF {
+            if c != '\n' { r.state = State.BadChunk; break; }
+            r.chunk.part = Part.Size;
+        } else if r.chunk.cr {
+            if c != '\n' { r.state = State.BadChunk; break; }
+            r.chunk.cr = false;
+            r.state = end_chunk_line(r);
+            r.chunk.line = [];
+        } else if c == '\r' { r.chunk.cr = true; }
+        else if c == '\n' { r.state = State.BadChunk; }
+        else if r.chunk.line.len == 1024 { r.state = State.FramingLimit; }
+        else { r.chunk.line.push(c); }
+    }
+    if r.state == State.More && r.chunk.bytes >= r.framing_limit { r.state = State.FramingLimit; }
+    return i;
+}
+
 // Return exactly the bytes consumed from this fragment, leaving any suffix
 // for the caller. Length is checked before copying the first body byte.
 fn feed_request(r: Request&, data: const u8[:]) -> i64 {
     if r.state != State.More { return 0; }
-    if r.body_limit < 0 || r.body_limit > max_request_body { r.state = State.BadLimits; return 0; }
+    if r.body_limit < 0 || r.body_limit > max_request_body || r.framing_limit < 0 || r.framing_limit > max_framing { r.state = State.BadLimits; return 0; }
     var used = 0;
     if r.head.state == State.More {
         used = feed_head(r.head, data, true);
         if r.head.state != State.Done { r.state = r.head.state; return used; }
         let verb = r.head.text[..r.head.method_end];
         let writes = verb == "POST" || verb == "PUT";
-        if writes && !r.head.has_length { r.state = State.BadLength; return used; }
-        if !writes && r.head.length != 0 { r.state = State.Body; return used; }
+        if writes && !r.head.has_length && !r.head.chunked { r.state = State.BadLength; return used; }
+        if !writes && (r.head.length != 0 || r.head.chunked) { r.state = State.Body; return used; }
     }
+    if r.head.chunked { return used + chunks(r, data[used..]); }
     if r.head.length > r.body_limit { r.state = State.Body; return used; }
     let n = min(r.head.length - r.body.len, data.len - used);
     r.body.append(data[used..used + n]);
@@ -240,7 +340,7 @@ fn reason(status: i64) -> const u8[:] {
 fn error_status(state: State) -> i64 {
     return match state {
         More => 0, Done => 0, Method => 405, Version => 505, TargetLimit => 414,
-        HeaderLimit => 431, FieldLimit => 431, Body => 413, Expectation => 417,
+        HeaderLimit => 431, FieldLimit => 431, FramingLimit => 413, Body => 413, Expectation => 417,
         BadLimits => 500, _ => 400,
     };
 }
@@ -252,11 +352,11 @@ fn response(status: i64, body: const u8[:], at: datetime::Timestamp) -> u8[..409
 }
 
 // Only a validated method list may be inserted into Allow.
-fn json_response(status: i64, body: const u8[:], at: datetime::Timestamp, allow: const u8[:] = "") -> u8[..4096], bool {
-    return encode(status, body, at, true, allow);
+fn json_response(status: i64, body: const u8[:], at: datetime::Timestamp, allow: const u8[:] = "", keep: bool = false) -> u8[..4096], bool {
+    return encode(status, body, at, true, allow, keep);
 }
 
-fn encode(status: i64, body: const u8[:], at: datetime::Timestamp, json: bool, allow: const u8[:]) -> u8[..4096], bool {
+fn encode(status: i64, body: const u8[:], at: datetime::Timestamp, json: bool, allow: const u8[:], keep: bool = false) -> u8[..4096], bool {
     var out: u8[..4096] = [];
     if (status == 405) != (allow.len > 0) || allow.len > 48 { return out, false; }
     if allow.len > 0 {
@@ -282,7 +382,7 @@ fn encode(status: i64, body: const u8[:], at: datetime::Timestamp, json: bool, a
     out.append("HTTP/1.1 "); format_int(out, status); out.push(' '); out.append(phrase);
     out.append("\r\nDate: "); out.append(date);
     if status == 405 { out.append("\r\nAllow: "); out.append(allow); }
-    out.append("\r\nConnection: close\r\n");
+    out.append(if keep { "\r\nConnection: keep-alive\r\n" } else { "\r\nConnection: close\r\n" });
     if status == 204 { out.append("\r\n"); return out, true; }
     out.append(if json { "Content-Type: application/json\r\n" } else { "Content-Type: text/plain; charset=utf-8\r\n" });
     out.append("Content-Length: ");
