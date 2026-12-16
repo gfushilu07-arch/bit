@@ -166,6 +166,7 @@ jobs:
           python test/user_contract.py --exe "$compiler"
           python test/user_store.py --exe "$compiler"
           python test/user_service.py --exe "$compiler"
+          python test/user_packages.py --exe "$compiler"
           python test/safety_boundaries.py --exe "$compiler"
           python test/dbtables_cli.py --exe "$compiler"
           python test/sqlite_batch_cli.py --exe "$compiler"

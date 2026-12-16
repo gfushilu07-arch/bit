@@ -42,12 +42,12 @@ async fn barrier(id: i64) {
         await time::sleep_ms(1);
     }
 }
-async fn timed() {
-    let deadline = time::after_ms(800);
+async fn timed(id: i64) {
+    let deadline = time::after_ms(if id == 2 { 100 } else { 800 });
     async scope request until deadline {
-        events::begin(0, 3, deadline.ns);
+        events::begin(0, id, deadline.ns);
         defer events::finish(0, false);
-        await work::respond(3, create(3), deadline.ns);
+        await work::respond(id, create(id), deadline.ns);
         abort("worker passed a closed gate");
     }
 }
@@ -58,10 +58,10 @@ async fn exercise() {
         let active = g.spawn(work::respond(1, create(1), until));
         await barrier(1);
         async scope waiting {
-            let queued = waiting.spawn(work::respond(2, create(2), until));
+            let queued = waiting.spawn(timed(2));
             await task::checkpoint();
             assert(work::pools[0].waiting == 1);
-            task::request_cancel(queued);
+            await task::select(task::finished(queued));
         }
         await work::retire(2);
         assert(work::pools[0].waiting == 0 && work::started == 1);
@@ -73,7 +73,7 @@ async fn exercise() {
     assert(work::abandoned == 1 && work::started == work::reaped);
     // Writer 3 has committed but no reply or progress notification is visible.
     async scope g {
-        let committed = g.spawn(timed());
+        let committed = g.spawn(timed(3));
         await barrier(3);
         await task::select(task::finished(committed));
     }
@@ -128,9 +128,10 @@ def check_sessions(bit, probe, env, opt):
         out = run([*cmd, db, log], probe, settings)
         events = read_events(log)
         assert [(e["event"], e["id"], e["database"]) for e in events] == [
-            ("settled", 1, "Effect.RolledBack"), ("request", 3, "Effect.Pending"),
-            ("settled", 3, "Effect.Committed")], events
-        assert events[1]["result"] == "timeout" and events[1]["status"] == 0, events
+            ("request", 2, "Effect.NotStarted"), ("settled", 1, "Effect.RolledBack"),
+            ("request", 3, "Effect.Pending"), ("settled", 3, "Effect.Committed")], events
+        assert all(events[i]["result"] == "timeout" and events[i]["status"] == 0 for i in (0, 2)), events
+        assert events[0]["queue_ns"] > 0
         assert out.strip() == b"drained", out
         with closing(sqlite3.connect(db, timeout=0)) as con:
             con.execute("BEGIN EXCLUSIVE")

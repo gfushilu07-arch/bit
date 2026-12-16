@@ -25,6 +25,8 @@ curl -i -X PUT -H 'Content-Type: application/json' -d '{"name":"李华","version
 curl -i -X DELETE "$base/users/7"
 ~~~
 
+也可以使用独立的 [userctl](../userctl/README.md) 执行这些操作，并检查版本冲突和写入结果未知时的退出码。
+
 每次创建指定 ID，重复创建会拒绝。修改时提交上一次读取的版本，冲突时重新读取。收不到响应时用同一个编号查询，写入可能已经提交。DELETE 无正文，成功返回 204。
 
 ## 运行边界和复验

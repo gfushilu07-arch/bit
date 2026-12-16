@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "project": {"name":"userctl","entry":"main.goose"},
+  "roots": ["httpclient","userapi"],
+  "packages": [
+    {"name":"http1","kind":"path","path":"../http1","requires":[]},
+    {"name":"httpclient","kind":"path","path":"../httpclient","requires":["http1","url"]},
+    {"name":"url","kind":"path","path":"../url","requires":[]},
+    {"name":"userapi","kind":"path","path":"../userapi","requires":[]}
+  ]
+}
