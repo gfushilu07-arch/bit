@@ -52,6 +52,65 @@ def unique_fields(pairs):
     return fields
 
 
+# The link order comes from the vendored libuv's uv_a target. See
+# cmake/libuv.cmake, which writes both response files on every host.
+IO_LIBRARIES = {
+    "linux-x64": b"pthread dl rt m",
+    "windows-x64": b"psapi user32 advapi32 iphlpapi userenv ws2_32 dbghelp ole32 shell32 synchronization",
+    "macos-arm64": b"pthread m",
+    "macos-x64": b"pthread m",
+}
+
+
+def io_object_matches(header, target):
+    if target == "linux-x64":  # ELF64 little-endian, ET_REL, EM_X86_64
+        return (len(header) >= 64 and header.startswith(b"\x7fELF\x02\x01\x01")
+                and int.from_bytes(header[16:18], "little") == 1
+                and int.from_bytes(header[18:20], "little") == 62)
+    if target == "windows-x64":  # AMD64 COFF object, sections, no optional header
+        return (len(header) >= 20 and int.from_bytes(header[:2], "little") == 0x8664
+                and header[2:4] != b"\0\0" and header[16:18] == b"\0\0")
+    cpu = 0x0100000C if target == "macos-arm64" else 0x01000007
+    return (len(header) >= 32 and header.startswith(b"\xcf\xfa\xed\xfe")
+            and int.from_bytes(header[4:8], "little") == cpu
+            and int.from_bytes(header[12:16], "little") == 1)  # MH_OBJECT
+
+
+def check_io_library(stream, size, target, path):
+    """Inspect every ar member without extracting it or invoking a target linker."""
+    if stream.read(8) != b"!<arch>\n":
+        raise ValueError(f"{path}: expected a static archive")
+    objects = 0
+    while stream.tell() < size:
+        offset = stream.tell()
+        header = stream.read(60)
+        length_field = header[48:58].strip()
+        if header[58:] != b"`\n" or not length_field.isdigit():
+            raise ValueError(f"{path}: invalid archive member at {offset}")
+        length = int(length_field)
+        start = stream.tell()
+        end = start + length
+        after = end + length % 2  # ar pads odd-length members to the next even offset.
+        if after > size:
+            raise ValueError(f"{path}: truncated archive member at {offset}")
+        name = header[:16].rstrip()
+        if name.startswith(b"#1/"):  # Darwin counts the inline name in the member size.
+            if not name[3:].isdigit() or not 0 < int(name[3:]) <= length:
+                raise ValueError(f"{path}: invalid inline name at {offset}")
+            extra = int(name[3:])
+            name = stream.read(min(extra, 32)).rstrip(b"\0")
+            stream.seek(start + extra)
+        # GNU and COFF /<decimal> members are objects, not the // name table.
+        if objects or name not in (b"/", b"//", b"/SYM64/", b"__.SYMDEF", b"__.SYMDEF SORTED",
+                                   b"__.SYMDEF_64", b"__.SYMDEF_64 SORTED"):
+            if not io_object_matches(stream.read(min(64, end - stream.tell())), target):
+                raise ValueError(f"{path}: expected a {target} object at {offset}, member {name!r}")
+            objects += 1
+        stream.seek(after)
+    if not objects:
+        raise ValueError(f"{path}: missing object files")
+
+
 class LogstoreInputs:
     def __init__(self, root, *, rest=False):
         # Match the recursive copies in package_release.py, including dependency
@@ -89,12 +148,17 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
     registry = {folder / name for name in REGISTRY_FILES} if require_registry else set()
     inputs = {}
     backend = folder / "tcclib/async/backend.json"
+    library = backend.parent / ("sunbit-io.lib" if suffix else "sunbit-io.a")
+    responses = {}
     if sources:
         inputs.update((folder / name, digest) for name, digest in sources.files.items())
         inputs[folder / "tcclib/async/LICENSE-libuv"] = sources.license
-        library = "sunbit-io.lib" if suffix else "sunbit-io.a"
-        for name in (library, "backend.json", "link-cc.rsp", "link-msvc.rsp"):
-            inputs[folder / "tcclib/async" / name] = None
+        libs = IO_LIBRARIES[target].split()
+        responses = {
+            backend.parent / "link-cc.rsp": b"".join(b"-l" + lib + b"\n" for lib in libs),
+            backend.parent / "link-msvc.rsp": b"".join(lib + b".lib\n" for lib in libs),
+        }
+        inputs.update(dict.fromkeys((library, backend, *responses)))
         trees = tuple(folder / name for name in sources.trees)
     seen = set()
     found = {}
@@ -103,7 +167,8 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
     def inspect(path, regular, open_member, entry, *, executable=True):
         member = PurePosixPath(path)
         if member in inputs or member in registry:
-            if member in seen or not regular or not (entry.file_size if suffix else entry.size):
+            size = entry.file_size if suffix else entry.size
+            if member in seen or not regular or not size:
                 kind = "registry file" if member in registry else f"{scope} input"
                 raise ValueError(f"{path}: duplicate, non-regular or empty {kind}")
             expected = inputs.get(member)
@@ -112,6 +177,14 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
                     # CMake writes CRLF on Windows. Compare metadata, not line endings.
                     if json.load(stream, object_pairs_hook=unique_fields) != sources.backend:
                         raise ValueError(f"{path}: differs from the vendored libuv archive")
+            elif member == library:
+                with open_member(entry) as stream:
+                    check_io_library(stream, size, target, path)
+            elif member in responses:
+                with open_member(entry) as stream:
+                    flags = responses[member]
+                    if size > len(flags) + flags.count(b"\n") or stream.read().replace(b"\r\n", b"\n") != flags:
+                        raise ValueError(f"{path}: expected {target} libuv link flags")
             elif expected is not None:
                 with open_member(entry) as stream:
                     if hashlib.file_digest(stream, "sha256").digest() != expected:

@@ -136,9 +136,21 @@ run the inventory against a clean checkout of the exact candidate commit.
 trees selected in [release_inventory.py](../test/release_inventory.py). It
 rejects missing, changed, duplicate or extra Sunbit sources, build mappings,
 manifests and locks. It compares the async backend's version, source digest
-and license with the vendored libuv files and requires the platform library
-and both linker responses to be nonempty. The project job consumes the
-downloaded copies. `--require-logstore` checks installed APIs, CLI and LSP
+and license with the vendored libuv files. Starting with SUNB-109, it checks
+every object in `tcclib/async/sunbit-io.a` or `sunbit-io.lib` against the target
+CPU and object format. It also checks both linker response files against the
+library order in [libuv 1.53.0](https://github.com/libuv/libuv/blob/v1.53.0/CMakeLists.txt)
+as emitted by [Sunbit's CMake configuration](../cmake/libuv.cmake).
+
+One host can inspect all four archives without a cross-linker. The reader
+uses [Go 1.25's archive alignment rules](https://github.com/golang/go/blob/go1.25.0/src/cmd/link/internal/ld/lib.go#L984)
+and handles [LLVM 21's Darwin inline names](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.0/llvm/lib/Object/Archive.cpp#L713)
+and [COFF archive indexes](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#archive-library-file-format).
+Run `python3 test/release_rollback.py` to check mixed objects, truncated archives
+and foreign link flags even when the outer checksums are recomputed.
+Each target still has to link and run its own programs.
+
+The project job consumes the downloaded copies. `--require-logstore` checks installed APIs, CLI and LSP
 diagnostics, test deadlines and the locked SQLite service at both optimization
 levels. With `--previous-archive` it also builds the previous package's original
 `projtest` three times, using the previous, current and previous compiler in
