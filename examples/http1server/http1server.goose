@@ -352,11 +352,11 @@ fn response(status: i64, body: const u8[:], at: datetime::Timestamp) -> u8[..409
 }
 
 // Only a validated method list may be inserted into Allow.
-fn json_response(status: i64, body: const u8[:], at: datetime::Timestamp, allow: const u8[:] = "", keep: bool = false) -> u8[..4096], bool {
-    return encode(status, body, at, true, allow, keep);
+fn json_response(status: i64, body: const u8[:], at: datetime::Timestamp, allow: const u8[:] = "", keep: bool = false, request_id: i64 = 0) -> u8[..4096], bool {
+    return encode(status, body, at, true, allow, keep, request_id);
 }
 
-fn encode(status: i64, body: const u8[:], at: datetime::Timestamp, json: bool, allow: const u8[:], keep: bool = false) -> u8[..4096], bool {
+fn encode(status: i64, body: const u8[:], at: datetime::Timestamp, json: bool, allow: const u8[:], keep: bool = false, request_id: i64 = 0) -> u8[..4096], bool {
     var out: u8[..4096] = [];
     if (status == 405) != (allow.len > 0) || allow.len > 48 { return out, false; }
     if allow.len > 0 {
@@ -381,6 +381,8 @@ fn encode(status: i64, body: const u8[:], at: datetime::Timestamp, json: bool, a
     if !valid { return out, false; }
     out.append("HTTP/1.1 "); format_int(out, status); out.push(' '); out.append(phrase);
     out.append("\r\nDate: "); out.append(date);
+    if request_id < 0 { return [], false; }
+    if request_id > 0 { out.append("\r\nX-Request-Id: "); format_int(out, request_id); }
     if status == 405 { out.append("\r\nAllow: "); out.append(allow); }
     out.append(if keep { "\r\nConnection: keep-alive\r\n" } else { "\r\nConnection: close\r\n" });
     if status == 204 { out.append("\r\n"); return out, true; }

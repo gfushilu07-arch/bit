@@ -16,6 +16,7 @@ from user_contract import EXAMPLES, FLAGS, encode
 
 PROGRAM = r'''
 import os;
+import sqlite;
 import std;
 import userapi;
 import userstore;
@@ -23,6 +24,13 @@ import userstore;
 fn main() {
     let argv = args();
     if argv[2] == "init" { print(userstore::init(argv[1]).code); return; }
+    if argv[2] == "session" {
+        let ok = userstore::with_session(argv[1], false) {
+            assert(sqlite::exec(it, "DELETE FROM users").code == 8);
+        };
+        print(ok);
+        return;
+    }
     var p = userapi::Profile { id: 7 };
     var action = userapi::Action.Read;
     var wait_ms: i32 = 0;
@@ -59,8 +67,11 @@ def exercise(cmd, env, root):
             raise AssertionError((args, output, got))
 
     first = "张'OBrien"
+    expect(b"false\n", "session")
+    assert not db.exists()
     expect(b"0\n", "init")
     expect(value(first, 1, 201), "create", first)
+    expect(b"true\n", "session")
     expect(b'0 409 {"error":"duplicate_id"}\n', "create", "other")
     expect(value(first, 1), "read")
     with closing(sqlite3.connect(db, isolation_level=None)) as con:

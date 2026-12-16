@@ -13,6 +13,7 @@ import tempfile
 from countd_stop import child, line
 from user_sessions import make_probe, check_sessions
 from user_stop import check_stop
+from user_ops import exercise_ops
 from logstored_service import run, STOP_EVENT
 from release_target import standalone_environment
 from user_contract import EXAMPLES, FLAGS, PROJECTS, cases, encode, replay
@@ -174,6 +175,7 @@ def exercise(cmd, work, env):
     reuse(cmd, db, env)
     persistent(cmd, db, env)
     check_stop(cmd, db, env)
+    exercise_ops(cmd, work, env)
     # A peer may close immediately after handing off the write. Reconcile
     # the result from a fresh process instead of replaying a POST.
     with service(cmd, db, env, 1, trace=True) as (proc, port):

@@ -8,6 +8,7 @@ import userapi;
 
 const rules = [
     httproute::Rule { verb: "GET", path: "/health", handler: 1 },
+    httproute::Rule { verb: "GET", path: "/ready", handler: 6 },
     httproute::Rule { verb: "POST", path: "/users", handler: 2 },
     httproute::Rule { verb: "GET", path: "/users/", handler: 3, capture: true },
     httproute::Rule { verb: "PUT", path: "/users/", handler: 4, capture: true },
@@ -66,7 +67,16 @@ fn decode(action: userapi::Action, id: i64, data: const u8[:]) -> Decision {
     return Decision { result: userapi::Result.Ok, command: userapi::Command { action: action, profile: p } };
 }
 
-fn dispatch(r: const http1server::Request&, port: u16) -> Decision {
+fn template(r: const http1server::Request&) -> const u8[:] {
+    if r.state != http1server::State.Done { return ""; }
+    let path, query, found = split_once(http1server::target(r.head), '?');
+    if path == "/health" { return "/health"; }
+    if path == "/ready" { return "/ready"; }
+    if path == "/users" { return "/users"; }
+    if starts_with(path, "/users/") { return "/users/{id}"; }
+    return "";
+}
+fn dispatch(r: const http1server::Request&, port: u16, ready: bool = true) -> Decision {
     if r.state == http1server::State.Body || r.state == http1server::State.FramingLimit { return answer(userapi::Result.TooLarge); }
     if r.state != http1server::State.Done || !local(http1server::host(r.head), port) {
         return answer(userapi::Result.Invalid);
@@ -80,6 +90,7 @@ fn dispatch(r: const http1server::Request&, port: u16) -> Decision {
         Method => { return Decision { result: userapi::Result.Method, allow: m.allow }; },
         Found => {},
     }
+    if m.handler == 6 { return answer(if ready { userapi::Result.Healthy } else { userapi::Result.Busy }); }
     if m.handler == 1 { return answer(userapi::Result.Healthy); }
     var id = 0;
     if m.handler != 2 {

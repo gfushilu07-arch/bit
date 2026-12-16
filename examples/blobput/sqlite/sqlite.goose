@@ -74,7 +74,7 @@ trusted fn close_connection(owner: linear ConnectionOwner) -> i32 {
     return code;
 }
 
-enum OpenMode { ReadOnly, ReadWrite, Memory }
+enum OpenMode { ReadOnly, ReadWrite, Memory, ReadWriteExisting }
 
 // Open a literal file path for the duration of the callback. Writable opens
 // create missing files. Use with_memory for a private in-memory database.
@@ -111,7 +111,8 @@ fn with_connection<F>(path: const u8[:], mode: OpenMode) -> Status {
     }
     name.push(0);
     var h: u64 = 0;
-    let opened = sqlite3_open_v2(name[0], h, if mode == OpenMode.ReadOnly { 1 } else { 6 }, 0);
+    let flags: i32 = if mode == OpenMode.ReadOnly { 1 } else if mode == OpenMode.ReadWriteExisting { 2 } else { 6 };
+    let opened = sqlite3_open_v2(name[0], h, flags, 0);
     if h == 0 { return failure(if opened == 0 { 7 } else { opened }, "SQLite could not allocate a connection"); }
     var result = Status {};
     var closed: i32 = 0;

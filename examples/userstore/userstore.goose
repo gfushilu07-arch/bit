@@ -128,23 +128,69 @@ fn apply(db: sqlite::Database, command: userapi::Command, out: userapi::Reply&) 
     return guarded(db, command, out) { false };
 }
 
+// Mixed read-only and read/write descriptors can cause an OFD write lock
+// to hit the read-only fd on macOS. Both lanes open the initialized file
+// without CREATE. Enforce and verify query_only before lending a reader.
+fn restrict_reader(db: sqlite::Database) -> sqlite::Status {
+    let set = sqlite::exec(db, "PRAGMA query_only=ON");
+    if set.code != 0 { return set; }
+    return sqlite::with_statement(db, "PRAGMA query_only") {
+        let s = it;
+        var flag = 0;
+        var missing = false;
+        if sqlite::step(s) != sqlite::row || sqlite::column_i64(s, 0, flag, missing).code != 0 || missing || flag != 1 {
+            sqlite::failure(8, "cannot restrict read session")
+        } else { sqlite::step_done(s) }
+    };
+}
+
 // The connection can neither escape the closure nor move to another worker.
 fn with_session<F>(path: const u8[:], writable: bool) -> bool {
-    let status = sqlite::with_database(path, writable) { F(it); sqlite::Status {} };
+    let status = sqlite::with_connection(path, sqlite::OpenMode.ReadWriteExisting) {
+        let db = it;
+        if !writable { sqlite::require_ok(restrict_reader(db)); }
+        F(db);
+        sqlite::Status {}
+    };
     return status.code == 0;
 }
 
+enum Effect { None, Waiting, Pending, NotStarted, Read, Committed, Unchanged, RolledBack, Unknown }
+
 // False means that the caller must leave the connection scope. Never reuse
 // a connection on SQL errors or on an unconfirmed transaction boundary.
-fn execute_until<F>(db: sqlite::Database, command: userapi::Command, deadline: i64, out: userapi::Reply&) -> bool {
+fn execute_report<F>(db: sqlite::Database, command: userapi::Command, deadline: i64, out: userapi::Reply&, effect: Effect&) -> bool {
+    effect = Effect.NotStarted;
     let now = clock_ns();
     if deadline <= now { out = userapi::Reply { result: userapi::Result.Unknown }; return true; }
     let ms = min(2500, (deadline - now) / 1000000);
     let setup = sqlite::exec(db, str("PRAGMA busy_timeout=", ms));
     if setup.code != 0 { out = failure(setup); return false; }
-    let status = guarded(db, command, out) { clock_ns() >= deadline || F() };
-    if !sqlite::autocommit(db) || status.code == 9 { out = userapi::Reply { result: userapi::Result.Unknown }; return false; }
+    var revoked = false;
+    let status = guarded(db, command, out) {
+        revoked = clock_ns() >= deadline || F();
+        revoked
+    };
+    if !sqlite::autocommit(db) {
+        effect = Effect.Unknown;
+        out = userapi::Reply { result: userapi::Result.Unknown };
+        return false;
+    }
+    if revoked {
+        effect = Effect.RolledBack;
+        out = userapi::Reply { result: userapi::Result.Unknown };
+        return false;
+    }
+    if command.action == userapi::Action.Read { effect = Effect.Read; }
+    else if status.code != 0 { effect = if status.code == 5 { Effect.Unchanged } else { Effect.Unknown }; }
+    else if out.result == userapi::Result.Ok || out.result == userapi::Result.Created ||
+            out.result == userapi::Result.Deleted { effect = Effect.Committed; }
+    else { effect = Effect.Unchanged; }
     return status.code == 0;
+}
+fn execute_until<F>(db: sqlite::Database, command: userapi::Command, deadline: i64, out: userapi::Reply&) -> bool {
+    var effect = Effect.None;
+    return execute_report(db, command, deadline, out, effect, F);
 }
 
 fn failure(status: const sqlite::Status&) -> userapi::Reply {

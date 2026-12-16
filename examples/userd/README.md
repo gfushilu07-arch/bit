@@ -40,3 +40,26 @@ python3 test/user_service.py --exe build/bit
 ~~~
 
 [协议测试](../../test/user_contract.py)固定预期 HTTP 字节和数据库变化。[存储测试](../../test/user_store.py)用独立事务制造争写和提交错误。[服务测试](../../test/user_service.py)用真实回环 HTTP 跨进程重启、持锁阻塞、检查健康和过载，再主动放弃读取写入结果并复查数据库。三者都使用临时目录。另见[短连接测量](../../bench/userd/README.md)。
+
+## 配置与观察
+
+[SUNB-107](https://multica.ai/sunbit/issues/SUNB-107) · 使用自己可控的临时目录。先准备 UTF-8 JSON 对象（最多 16 KiB），例如保存为 demo.json。
+
+~~~json
+{"clients":2,"requests":8,"idle_ms":1000,"request_ms":4000,"connection_ms":30000,"label":"本机试用","log":"first.jsonl"}
+~~~
+
+~~~sh
+./userd users-test.sqlite --requests 4 --config demo.json
+~~~
+
+命令行覆盖文件，文件覆盖默认值。上例每条连接最多四次。选项为 `--clients`（1–4）、`--requests`（1–16）、`--idle-ms`、`--request-ms`、`--connection-ms`（均为 1–60000 毫秒）、`--label`（最多 64 个 UTF-8 字节）、`--log`。相对路径从运行目录解析。字段未知、重复、越界或路径无效会在监听和初始化数据库前报错，退出码 2。连接和本次请求中较早的期限也约束数据库工作。
+
+默认标签为空，日志关闭。启用日志必须指定新的 .jsonl 文件，重新启动时请换名。执行器同步追加一行一个 JSON 对象，每次核对文件身份。仅适合可信目录和低负载，核对和追加之间仍可能发生路径替换。日志失败会停止服务，等待工作线程回收后以非零状态退出。已经提交的更改仍然有效。
+
+- `GET /health` 检查 HTTP 服务是否存活。`GET /ready` 在有数据库任务排队时返回 503，不发起 SQL 探测。
+- 参考 [tower-http 0.6.6 的请求编号](https://github.com/tower-rs/tower-http/blob/tower-http-0.6.6/tower-http/src/request_id.rs)，每个进程从 1 生成新的 `X-Request-Id`，忽略客户端同名字段。按日志文件和 id 关联事件。
+- `request` 记录 UTC 时间、标签、路由模板、状态码（尚未生成时为 0）、单调耗时与排队纳秒数、交付结果和数据库状态。日志不收集请求正文、原始路径或凭据。请勿在标签中放入私密信息。
+- `Effect.Pending` 表示工作尚未返回。超时或停止后，用同一 id 的 `settled` 核实最终提交或回滚。未知状态需重新查询。信号停机时 `stopping` 报告执行和等待数，最后的 `drained` 在两个工作线程退出后记录。
+
+运行上文的服务测试可复验这些行为，包括并发、写锁、提交后超时、日志被替换和停止通知。故障屏障只插入临时副本。

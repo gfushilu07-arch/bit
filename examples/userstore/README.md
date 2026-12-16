@@ -26,3 +26,9 @@ python3 test/sqlite_package.py --exe build/bit
 [服务](../userd/work.goose)从接收请求开始使用绝对单调期限。排队和打开连接花掉的时间从余量中扣除，SQLite 每次忙等待至多 2500 毫秒。已过期的任务不执行 SQL。写操作在事务内检查期限和取消消息，收到取消即回滚。取消若发生在这一检查之后，提交仍可能成功。忙等待限制和协程取消都无法强行中断已经进入的宿主调用。直到实际返回才释放线程；停机时等待连接作用域退出。
 
 `python3 test/user_service.py --exe build/bit` 在隔离副本中加入两个有界同步屏障。队列中取消的编号 2 没有被送入工作线程，提交前取消的编号 1 回滚，提交后放弃应答的编号 3 与后续编号 4 均可查到。另一个进程通过触发器令一次更新失败。写线程借用 4 次、打开并关闭 2 次、弃用 1 次，只读线程借用 2 次、只打开并关闭 1 次。最终独立读取数据库，并验证排他锁与完整性。
+
+### 读写会话和锁
+
+[SUNB-107](https://multica.ai/sunbit/issues/SUNB-107) 的争锁复验中，macOS arm64 在同一进程混用只读和读写描述符时，观测到对只读描述符的 `F_OFD_SETLK` 写锁失败，系统返回 EBADF，SQLite 返回 [3850 SQLITE_IOERR_LOCK](https://www.sqlite.org/rescode.html#ioerr_lock)。不能将它当作一般忙等待或直接重发写入。
+
+服务先完成初始化。常驻会话统一用 [SQLITE_OPEN_READWRITE](https://www.sqlite.org/c3ref/open.html) 打开已有库，不自动新建。读会话借出前设置并读回 [PRAGMA query_only](https://www.sqlite.org/pragma.html#pragma_query_only)，未生效时拒绝借出。这个开关约束受信任应用的普通 SQL 写入，不是操作系统只读权限。单独用 `sqlite::with_database(path, false)` 打开只读文件的行为保持不变。`test/user_store.py` 验证数据库缺失时不开新文件、读会话 DELETE 被拒绝。服务争锁测试同时验证写入顺序和读请求进度。

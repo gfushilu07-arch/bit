@@ -6,6 +6,7 @@ import sqlite3
 from logstored_service import run
 from release_target import standalone_environment
 from user_contract import FLAGS
+from user_ops import read_events
 
 GATES = r'''
 struct Arrived { id: i64 }
@@ -19,6 +20,8 @@ fn gate(id: i64) {
 
 PROGRAM = r'''
 import os;
+import events;
+import settings;
 import route;
 import http1server;
 import userapi;
@@ -37,6 +40,15 @@ async fn barrier(id: i64) {
         let event, ok = qpoll<work::Arrived>();
         if ok { assert(event.id == id); return; }
         await time::sleep_ms(1);
+    }
+}
+async fn timed() {
+    let deadline = time::after_ms(800);
+    async scope request until deadline {
+        events::begin(0, 3, deadline.ns);
+        defer events::finish(0, false);
+        await work::respond(3, create(3), deadline.ns);
+        abort("worker passed a closed gate");
     }
 }
 async fn exercise() {
@@ -61,9 +73,9 @@ async fn exercise() {
     assert(work::abandoned == 1 && work::started == work::reaped);
     // Writer 3 has committed but no reply or progress notification is visible.
     async scope g {
-        let committed = g.spawn(work::respond(3, create(3), until));
+        let committed = g.spawn(timed());
         await barrier(3);
-        task::request_cancel(committed);
+        await task::select(task::finished(committed));
     }
     assert(work::abandoned == 2 && work::reaped == 1);
     assert(qput(work::Resume { id: 3 }));
@@ -79,6 +91,8 @@ async fn exercise() {
 fn main() {
     let argv = args();
     assert(userstore::init(argv[1]).code == 0);
+    settings::config.log.append(argv[2]);
+    assert(events::open(argv[1]));
     work::start();
     match task::run(exercise()) { Completed => {}, _ => { abort("session test failed"); }, }
     work::drain();
@@ -110,7 +124,13 @@ def check_sessions(bit, probe, env, opt):
     for kind, cmd, settings in (("native", [app], standalone_environment()),
                                 ("jit", [bit, "run", opt, *FLAGS, "--"], env)):
         db = probe / (kind + opt + ".sqlite")
-        out = run([*cmd, db], probe, settings)
+        log = db.with_suffix(".jsonl")
+        out = run([*cmd, db, log], probe, settings)
+        events = read_events(log)
+        assert [(e["event"], e["id"], e["database"]) for e in events] == [
+            ("settled", 1, "Effect.RolledBack"), ("request", 3, "Effect.Pending"),
+            ("settled", 3, "Effect.Committed")], events
+        assert events[1]["result"] == "timeout" and events[1]["status"] == 0, events
         assert out.strip() == b"drained", out
         with closing(sqlite3.connect(db, timeout=0)) as con:
             con.execute("BEGIN EXCLUSIVE")

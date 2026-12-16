@@ -7,6 +7,7 @@
 | 请求 | 输入 | 成功响应 |
 | --- | --- | --- |
 | GET /health | 无正文 | 200 和 {"ok":true} |
+| GET /ready | 无正文 | 有空余排队位置时为 200，已有排队时为 503 |
 | POST /users | {"id":7,"name":"李明"} | 201 和 {"id":7,"name":"李明","version":1} |
 | GET /users/7 | 无正文 | 200 和当前资料 |
 | PUT /users/7 | {"name":"李华","version":1} | 200 和 {"id":7,"name":"李华","version":2} |
@@ -16,7 +17,7 @@
 
 错误正文只有 error 字段。400 区分 invalid_request、invalid_id、invalid_name、invalid_version。404 为 not_found。405 为 method_not_allowed，附 Allow。重复新建为 409 duplicate_id，旧版本更新为 409 version_conflict。超正文限制为 413 too_large，类型错误为 415 media_type。503 busy 表示未接单或确认没有提交。500 internal 不返回数据库细节。执行中超时且无法确定提交结果时用 504 outcome_unknown 或断开连接，调用方应先查询原编号，不能假设写入已回滚。
 
-首版每条 HTTP/1.1 连接只处理一个请求。请求头上限 16384 字节、64 个字段、目标 8192 字节，解码后正文上限 4096 字节。请求默认总期限 4000 毫秒，包含收包、排队和处理，使用单调时钟。请求只接受本站 Host。后续协商复用时仍逐条执行这些限制。
+每条 HTTP/1.1 连接默认顺序处理最多 16 条请求，每条响应带服务端编号 X-Request-Id。请求头上限 16384 字节、64 个字段、目标 8192 字节，解码后正文上限 4096 字节。请求默认总期限 4000 毫秒，包含收包、排队和处理，使用单调时钟。请求只接受本站 Host。长连接逐条执行这些限制，详见[运行配置](../userd/README.md)。
 
 ## 验证
 
