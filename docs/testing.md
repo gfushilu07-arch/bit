@@ -173,14 +173,8 @@ python3 test/project_doc.py --exe "$BIT" --unpacked
 python3 test/sqlite_package.py --exe "$BIT" --unpacked --previous-exe "$OLD_BIT"
 ```
 
-The release build also tests HTTPS before upload. Set `package` to the
-unpacked directory and `TLS_LIBRARY` to the client library built separately
-from its `examples/tlsecho/backend`. Keep the archive free of that library.
-
-```sh
-python3 test/getjson_cli.py --exe "$BIT" --examples "$package/examples" --backend "$TLS_LIBRARY"
-python3 test/url_cli.py --exe "$BIT" --examples "$package/examples" --backend "$TLS_LIBRARY"
-```
+The release build also [tests the HTTP clients](#replay-the-http-clients)
+with a separately built TLS library before upload.
 
 The standard library gate also runs on its own. From the source checkout,
 use the first command for CI or the second to compare an unpacked candidate
@@ -329,6 +323,28 @@ in a fifth of the time. `--batch N` sets how many files go to one compiler
 process and how many programs go into one executable (by default, a number
 that leaves every job some batches); `--batch 1` gives each file its own
 process and each program its own executable.
+
+### Replay the HTTP clients
+
+Run these checks from the matching source checkout with Python assertions
+enabled and `cryptography>=42` installed for the temporary certificates.
+Set `package` to the unpacked directory and `BIT` to its `bit` or `bit.exe`.
+Build the [TLS client library](../examples/tlsecho/README.md) from the
+package's `examples/tlsecho/backend` for the same architecture as `BIT`.
+Install it outside the package and set `TLS_LIBRARY` to the shared library file.
+
+```sh
+set -e
+python3 test/getjson_cli.py --exe "$BIT" --examples "$package/examples" --backend "$TLS_LIBRARY"
+python3 test/url_cli.py --exe "$BIT" --examples "$package/examples" --backend "$TLS_LIBRARY"
+python3 test/httpclient_cli.py --exe "$BIT" --examples "$package/examples" --backend "$TLS_LIBRARY"
+```
+
+The last command requires SUNB-109 or newer. It checks that a GET, its
+retry and its redirect all pass the same absolute deadline to the transport.
+A separate loopback peer withholds the redirected response and observes the
+client closing the connection. Omit `--backend "$TLS_LIBRARY"` on the last
+command for plaintext coverage alone.
 
 ## Fixture layout
 

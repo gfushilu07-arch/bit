@@ -18,17 +18,19 @@
 
 ### 可写服务与独立客户端
 
-2026-12-16 · [SUNB-96](https://multica.ai/sunbit/issues/01a27d37-bedb-7687-907f-e3dde250eb42) · [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb)。应用源码取自 `421544c0`。本地 Release 构建关闭了预选包，随包加入本轮的复验脚本。上表的候选仍为最近一次通过托管验收的版本。
+2026-12-16 · [SUNB-96](https://multica.ai/sunbit/issues/01a27d37-bedb-7687-907f-e3dde250eb42) · [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb)。四平台本地构建使用 `421544c0` 的应用源码，关闭预选包，随包加入本轮的复验脚本。macOS 两种架构另用 `4687e068` 验证了全部预选包。上表的候选仍为最近一次通过托管验收的版本。
 
 | 使用场景 | 工具链和依赖 | 实测结果 |
 | --- | --- | --- |
 | [userd](../../examples/userd/README.md) | 常驻[工作池](../../examples/workpool/README.md)需要从 `aba92d20` 起配套的编译器、标准库和运行时。本批运行时为 `fc8df77b0efe`。原生构建需 C 编译器和系统 SQLite 3 | 在 macOS arm64 用上批工具链检查时，两个进度通知接口都缺失。四个目标各保留原有 29 个模块和 848 条公开声明，新增两个 io 接口，共 850 条 |
 | [userctl](../../examples/userctl/README.md) | 独立工程从 `421544c0` 提供。依赖协议、HTTP 与 URL 源码包，无 SQLite 和 TLS 依赖 | macOS arm64 以上批工具链也能按原锁通过 JIT 测试和原生构建。写入结果不明时退出码为 3，按原编号查询，不自动重发 |
-| [HTTP 客户端](../../examples/httpclient/README.md) | 明文请求使用独立包。HTTPS 另需[客户端后端](../../examples/tlsecho/tls/backend/CMakeLists.txt)，本轮使用 Mbed TLS 4.1.2 | macOS arm64 的 JIT 和原生在 `-O0`、`-O2` 均通过明文和 TLS 回环复验，`getjson` 每种组合通过 27 例和三项期限检查 |
+| [HTTP 客户端](../../examples/httpclient/README.md) | 明文请求使用独立包。HTTPS 另需[客户端后端](../../examples/tlsecho/tls/backend/CMakeLists.txt)，本轮使用 Mbed TLS 4.1.2 | macOS arm64 和 x64（Rosetta）的 JIT 和原生在 `-O0`、`-O2` 均通过[明文和 TLS 回环复验](../testing.md#replay-the-http-clients)，`getjson` 每种组合通过 27 例和三项期限检查 |
 
 在解包目录执行 `python3 -I -B test/user_packages.py --exe ./bit`。需要 Python、Git、原生 C 工具链和系统 SQLite。脚本在不同缓存建立三个锁定到本地 Git 修订的工程，移走作者仓库后检查编译、测试、文档和定义跳转。服务只监听 IPv4 回环地址，无鉴权或入站 TLS。请使用虚构资料和临时数据库。工作线程遇到底层调用长期阻塞时，停机仍可能等待。[同机短测与适用范围](../../bench/userd/README.md)
 
 本地解包覆盖 Windows x64、Linux x64（Ubuntu 22.04，WSL）、macOS arm64 和 macOS x64（Rosetta）。每个目标按原锁重建客户端和服务，另在 JIT 与原生模式下各运行 14 组 HTTP 对照，检查冲突、过载、取消、提交后丢失响应及重启。上批工具链在 Windows 和 Linux 用 `b90e0194` 构建，在 macOS 用 `e1967480` 构建，两者的编译器、标准库和示例源码相同，运行时均为 `c5cb2536196b`。使用上批原工程，按旧版、本批、旧版依次离线构建，`logstore` 和 `logstored` 每次均查得 2，锁文件与数据库副本字节保持不变。托管候选需在 [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) 下载件通过验收后按[复验步骤](../testing.md#running-the-suite)另行验证。
+
+在 macOS 两份完整归档中，`bit toolchain` 均列出 physics、gfx、audio、ui。隔离原构建目录和预选包缓存后，每份归档核对了 151 项构建输入，按原锁重建三个消费工程，33 个示例均通过 JIT 和原生运行。客户端复验使用 `229a3881` 的测试脚本，逐次比对首次请求、重试和重定向的绝对截止时间，再独立检查超时后的连接关闭。此脚本从源码仓库运行。
 
 ### logstore 与测试工具的版本要求
 
