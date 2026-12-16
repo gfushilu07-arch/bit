@@ -112,8 +112,8 @@ fn feed(p: Parser&, data: const u8[:]) -> i64 {
     if p.state != State.More { return 0; }
     if !valid_limits(p.limits) { p.state = State.BadLimits; return 0; }
     let before = p.text.len;
-    for c in data {
-        if p.text.len >= p.limits.header_bytes { p.state = State.HeaderLimit; break; }
+    let remaining = max(0, p.limits.header_bytes - before);
+    for c in data[..min(data.len, remaining)] {
         if p.start > 0 && p.text.len == p.start && p.fields >= p.limits.fields &&
            c != '\r' && c != '\n' { p.state = State.FieldLimit; break; }
         p.text.push(c);
@@ -128,14 +128,17 @@ fn feed(p: Parser&, data: const u8[:]) -> i64 {
             break;
         } else { p.cr = c == '\r'; }
     }
+    // Only an incomplete head needs room for another byte. A final LF or
+    // a syntax error at the exact limit already decided the result.
+    if p.state == State.More && p.text.len >= p.limits.header_bytes { p.state = State.HeaderLimit; }
     return p.text.len - before;
 }
 
 // Only normal EOF finalizes a partial head. A transport error is not EOF.
 fn finish(p: Parser&) -> State {
-    if p.state == State.More {
-        p.state = if valid_limits(p.limits) { State.Truncated } else { State.BadLimits };
-    }
+    // EOF can arrive before the first call, even with a zero byte budget.
+    if p.state == State.More { feed(p, ""); }
+    if p.state == State.More { p.state = State.Truncated; }
     return p.state;
 }
 

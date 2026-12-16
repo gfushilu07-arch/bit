@@ -98,6 +98,12 @@ fn budgets() {
     let head = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
     let exact = http1server::Limits { header_bytes: head.len, fields: 1, target_bytes: 1 };
     check(head, http1server::State.Done, exact, head.len, "/", "x");
+    // A full buffer cannot accept even the final LF. Do not wait for EOF,
+    // an extra byte or a timeout before returning the error.
+    let short = http1server::Limits { header_bytes: head.len - 1 };
+    check(head[..head.len - 1], http1server::State.HeaderLimit, short, head.len - 1);
+    check("", http1server::State.HeaderLimit, http1server::Limits { header_bytes: 0 }, 0);
+    check("GET / HTTP/1.1\n", http1server::State.BadLine, http1server::Limits { header_bytes: 15 }, 15);
     check(head, http1server::State.HeaderLimit, http1server::Limits { header_bytes: head.len - 1 }, head.len - 1);
     check(head, http1server::State.FieldLimit, http1server::Limits { fields: 0 }, "GET / HTTP/1.1\r\n".len);
     check(head, http1server::State.TargetLimit, http1server::Limits { target_bytes: 0 });
@@ -130,6 +136,10 @@ fn budgets() {
     var long_head = http1server::Parser {};
     wire[wire.len - 1] = 'z';
     wire[wire.len - 2] = 'z';
+    var filled = http1server::Parser {};
+    assert(http1server::feed(filled, wire) == http1server::max_header);
+    assert(filled.state == http1server::State.HeaderLimit);
+    assert(http1server::feed(filled, "\r\n") == 0 && http1server::finish(filled) == filled.state);
     wire.append("\r\n\r\n");
     assert(http1server::feed(long_head, wire) == http1server::max_header);
     assert(long_head.state == http1server::State.HeaderLimit);

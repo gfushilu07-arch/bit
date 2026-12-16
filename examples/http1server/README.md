@@ -56,7 +56,7 @@ bit doc --package http1server feed --locked --offline
 | `State.More` | 等待下一片。正常 EOF 时调用 `finish`，未完成的请求得到 `Truncated`。传输失败和超时由应用处理。 |
 | `State.Done` | 仅此时 `target(p)` 和 `host(p)` 返回有效的借用视图。需要带出作用域时复制字节。丢弃未消费的后缀，发送一次响应后关闭。 |
 | 其他状态 | 不再消费输入。可用 `error_status(p.state)` 选择错误响应，随后关闭。拒绝方法时使用空正文，避免给 HEAD 发送正文。 |
-| `Limits.header_bytes` | 默认及最大 16384 字节，含请求行、各行 CRLF 和终止空行。超限返回 `HeaderLimit`，不消费超额字节。 |
+| `Limits.header_bytes` | 默认及最大 16384 字节，含请求行、各行 CRLF 和终止空行。最后一字节恰好完成时成功。预算用尽仍需数据时立即返回 `HeaderLimit`，不消费超额字节。 |
 | `Limits.fields` | 默认 64 个，包含 Host。达到上限仍可读终止空行，下一字段首字节不消费。 |
 | `Limits.target_bytes` | 默认及最大 8192 字节，含问号和原始查询，在请求行结束时检查。非法预算返回 `BadLimits`。 |
 
@@ -72,6 +72,8 @@ bit doc --package http1server feed --locked --offline
 支持 200、400、404、405、408、413、414、417、431、500、503、504 和 505。其他状态、无效时间或无效正文得到空数组和 `false`。`error_status` 对 `More` 和 `Done` 返回 0，应用须自行决定成功请求的响应。
 
 ## 设计与验证
+
+在 `b3ca73c8` 上，若请求头恰好用完预算却缺少最后一个 LF，解析器会继续等待读取，直到收到多余字节或 EOF。参照 [hyper 1.7.0 的缓冲区判断](https://github.com/hyperium/hyper/blob/v1.7.0/src/proto/h1/io.rs#L181-L201) 和 [Go 1.25.0 的请求头超限响应](https://github.com/golang/go/blob/go1.25.0/src/net/http/server.go#L1918-L1927)，现在按剩余容量切取输入，完成本片解析后只把仍需字节的状态转成 431。测试覆盖整片、每种切分、零预算、最后一字节才出现语法错误及 16 KiB 真实上限。
 
 按 [RFC 9112 §3](https://www.rfc-editor.org/rfc/rfc9112.html#section-3)、[§6.3](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3)、[RFC 9110 的 Date](https://www.rfc-editor.org/rfc/rfc9110.html#section-6.6.1) 和 [Allow](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.1) 核对解析及输出。仅接收 origin-form 和无正文 GET 是本机服务的取舍，通用 HTTP 源服务器还需支持其他形式。
 
