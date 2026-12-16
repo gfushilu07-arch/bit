@@ -1,4 +1,4 @@
-// One bodyless HTTP/1.1 GET per connection. The application owns the socket,
+// Parser accepts one bodyless GET. Request opts into bounded writes. The application owns the socket,
 // clock, routing and shutdown. No reference into a receive buffer survives feed.
 namespace http1server;
 import datetime;
@@ -22,22 +22,26 @@ enum State {
 
 // Fixed-capacity storage can cross await. Access target and host only after Done.
 struct Parser {
-    limits:     Limits           = Limits {},
-    state:      State            = State.More,
-    text:       u8[..max_header] = [],
-    start:      i64              = 0,
-    fields:     i64              = 0,
-    target_end: i64              = 0,
-    host_start: i64              = 0,
-    host_end:   i64              = 0,
-    has_length: bool             = false,
-    cr:         bool             = false,
+    limits:      Limits           = Limits {},
+    state:       State            = State.More,
+    text:        u8[..max_header] = [],
+    start:       i64              = 0,
+    fields:      i64              = 0,
+    method_end:  i64              = 0,
+    target_end:  i64              = 0,
+    host_start:  i64              = 0,
+    host_end:    i64              = 0,
+    media_start: i64              = 0,
+    media_end:   i64              = 0,
+    length:      i64              = 0,
+    has_length:  bool             = false,
+    cr:          bool             = false,
 }
 
 // The validated origin-form target retains its original escaping and query.
 fn target(p: const Parser&) -> const u8[:] {
     if p.state != State.Done { return ""; }
-    return p.text[get_prefix.len..p.target_end];
+    return p.text[p.method_end + 1..p.target_end];
 }
 
 // The original Host value includes brackets and port when present.
@@ -51,7 +55,7 @@ fn valid_limits(l: Limits) -> bool {
            l.target_bytes >= 0 && l.target_bytes <= max_target;
 }
 
-fn request_line(p: Parser&, line: const u8[:]) -> State {
+fn request_line(p: Parser&, line: const u8[:], multi: bool = false) -> State {
     let method = http1::token_end(line, 0);
     if method == 0 || method >= line.len || line[method] != ' ' { return State.BadLine; }
     let raw, version, found = split_once(line[method + 1..], ' ');
@@ -60,7 +64,11 @@ fn request_line(p: Parser&, line: const u8[:]) -> State {
         return State.BadLine;
     }
     if version != "HTTP/1.1" { return State.Version; }
-    if !starts_with(line, get_prefix) { return State.Method; }
+    let verb = line[..method];
+    if verb != "GET" && (!multi || (verb != "POST" && verb != "PUT" && verb != "DELETE")) {
+        return State.Method;
+    }
+    p.method_end = method;
     if raw.len > p.limits.target_bytes { return State.TargetLimit; }
     if url::check_target(raw).kind != url::Kind.Ok { return State.BadTarget; }
     p.target_end = method + 1 + raw.len;
@@ -81,7 +89,7 @@ fn connection(value: const u8[:]) -> bool {
     }
 }
 
-fn field_line(p: Parser&, line: const u8[:]) -> State {
+fn field_line(p: Parser&, line: const u8[:], multi: bool = false) -> State {
     if line.len == 0 { return if p.host_start == 0 { State.BadHost } else { State.Done }; }
     let f, valid = http1::parse_field(line);
     if !valid { return State.BadHeader; }
@@ -97,8 +105,13 @@ fn field_line(p: Parser&, line: const u8[:]) -> State {
     } else if http1::equal_name(name, "content-length") {
         let n = http1::number(value, 10);
         if p.has_length || n < 0 { return State.BadLength; }
-        if n != 0 { return State.Body; }
+        if !multi && n != 0 { return State.Body; }
+        p.length = n;
         p.has_length = true;
+    } else if multi && http1::equal_name(name, "content-type") {
+        if p.media_start != 0 || value.len == 0 { return State.BadHeader; }
+        p.media_start = p.start + f.value;
+        p.media_end = p.start + f.end;
     } else if http1::equal_name(name, "expect") { return State.Expectation; }
     else if http1::equal_name(name, "transfer-encoding") || http1::equal_name(name, "trailer") ||
             http1::equal_name(name, "upgrade") ||
@@ -108,7 +121,9 @@ fn field_line(p: Parser&, line: const u8[:]) -> State {
 
 // Consume only the first request head. A terminal state consumes no further
 // data. Discard the unused suffix and close after sending a single response.
-fn feed(p: Parser&, data: const u8[:]) -> i64 {
+fn feed(p: Parser&, data: const u8[:]) -> i64 { return feed_head(p, data, false); }
+
+fn feed_head(p: Parser&, data: const u8[:], multi: bool) -> i64 {
     if p.state != State.More { return 0; }
     if !valid_limits(p.limits) { p.state = State.BadLimits; return 0; }
     let before = p.text.len;
@@ -120,7 +135,7 @@ fn feed(p: Parser&, data: const u8[:]) -> i64 {
         if p.cr && c == '\n' {
             p.cr = false;
             let line = p.text[p.start..p.text.len - 2];
-            p.state = if p.start == 0 { request_line(p, line) } else { field_line(p, line) };
+            p.state = if p.start == 0 { request_line(p, line, multi) } else { field_line(p, line, multi) };
             p.start = p.text.len;
             if p.state != State.More { break; }
         } else if p.cr || c == '\n' {
@@ -140,6 +155,53 @@ fn finish(p: Parser&) -> State {
     if p.state == State.More { feed(p, ""); }
     if p.state == State.More { p.state = State.Truncated; }
     return p.state;
+}
+
+// The head keeps its own bytes. Never retain a view into a transport buffer.
+// Only Request.state == Done permits dispatch, even if the head is complete.
+const max_request_body = 4096;
+struct Request {
+    head:       Parser                 = Parser {},
+    body_limit: i64                    = max_request_body,
+    body:       u8[..max_request_body] = [],
+    state:      State                  = State.More,
+}
+
+fn method(r: const Request&) -> const u8[:] {
+    if r.state != State.Done { return ""; }
+    return r.head.text[..r.head.method_end];
+}
+
+fn content_type(r: const Request&) -> const u8[:] {
+    if r.state != State.Done { return ""; }
+    return r.head.text[r.head.media_start..r.head.media_end];
+}
+
+// Return exactly the bytes consumed from this fragment, leaving any suffix
+// for the caller. Length is checked before copying the first body byte.
+fn feed_request(r: Request&, data: const u8[:]) -> i64 {
+    if r.state != State.More { return 0; }
+    if r.body_limit < 0 || r.body_limit > max_request_body { r.state = State.BadLimits; return 0; }
+    var used = 0;
+    if r.head.state == State.More {
+        used = feed_head(r.head, data, true);
+        if r.head.state != State.Done { r.state = r.head.state; return used; }
+        let verb = r.head.text[..r.head.method_end];
+        let writes = verb == "POST" || verb == "PUT";
+        if writes && !r.head.has_length { r.state = State.BadLength; return used; }
+        if !writes && r.head.length != 0 { r.state = State.Body; return used; }
+    }
+    if r.head.length > r.body_limit { r.state = State.Body; return used; }
+    let n = min(r.head.length - r.body.len, data.len - used);
+    r.body.append(data[used..used + n]);
+    if r.body.len == r.head.length { r.state = State.Done; }
+    return used + n;
+}
+
+fn finish_request(r: Request&) -> State {
+    if r.state == State.More { feed_request(r, ""); }
+    if r.state == State.More { r.state = State.Truncated; }
+    return r.state;
 }
 
 const max_body = 3840;
@@ -186,15 +248,44 @@ fn error_status(state: State) -> i64 {
 // Encode a single UTF-8 text response that fits net::write_all. No user
 // bytes appear in headers. Failure always returns an empty array and false.
 fn response(status: i64, body: const u8[:], at: datetime::Timestamp) -> u8[..4096], bool {
+    return encode(status, body, at, false, if status == 405 { "GET" } else { "" });
+}
+
+// Only a validated method list may be inserted into Allow.
+fn json_response(status: i64, body: const u8[:], at: datetime::Timestamp, allow: const u8[:] = "") -> u8[..4096], bool {
+    return encode(status, body, at, true, allow);
+}
+
+fn encode(status: i64, body: const u8[:], at: datetime::Timestamp, json: bool, allow: const u8[:]) -> u8[..4096], bool {
     var out: u8[..4096] = [];
-    let phrase = reason(status);
+    if (status == 405) != (allow.len > 0) || allow.len > 48 { return out, false; }
+    if allow.len > 0 {
+        var start = 0;
+        loop {
+            let end = http1::token_end(allow, start);
+            if end == start { return out, false; }
+            if end == allow.len { break; }
+            if allow[end] != ',' { return out, false; }
+            start = http1::skip_space(allow, end + 1);
+        }
+    }
+    let phrase = if json {
+        match status {
+            201 => "Created", 204 => "No Content", 409 => "Conflict", 415 => "Unsupported Media Type",
+            _ => reason(status),
+        }
+    } else { reason(status) };
+    if status == 204 && body.len != 0 { return out, false; }
     if phrase.len == 0 || body.len > max_body || !utf8::valid(body) { return out, false; }
     let date, valid = http_date(at);
     if !valid { return out, false; }
     out.append("HTTP/1.1 "); format_int(out, status); out.push(' '); out.append(phrase);
     out.append("\r\nDate: "); out.append(date);
-    if status == 405 { out.append("\r\nAllow: GET"); }
-    out.append("\r\nConnection: close\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ");
+    if status == 405 { out.append("\r\nAllow: "); out.append(allow); }
+    out.append("\r\nConnection: close\r\n");
+    if status == 204 { out.append("\r\n"); return out, true; }
+    out.append(if json { "Content-Type: application/json\r\n" } else { "Content-Type: text/plain; charset=utf-8\r\n" });
+    out.append("Content-Length: ");
     format_int(out, body.len);
     out.append("\r\n\r\n");
     out.append(body);

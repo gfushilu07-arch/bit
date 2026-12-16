@@ -151,7 +151,7 @@ def check(bit, examples, root):
         for native in (False, True):
             mode = "--native" if native else "--jit"
             report = run([bit, "test", *LOCKED, mode, opt], package, env)
-            for name in ("request", "response"):
+            for name in ("request", "response", "body"):
                 if f"ok tests/{name}_test.goose".encode() not in report.stdout:
                     raise AssertionError(report.stdout)
             cmd, settings = ([exe], standalone_environment()) if native else ([bit, "run", *LOCKED, opt, "--"], env)

@@ -1,8 +1,8 @@
-# 面向本机服务的 HTTP/1.1 GET 解析与响应编码
+# 面向本机服务的 HTTP/1.1 请求解析与响应编码
 
 2026-12-16 · [SUNB-93](https://multica.ai/sunbit/issues/01a278bc-6f9e-712b-9aa7-09f6c4a7856d) · [源码](http1server.goose)
 
-`http1server` 是独立的纯 Sunbit 源码包。每条连接只接受一次无正文 GET。应用负责回环监听、读写、总期限、Host 许可范围、路由和关闭。解析和编码不需要 TLS 后端、SQLite 或网络连接。
+`http1server` 是独立的纯 Sunbit 源码包。原有 `Parser` 入口每条连接只接受一次无正文 GET。要接收带正文的请求，使用下文的 `Request`。应用负责回环监听、读写、总期限、Host 许可范围、路由和关闭。解析和编码不需要 TLS 后端、SQLite 或网络连接。
 
 ## 从独立工程使用
 
@@ -47,7 +47,18 @@ bit doc --package http1server feed --locked --offline
 
 输出的响应以 `HTTP/1.1 200 OK` 开头，`Content-Length` 为 2，正文为数字 2 和换行。应用直接导入 `http1server`，锁中由它引入另外两个包。
 
-## 接收规则
+## 定长请求和 JSON 响应
+
+[SUNB-98](https://multica.ai/sunbit/issues/SUNB-98) 增加 `Request`、`feed_request` 和 `finish_request`。使用同版源码重新构建即可，路径依赖和旧调用方式不变。以下规则在原有头部限制之上执行。
+
+- 每条消息创建一个 `Request {}`。POST、PUT 需要唯一的 Content-Length，允许为零。GET、DELETE 只接受空正文。拒绝重复或溢出的长度、重复或空的 Content-Type。默认拒绝 Transfer-Encoding。收到错误后关闭连接，不再把剩余字节解释为下一条消息。
+- `body_limit` 可设为 0 至 4096。先判断长度再复制正文，按字节计数。每次 `feed_request(r, bytes)` 返回本片已消费长度。遇到正常 EOF 时调用 `finish_request(r)` 判断截断。网络错误单独报告。
+- 只有 `r.state == State.Done` 时才分派请求。此时读取 `method(r)`、`target(r.head)`、`host(r.head)`、`content_type(r)` 和 `r.body`。头部单独完成时可能仍缺正文。所有字节由请求持有，返回的视图在重用请求前有效。
+- `json_response(status, body, at, allow)` 接收已经编码的 JSON。204 必须为空且不附长度。405 必须指定不超过 48 字节的有效方法列表，其他状态省略 allow。原 `response` 的文本编码和状态范围不变。
+
+[分片测试](tests/body_test.goose)覆盖每一处切分、复用输入内存、跨等待读取、连续两条请求、上限和截断。消息边界对照 [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3)，采用 [axum 0.8.6](https://github.com/tokio-rs/axum/blob/axum-v0.8.6/axum-core/src/extract/default_body_limit.rs) 中按入口限制正文的思路。旧解析器无需携带正文缓冲区。
+
+## 原有 GET 接收规则
 
 每条连接构造一个 `Parser`。只在构造时设置 `limits`，保留其余字段的默认值。`feed` 返回本片已消费字节数，`p.text.len` 为累计消费量。解析器持有一份容量固定的请求头副本和位置，接收缓冲可以立即复用。解析器本身可跨 `await` 保存，缩小逻辑预算不会减少其 16 KiB 字节区。
 
