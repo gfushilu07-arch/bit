@@ -62,6 +62,22 @@ IO_LIBRARIES = {
 }
 
 
+def io_objects(target):
+    """One object per uv_a source in libuv 1.53.0 and cmake/libuv.cmake."""
+    common = (b"fs-poll idna inet random strscpy strtok thread-common threadpool timer uv-common "
+              b"uv-data-getter-setters version async_io_uv process_uv async core dl fs getaddrinfo "
+              b"getnameinfo loop-watcher pipe poll process signal stream tcp thread tty udp").split()
+    if target == "windows-x64":
+        windows = b"detect-wakeup error fs-event handle process-stdio snprintf util winapi winsock".split()
+        return {name + b".obj" for name in common + windows}
+    unix = b"loop random-devurandom proctitle".split()
+    if target == "linux-x64":
+        unix += b"linux procfs-exepath random-getrandom random-sysctl-linux".split()
+    else:
+        unix += b"bsd-ifaddrs kqueue random-getentropy darwin-proctitle darwin fsevents".split()
+    return {name + b".c.o" for name in common + unix}
+
+
 def io_object_matches(header, target):
     if target == "linux-x64":  # ELF64 little-endian, ET_REL, EM_X86_64
         return (len(header) >= 64 and header.startswith(b"\x7fELF\x02\x01\x01")
@@ -80,7 +96,9 @@ def check_io_library(stream, size, target, path):
     """Inspect every ar member without extracting it or invoking a target linker."""
     if stream.read(8) != b"!<arch>\n":
         raise ValueError(f"{path}: expected a static archive")
-    objects = 0
+    expected = io_objects(target)
+    objects = set()
+    long_names = None
     while stream.tell() < size:
         offset = stream.tell()
         header = stream.read(60)
@@ -95,20 +113,39 @@ def check_io_library(stream, size, target, path):
             raise ValueError(f"{path}: truncated archive member at {offset}")
         name = header[:16].rstrip()
         if name.startswith(b"#1/"):  # Darwin counts the inline name in the member size.
-            if not name[3:].isdigit() or not 0 < int(name[3:]) <= length:
+            if not name[3:].isdigit() or not 0 < int(name[3:]) <= min(length, 256):
                 raise ValueError(f"{path}: invalid inline name at {offset}")
-            extra = int(name[3:])
-            name = stream.read(min(extra, 32)).rstrip(b"\0")
-            stream.seek(start + extra)
-        # GNU and COFF /<decimal> members are objects, not the // name table.
-        if objects or name not in (b"/", b"//", b"/SYM64/", b"__.SYMDEF", b"__.SYMDEF SORTED",
-                                   b"__.SYMDEF_64", b"__.SYMDEF_64 SORTED"):
+            name = stream.read(int(name[3:])).rstrip(b"\0")
+        if not objects and name == b"//":
+            # GNU and COFF /<decimal> references must start at a name boundary.
+            if long_names is not None or length > 1024 * 1024:
+                raise ValueError(f"{path}: invalid long name table at {offset}")
+            separator = b"\0" if target == "windows-x64" else b"/\n"
+            long_names = {}
+            position = 0
+            for entry in stream.read(length).split(separator, len(expected))[:-1]:
+                long_names[b"/%d" % position] = entry
+                position += len(entry) + len(separator)
+        elif objects or name not in (b"/", b"/SYM64/", b"__.SYMDEF", b"__.SYMDEF SORTED",
+                                     b"__.SYMDEF_64", b"__.SYMDEF_64 SORTED"):
             if not io_object_matches(stream.read(min(64, end - stream.tell())), target):
                 raise ValueError(f"{path}: expected a {target} object at {offset}, member {name!r}")
-            objects += 1
+            if name.startswith(b"/"):
+                if not long_names or name not in long_names:
+                    raise ValueError(f"{path}: invalid long name offset {name!r} at {offset}")
+                name = long_names[name]
+            else:
+                name = name.removesuffix(b"/")
+            if target == "windows-x64":
+                name = name.replace(b"\\", b"/").rsplit(b"/", 1)[-1]
+            if name not in expected:
+                raise ValueError(f"{path}: unexpected object {name!r} at {offset}")
+            if name in objects:
+                raise ValueError(f"{path}: duplicate object {name!r} at {offset}")
+            objects.add(name)
         stream.seek(after)
-    if not objects:
-        raise ValueError(f"{path}: missing object files")
+    if missing := expected - objects:
+        raise ValueError(f"{path}: missing object files {sorted(missing)}")
 
 
 class LogstoreInputs:

@@ -138,16 +138,20 @@ rejects missing, changed, duplicate or extra Sunbit sources, build mappings,
 manifests and locks. It compares the async backend's version, source digest
 and license with the vendored libuv files. Starting with SUNB-109, it checks
 every object in `tcclib/async/sunbit-io.a` or `sunbit-io.lib` against the target
-CPU and object format. It also checks both linker response files against the
-library order in [libuv 1.53.0](https://github.com/libuv/libuv/blob/v1.53.0/CMakeLists.txt)
-as emitted by [Sunbit's CMake configuration](../cmake/libuv.cmake).
+CPU and object format. It requires one object per source in the target's
+`uv_a` build, including `async_io_uv.c` and `process_uv.c`, and checks both
+linker response files. When updating [libuv 1.53.0](https://github.com/libuv/libuv/blob/v1.53.0/CMakeLists.txt)
+or [Sunbit's CMake configuration](../cmake/libuv.cmake), review the source
+names in `io_objects` and the library order in `IO_LIBRARIES` together.
 
 One host can inspect all four archives without a cross-linker. The reader
 uses [Go 1.25's archive alignment rules](https://github.com/golang/go/blob/go1.25.0/src/cmd/link/internal/ld/lib.go#L984)
 and handles [LLVM 21's Darwin inline names](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.0/llvm/lib/Object/Archive.cpp#L713)
 and [COFF archive indexes](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#archive-library-file-format).
-Run `python3 test/release_rollback.py` to check mixed objects, truncated archives
-and foreign link flags even when the outer checksums are recomputed.
+Run `python3 test/release_rollback.py` to check missing, duplicate, renamed or
+mixed objects, invalid name offsets, truncated archives and foreign link flags
+even when the outer checksums are recomputed. Names and headers alone cannot
+establish that a same-name object contains the intended code.
 Each target still has to link and run its own programs.
 
 The project job consumes the downloaded copies. `--require-logstore` checks installed APIs, CLI and LSP

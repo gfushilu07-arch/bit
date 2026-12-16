@@ -13,7 +13,7 @@ import zipfile
 
 from release_applications import check_missing_tls
 from projtest_cli import check_report_json
-from release_inventory import LogstoreInputs, REGISTRY_FILES, check_io_library, inventory
+from release_inventory import LogstoreInputs, REGISTRY_FILES, check_io_library, inventory, io_objects
 from release_preview import ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package, rollback_asset
 from release_project import archive_name, check_assets, check_registry_report, standalone_name
 from release_reliability import require_previous_reader
@@ -134,51 +134,81 @@ def check_programs(root):
     index = ar_member(b"/", b"index")
     arm_object = struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 1, 0, 0, 0, 0)
     x64_object = struct.pack("<8I", 0xFEEDFACF, 0x01000007, 3, 1, 0, 0, 0, 0)
-    objects = {
-        "macos-arm64": ar_member(b"#1/8", b"uv.o\0\0\0\0" + arm_object),
-        "macos-x64": ar_member(b"uv.o/", x64_object),
-        "linux-x64": ar_member(b"uv.o/", struct.pack("<7s9xHH44x", elf[:7], 1, 62)),
-        "windows-x64": ar_member(b"/0", struct.pack("<HH16x", 0x8664, 1)),
+    object_headers = {
+        "macos-arm64": arm_object,
+        "macos-x64": x64_object,
+        "linux-x64": struct.pack("<7s9xHH44x", elf[:7], 1, 62),
+        "windows-x64": struct.pack("<HH16x", 0x8664, 1),
     }
 
-    def driver(target):
-        prefix = index
-        libs = [b"pthread", b"m"]
+    def library(target):
+        names = sorted(io_objects(target))
+        assert len(names) == (37 if target == "linux-x64" else 39)
+        obj = object_headers[target]
+        members = []
+        table = bytearray()
+        for name in names:
+            if target.startswith("macos-"):
+                inline = name + b"\0" * (4 - len(name) % 4)
+                members.append(ar_member(b"#1/%d" % len(inline), inline + obj))
+            elif target == "windows-x64" or len(name) > 15:
+                members.append(ar_member(b"/%d" % len(table), obj))
+                table.extend(b"uv_a.dir\\Release\\" + name + b"\0" if target == "windows-x64" else name + b"/\n")
+            else:
+                members.append(ar_member(name + b"/", obj))
         if target.startswith("macos-"):
             prefix = ar_member(b"#1/20", b"__.SYMDEF SORTED\0\0\0\0index")
-        elif target == "linux-x64":
+        else:
+            prefix = index * (2 if target == "windows-x64" else 1) + ar_member(b"//", bytes(table))
+        return magic + prefix + b"".join(members)
+
+    def driver(target):
+        libs = [b"pthread", b"m"]
+        if target == "linux-x64":
             libs = [b"pthread", b"dl", b"rt", b"m"]
         elif target == "windows-x64":
-            prefix += index + ar_member(b"//", b"directory/longname.obj\0")
             libs = b"psapi user32 advapi32 iphlpapi userenv ws2_32 dbghelp ole32 shell32 synchronization".split()
         filename = "sunbit-io.lib" if target == "windows-x64" else "sunbit-io.a"
         newline = b"\r\n" if target == "windows-x64" else b"\n"
         return [("tcclib/async/backend.json", json.dumps(inputs.backend).encode() + newline),
                 ("tcclib/async/LICENSE-libuv", (checkout / "third_party/libuv/LICENSE").read_bytes()),
-                ("tcclib/async/" + filename, magic + prefix + objects[target]),
+                ("tcclib/async/" + filename, library(target)),
                 ("tcclib/async/link-cc.rsp", b"".join(b"-l" + lib + newline for lib in libs)),
                 ("tcclib/async/link-msvc.rsp", b"".join(lib + b".lib" + newline for lib in libs))]
 
+    def reject_library(target, data, reason):
+        try:
+            check_io_library(io.BytesIO(data), len(data), target, "fixture")
+        except ValueError as error:
+            if reason not in str(error):
+                raise
+        else:
+            raise AssertionError(f"{target} accepted invalid library: {reason}")
+
     for target, header in headers.items():
         write(target, programs(header) + files + sources + driver(target))
-        correct = magic + objects[target]
-        for other, obj in objects.items():
-            if other == target:
-                continue
-            mixed = correct + obj
-            try:
-                check_io_library(io.BytesIO(mixed), len(mixed), target, "mixed")
-            except ValueError as error:
-                if f"expected a {target} object at {len(correct)}," not in str(error):
-                    raise
-            else:
-                raise AssertionError(f"{target} accepted a trailing {other} object")
+        correct = library(target)
+        for other, obj in object_headers.items():
+            if other != target:
+                reject_library(target, correct + ar_member(b"bad.o/", obj),
+                               f"expected a {target} object at {len(correct)},")
+        if target in ("windows-x64", "linux-x64"):
+            # /1 points inside the first name, even if its basename still matches.
+            obj = object_headers[target]
+            bad = correct.replace(ar_member(b"/0", obj), ar_member(b"/1", obj), 1)
+            reject_library(target, bad, "invalid long name offset")
     verify(require_registry=True, logstore_source=checkout)
     # Rebuild the outer SHA256SUMS on every attempt. The inner lock must
     # still match this revision even if all outer digests are valid.
     packages = valid + sources + driver("macos-arm64")
     lib = "tcclib/async/sunbit-io.a"
     original = dict(packages)[lib]
+    last = ar_member(b"#1/12", b"version.c.o\0" + arm_object)
+    assert original.endswith(last)
+    for bad, reason in ((original[:-len(last)], "missing object files"),
+                        (original + last, "duplicate object"),
+                        (original.replace(b"version.c.o", b"foreign.c.o"), "unexpected object")):
+        reject([(n, bad if n == lib else v) for n, v in packages], reason, logstore_source=checkout)
     for bad in (dict(driver("macos-x64"))[lib], original + ar_member(b"app/", arm),
                 magic + index, original[:-1], magic + ar_member(b"#1/99", arm_object),
                 original + b"short", b"invalid"):
