@@ -14,6 +14,7 @@ from release_target import standalone_environment
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 FLAGS = ["--locked", "--offline"]
+PROJECTS = ("userapi", "http1server", "http1", "url", "httproute", "userd", "blobput/sqlite", "userstore")
 
 
 def encode(value):
@@ -89,7 +90,7 @@ def replay(port, database, sequence):
 def offline(bit, examples, root):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GOOSE_", "SUNBIT_"))}
     env.update(SUNBIT_HOME=str(root / "empty home"), GIT_ALLOW_PROTOCOL="")
-    for name in ("userapi", "http1server", "http1", "url", "httproute", "userd"):
+    for name in PROJECTS:
         shutil.copytree(examples / name, root / name, ignore=shutil.ignore_patterns(".bit.lock.guard"))
     locks = {p: p.read_bytes() for p in root.rglob("bit.lock")}
     app = root / "probe"
