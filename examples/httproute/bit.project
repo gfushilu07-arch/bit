@@ -1,0 +1,4 @@
+format = 1;
+name = "httproute";
+entry = "httproute.goose";
+paths = [["url", "../url"]];

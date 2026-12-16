@@ -51,7 +51,7 @@ bit doc --package http1server feed --locked --offline
 
 [SUNB-98](https://multica.ai/sunbit/issues/SUNB-98) 增加 `Request`、`feed_request` 和 `finish_request`。使用同版源码重新构建即可，路径依赖和旧调用方式不变。以下规则在原有头部限制之上执行。
 
-- 每条消息创建一个 `Request {}`。POST、PUT 需要唯一的 Content-Length，允许为零。GET、DELETE 只接受空正文。拒绝重复或溢出的长度、重复或空的 Content-Type。默认拒绝 Transfer-Encoding。收到错误后关闭连接，不再把剩余字节解释为下一条消息。
+- 每条消息创建一个 `Request {}`。POST、PUT 需要唯一的 Content-Length，允许为零。其余语法有效的方法只接受空正文，保留方法名供路由判定 404 或 405。拒绝重复或溢出的长度、重复或空的 Content-Type。默认拒绝 Transfer-Encoding。收到错误后关闭连接，不再把剩余字节解释为下一条消息。
 - `body_limit` 可设为 0 至 4096。先判断长度再复制正文，按字节计数。每次 `feed_request(r, bytes)` 返回本片已消费长度。遇到正常 EOF 时调用 `finish_request(r)` 判断截断。网络错误单独报告。
 - 只有 `r.state == State.Done` 时才分派请求。此时读取 `method(r)`、`target(r.head)`、`host(r.head)`、`content_type(r)` 和 `r.body`。头部单独完成时可能仍缺正文。所有字节由请求持有，返回的视图在重用请求前有效。
 - `json_response(status, body, at, allow)` 接收已经编码的 JSON。204 必须为空且不附长度。405 必须指定不超过 48 字节的有效方法列表，其他状态省略 allow。原 `response` 的文本编码和状态范围不变。

@@ -89,7 +89,7 @@ def replay(port, database, sequence):
 def offline(bit, examples, root):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GOOSE_", "SUNBIT_"))}
     env.update(SUNBIT_HOME=str(root / "empty home"), GIT_ALLOW_PROTOCOL="")
-    for name in ("userapi", "http1server", "http1", "url"):
+    for name in ("userapi", "http1server", "http1", "url", "httproute", "userd"):
         shutil.copytree(examples / name, root / name, ignore=shutil.ignore_patterns(".bit.lock.guard"))
     locks = {p: p.read_bytes() for p in root.rglob("bit.lock")}
     app = root / "probe"
@@ -130,9 +130,10 @@ fn main() {
     for opt in ("-O0", "-O2"):
         run([bit, "build", *FLAGS, opt, "-o", exe])
         for backend in ("--jit", "--native"):
-            report = json.loads(run([bit, "test", *FLAGS, opt, backend, "--json"], root / "userapi"))
-            if not report["passed"] or report["failed"]:
-                raise AssertionError(report)
+            for name in ("userapi", "httproute", "userd"):
+                report = json.loads(run([bit, "test", *FLAGS, opt, backend, "--json"], root / name))
+                if not report["passed"] or report["failed"]:
+                    raise AssertionError((name, report))
             output = run([bit, "run", *FLAGS, opt]) if backend == "--jit" else run([exe], root, standalone_environment())
             want = b"".join(str(c.status).encode() + b" " + c.expected + b"\n" for c in sequence)
             if output != want:

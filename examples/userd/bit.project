@@ -1,0 +1,4 @@
+format = 1;
+name = "userd";
+entry = "route.goose";
+paths = [["httproute","../httproute"],["userapi","../userapi"],["url","../url"],["http1","../http1"],["http1server","../http1server"]];

@@ -65,9 +65,9 @@ fn request_line(p: Parser&, line: const u8[:], multi: bool = false) -> State {
     }
     if version != "HTTP/1.1" { return State.Version; }
     let verb = line[..method];
-    if verb != "GET" && (!multi || (verb != "POST" && verb != "PUT" && verb != "DELETE")) {
-        return State.Method;
-    }
+    // Request keeps a syntactically valid method so routing can distinguish
+    // an unknown path from a 405 with the correct path-specific Allow list.
+    if !multi && verb != "GET" { return State.Method; }
     p.method_end = method;
     if raw.len > p.limits.target_bytes { return State.TargetLimit; }
     if url::check_target(raw).kind != url::Kind.Ok { return State.BadTarget; }

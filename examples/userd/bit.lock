@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "project": {"name":"userd","entry":"route.goose"},
+  "roots": ["http1","http1server","httproute","userapi"],
+  "packages": [
+    {"name":"http1","kind":"path","path":"../http1","requires":[]},
+    {"name":"http1server","kind":"path","path":"../http1server","requires":["http1","url"]},
+    {"name":"httproute","kind":"path","path":"../httproute","requires":["url"]},
+    {"name":"url","kind":"path","path":"../url","requires":[]},
+    {"name":"userapi","kind":"path","path":"../userapi","requires":[]}
+  ]
+}

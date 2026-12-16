@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "project": {"name":"httproute","entry":"httproute.goose"},
+  "roots": ["url"],
+  "packages": [
+    {"name":"url","kind":"path","path":"../url","requires":[]}
+  ]
+}
