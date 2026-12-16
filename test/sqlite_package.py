@@ -225,10 +225,12 @@ def main():
             raise AssertionError("setup accepted an existing output directory")
         lib = root / "sqlite"
         before = state(lib)
+        expected = sum(path.endswith("_test.goose") for path in installer.LIB_FILES)
+        assert expected >= 2
         env = dict(installer.environment(work / "library"), GIT_ALLOW_PROTOCOL="")
         for mode in ("--jit", "--native"):
             result = run([bit, "test", mode, *LOCKED], cwd=lib, env=env)
-            assert b"2 passed, 0 failed" in result.stdout, result
+            assert f"{expected} passed, 0 failed".encode() in result.stdout.splitlines(), result
         assert state(lib) == before
         assert not installer.git(lib, env, "status", "--porcelain")
         check_clients(bit, work, root, oid, installer)

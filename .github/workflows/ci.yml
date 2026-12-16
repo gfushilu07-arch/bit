@@ -164,6 +164,7 @@ jobs:
           python test/dbtables_cli.py --exe "$compiler"
           python test/sqlite_batch_cli.py --exe "$compiler"
           python test/sqlite_package.py --exe "$compiler"
+          python test/logstore_cli.py --exe "$compiler"
           python test/project_deps_cli.py --exe "$compiler"
           python test/project_upgrade.py --exe "$compiler"
           python test/project_edit.py --exe "$compiler"

@@ -10,7 +10,7 @@ import sys
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 CONTRACT = "tests/empty_blob_test.goose"
 LIB_FILES = ("bit.project", "bit.lock", "sqlite.goose", "sqlite.build",
-             "tests/transaction_test.goose", CONTRACT, "README.md")
+             "tests/transaction_test.goose", "tests/columns_test.goose", CONTRACT, "README.md")
 APPS = ("blobput", "blobget")
 
 

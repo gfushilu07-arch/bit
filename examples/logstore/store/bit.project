@@ -1,0 +1,4 @@
+format = 1;
+name = "logstore";
+entry = "logstore.goose";
+paths = [["sqlite", "../../blobput/sqlite"]];

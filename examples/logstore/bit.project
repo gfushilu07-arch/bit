@@ -1,0 +1,4 @@
+format = 1;
+name = "logstore_cli";
+entry = "main.goose";
+paths = [["logstore", "store"], ["sqlite", "../blobput/sqlite"]];

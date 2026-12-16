@@ -30,6 +30,7 @@ directory:
   examples/dbtables/    read-only SQLite client and its platform library mappings
   examples/blobput/     transactional writer and scoped SQLite path package
   examples/blobget/     independent read-only consumer of the same package
+  examples/logstore/    JSON Lines importer, counter and its reusable SQLite-backed library
   scripts/setup_sqlite_projects.py  create a Git library and two pinned applications
   examples/packstat/, examples/packwhere/  projects using the sibling packidx/packindex library
   examples/sumcheck/   source and lock for the release checksum verifier
@@ -270,7 +271,7 @@ def stage_release(build, config, exe, suffix, out):
         copy_file(REPO_ROOT / rel, out / rel)
     for name in (*EXAMPLE_PROGRAMS, "filescan", "tcp-loopback", "filecopy", "countd", "countctl",
                  "dbtables", "packstat", "packwhere", "sumcheck", "projtest", "tlsecho", "tlsprobe",
-                 "http1", "httpread", "url", "urlresolve", "getjson", "blobput", "blobget"):
+                 "http1", "httpread", "url", "urlresolve", "getjson", "blobput", "blobget", "logstore"):
         copy_tracked(f"examples/{name}", out)
     collect_licenses(REPO_ROOT / "third_party", out / "licenses")
 

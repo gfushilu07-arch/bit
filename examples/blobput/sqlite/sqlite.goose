@@ -19,8 +19,11 @@ extern "sqlite3" {
     fn sqlite3_reset(stmt: u64) -> i32;
     fn sqlite3_clear_bindings(stmt: u64) -> i32;
     fn sqlite3_step(stmt: u64) -> i32;
+    fn sqlite3_changes(db: u64) -> i32;
     fn sqlite3_data_count(stmt: u64) -> i32;
     fn sqlite3_column_type(stmt: u64, i: i32) -> i32;
+    fn sqlite3_column_int64(stmt: u64, i: i32) -> i64;
+    fn sqlite3_column_text(stmt: u64, i: i32) -> u64;
     fn sqlite3_column_blob(stmt: u64, i: i32) -> u64;
     fn sqlite3_column_bytes(stmt: u64, i: i32) -> i32;
     fn sqlite3_finalize(stmt: u64) -> i32;
@@ -33,8 +36,8 @@ struct StatementOwner { handle: u64 }
 struct Database { owner: const ConnectionOwner& }
 struct Statement { owner: const StatementOwner&, db: Database }
 struct Status { code: i32 = 0, message: u8[>..] = [] }
-const row: i32 = 100;
-const done: i32 = 101;
+const row:       i32 = 100;
+const done:      i32 = 101;
 const transient: u64 = 0xffffffffffffffff;
 fn failure(code: i32, message: const u8[:]) -> Status {
     var s = Status { code: code };
@@ -197,18 +200,57 @@ fn step_done(s: Statement) -> Status {
     if rc == done { return Status {}; }
     return checked(s.db, rc);
 }
+// Use for a single-row write that must not be silently ignored by a trigger.
+fn step_one_change(s: Statement) -> Status {
+    let result = step_done(s);
+    if result.code != 0 { return result; }
+    if sqlite3_changes(s.db.owner.handle) != 1 { return failure(1, "expected one changed row"); }
+    return Status {};
+}
 fn reset(s: Statement) -> Status {
     let code = sqlite3_reset(s.owner.handle);
     if code != 0 { return checked(s.db, code); }
     return checked(s.db, sqlite3_clear_bindings(s.owner.handle));
 }
-fn column_blob(s: Statement, i: i32, output: u8[>..]&, is_null: bool&, max: i64) -> Status {
+fn column_kind(s: Statement, i: i32) -> i32 {
     // sqlite3_column_* requires both an active row and a valid column.
     // Ask SQLite itself so reset/rebind through any alias invalidates the row.
-    if i < 0 || i >= sqlite3_data_count(s.owner.handle) { return failure(25, "no current row or column out of range"); }
-    let kind = sqlite3_column_type(s.owner.handle, i);
+    if i < 0 { return -1; }
+    let count = sqlite3_data_count(s.owner.handle);
+    if count == 0 { return 0; }
+    if i >= count { return -1; }
+    return sqlite3_column_type(s.owner.handle, i);
+}
+fn column_error(kind: i32, reason: const u8[:]) -> Status {
+    if kind == 0 { return failure(25, "no current row"); }
+    if kind < 0 { return failure(25, "column index out of range"); }
+    return failure(20, reason);
+}
+fn column_i64(s: Statement, i: i32, output: i64&, is_null: bool&) -> Status {
+    let kind = column_kind(s, i);
     if kind == 5 { is_null = true; return Status {}; }
-    if kind != 4 { return failure(20, "expected a BLOB or NULL"); }
+    if kind != 1 { return column_error(kind, "expected an INTEGER or NULL"); }
+    output = sqlite3_column_int64(s.owner.handle, i);
+    is_null = false;
+    return Status {};
+}
+// Append exactly the UTF-8 bytes reported by SQLite, including embedded zeros.
+fn column_text(s: Statement, i: i32, output: u8[>..]&, is_null: bool&, max: i64) -> Status {
+    let kind = column_kind(s, i);
+    if kind == 5 { is_null = true; return Status {}; }
+    if kind != 3 { return column_error(kind, "expected TEXT or NULL"); }
+    let ptr = sqlite3_column_text(s.owner.handle, i);
+    if ptr == 0 { return checked(s.db, 7); }
+    let n = sqlite3_column_bytes(s.owner.handle, i);
+    if n > max { return failure(18, "text exceeds the requested limit"); }
+    if n > 0 && !ffi::bytes(ptr, n, output) { return failure(7, "cannot copy SQLite text"); }
+    is_null = false;
+    return Status {};
+}
+fn column_blob(s: Statement, i: i32, output: u8[>..]&, is_null: bool&, max: i64) -> Status {
+    let kind = column_kind(s, i);
+    if kind == 5 { is_null = true; return Status {}; }
+    if kind != 4 { return column_error(kind, "expected a BLOB or NULL"); }
     let ptr = sqlite3_column_blob(s.owner.handle, i);
     // A zero-length BLOB can also return a null pointer. Inspect the error
     // before another SQLite call can replace it.

@@ -1321,6 +1321,24 @@ deliver it or install the target's system library. Deploy the binary on a
 64-bit target with the corresponding library. See [tested loader paths and
 upgrade checks](design/sunbit-sqlite-scopes.md#sunb-66).
 
+### Import and query logs offline
+
+The [logstore CLI](../examples/logstore/README.md) uses a separate
+[Sunbit library](../examples/logstore/store/bit.project) that depends on the SQLite
+package above. Both paths appear in the application's manifest. Only
+`logstore` is a direct dependency in the lock. Keep the sibling
+`examples/blobput/sqlite` directory when copying the example.
+
+```sh
+bit test --project examples/logstore/store/bit.project --locked --offline
+bit run --project examples/logstore/bit.project --locked --offline -- import logs.db input.jsonl
+bit run --project examples/logstore/bit.project --locked --offline -- count logs.db --level error
+```
+
+Each successful import appends a whole file. Use a fresh database to compare
+one import to `logq --level error --count input.jsonl`. See the
+[record and rollback rules](design/sunbit-logstore.md).
+
 ### Package layout
 
 A package is a git repository (or any directory) laid out like this:

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "project": {"name":"logstore_cli","entry":"main.goose"},
+  "roots": ["logstore"],
+  "packages": [
+    {"name":"logstore","kind":"path","path":"store","requires":["sqlite"]},
+    {"name":"sqlite","kind":"path","path":"../blobput/sqlite","requires":[]}
+  ]
+}
