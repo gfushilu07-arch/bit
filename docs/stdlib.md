@@ -1272,6 +1272,22 @@ Use the compiler, standard library and `tcclib/async` from the same build.
 See the [bounded SQLite example](../bench/logstore_wait/dispatch.goose)
 and [cancellation tests](../test/async_io/thread_wait.goose).
 
+For a worker that stays alive, enqueue a bounded reply first, then call
+`io::notify_progress()`. This advances the calling worker's cursor and
+returns true. It returns false outside a worker or at the signed 64-bit
+limit. Start each observer at `seen = 0` and call
+`let next = await io::wait_progress(id, seen);` on the real executor.
+**Read the new cursor before draining the queue**, even when it is zero.
+A positive cursor can cover several replies. Use it as the next `seen`.
+Zero means the worker exited. Check its outcome with `thread_wait`.
+Keep request identity in the messages. The notification takes no messages
+and multiple observers can see the same cursor. A negative cursor or a
+cursor ahead of a live worker fails with `task::CLOSED`. Cancellation,
+invalid IDs and I/O admission follow the same rules as `wait_thread`.
+
+See [two result types on a resident worker](../bench/logstore_wait/progress.goose)
+and [registration and cancellation](../test/async_io/thread_progress.goose).
+
 ## path
 
 `import path;` provides lexical operations. The default style comes from

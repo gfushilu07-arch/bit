@@ -3794,7 +3794,8 @@ typedef struct gs_thread_watch {
 
 )GSRT"
 R"GSRT(typedef struct gs_thread {
-    gs_thread_watch *observers;
+    gs_thread_watch *observers, *updates;
+    int64_t generation;
     struct gs_thread *next;
     int64_t id;
     void (*run)(void (*)(uint8_t *), uint8_t *);
@@ -3813,17 +3814,24 @@ static gs_cond gs_threads_done = GS_COND_INIT;
 )GSRT"
 R"GSRT(/* Probe with NULL, then register under the same lock after the event handle
    exists. A worker that ended in between is reported as already done. */
-static int gs_thread_observe(int64_t id, gs_thread_watch *watch) {
+/* seen == -1 waits only for exit. Otherwise a change since seen or
+   exit completes the observation. Each observer owns its own cursor. */
+static int gs_thread_observe(int64_t id, int64_t seen, gs_thread_watch *watch) {
     gs_mutex_lock(&gs_threads_mutex);
     int state = id < 0 || id >= gs_numthreads || id == gs_current_thread_id ? -1 : 0;
     for (gs_thread *t = gs_threads; !state && t; t = t->next) {
         if (t->id != id) continue;
+        if (seen >= 0 && seen != t->generation) {
+            state = seen > t->generation ? -1 : 0;
+            break;
+        }
         state = 1;
         if (watch) {
-            watch->next = t->observers;
-            watch->link = &t->observers;
+            gs_thread_watch **list = seen < 0 ? &t->observers : &t->updates;
+            watch->next = *list;
+            watch->link = list;
             if (watch->next) watch->next->link = &watch->next;
-            t->observers = watch;
+            *list = watch;
         }
     }
     gs_mutex_unlock(&gs_threads_mutex);
@@ -3839,6 +3847,17 @@ static void gs_thread_unlink_watch(gs_thread_watch *watch) {
     if (watch->next) watch->next->link = watch->link;
     watch->link = NULL;
     watch->next = NULL;
+}
+
+)GSRT"
+R"GSRT(/* Send under the roster lock, just like exit. Cancellation cannot close an
+   event handle until its observer has been detached under this lock. */
+static void gs_thread_wake(gs_thread_watch **list) {
+    while (*list) {
+        gs_thread_watch *w = *list;
+        gs_thread_unlink_watch(w);
+        w->notify(w->request);
+    }
 }
 
 )GSRT"
@@ -3942,11 +3961,8 @@ R"GSRT(    /* Publish completion only after all Goose storage has been released.
     while (*slot != t) slot = &(*slot)->next;
     *slot = t->next;
     if (aborted) gs_aborted_add(t->id, contain.msg, contain.len);
-    while (t->observers) {
-        gs_thread_watch *w = t->observers;
-        gs_thread_unlink_watch(w);
-        w->notify(w->request);
-    }
+    gs_thread_wake(&t->updates);
+    gs_thread_wake(&t->observers);
     free(t);
     gs_cond_broadcast(&gs_threads_done);
     gs_mutex_unlock(&gs_threads_mutex);
@@ -3981,6 +3997,8 @@ R"GSRT(GS_API int64_t gs_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *
     t->entry = entry;
     t->contained = contained;
     t->observers = NULL;
+    t->updates = NULL;
+    t->generation = 0;
     t->args = (uint8_t *)malloc(argsize ? (size_t)argsize : 1);
     if (!t->args) {
         free(t);
@@ -4698,6 +4716,9 @@ extern uint64_t gs_uv_backend_token(void);
 extern uint64_t gs_uv_stop_token(void);
 extern uint64_t gs_uv_thread_token(void);
 GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id);
+GS_API uint8_t gs_io_notify_progress(void);
+GS_API uint8_t gs_io_progress_begin(uint64_t token, int64_t id, int64_t seen);
+GS_API int64_t gs_io_progress_value(int64_t id);
 GS_API int64_t gs_io_stop_enable(uint64_t driver);
 GS_API void gs_io_stop_begin(uint64_t driver);
 GS_API int64_t gs_io_wait_result(void);
@@ -4821,11 +4842,11 @@ GS_API int64_t gs_os_time_ns(void);
 GS_API int64_t gs_os_clock_ns(void);
 GS_API void gs_os_sleep_ms(int64_t ms);
 GS_API uint64_t gs_os_random_u64(void);
-GS_API uint8_t gs_os_random_bytes(sl_u8 out);
+)GSRT"
+R"GSRT(GS_API uint8_t gs_os_random_bytes(sl_u8 out);
 /* os.trim_memory: discards unused complete pages of this thread program's
    data stacks. Defined with the region registry it walks (runtime_impl.h),
-)GSRT"
-R"GSRT(   but declared here like the other os primitives, so that no prototype is
+   but declared here like the other os primitives, so that no prototype is
    emitted for it. For generated code only, whose callers write back their
    cached tops first; C called from Goose must not call it. 0 means an OS
    request failed; a top outside its region panics. */
@@ -8142,10 +8163,10 @@ R"GSRT(static gs_io_operation *gs_io_reserve(uint64_t driver) {
 )GSRT"
 R"GSRT(/* True only for an already published result. Keep the admission check and
    a cancellation checkpoint, but don't open a loop or allocate a request. */
-GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id) {
+static uint8_t gs_io_observe_worker(uint64_t token, int64_t id, int64_t seen) {
     gs_task_slot *s = gs_task_lookup(gs_tasks.current);
 #if GS_NEED_THREADS
-    int active = gs_tasks.virtual_clock ? -1 : gs_thread_observe(id, NULL);
+    int active = gs_tasks.virtual_clock ? -1 : gs_thread_observe(id, seen, NULL);
     if (active < 0) { gs_task_set_error(s, GS_TASK_CLOSED); return 0; }
     if (!active) return gs_io_available(s);
     const gs_thread_driver *driver = (const gs_thread_driver *)(uintptr_t)token;
@@ -8158,7 +8179,7 @@ GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id) {
     ++gs_tasks.io_pending;
     r->watch.request = r->request;
     r->watch.notify = driver->notify;
-    if (!gs_thread_observe(id, &r->watch)) {
+    if (!gs_thread_observe(id, seen, &r->watch)) {
         /* Completion raced event creation. No observer was linked. */
         r->watch.notify = NULL;
         driver->notify(r->request);
@@ -8166,9 +8187,61 @@ GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id) {
 #else
     (void)token;
     (void)id;
+    (void)seen;
     gs_task_set_error(s, GS_TASK_CLOSED);
 #endif
     return 0;
+}
+
+)GSRT"
+R"GSRT(GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id) {
+    return gs_io_observe_worker(token, id, -1);
+}
+
+)GSRT"
+R"GSRT(GS_API uint8_t gs_io_progress_begin(uint64_t token, int64_t id, int64_t seen) {
+    if (seen < 0) {
+        gs_task_set_error(gs_task_lookup(gs_tasks.current), GS_TASK_CLOSED);
+        return 0;
+    }
+    return gs_io_observe_worker(token, id, seen);
+}
+
+)GSRT"
+R"GSRT(/* A progress edge is sticky until observed. It carries no payload. A worker
+   must enqueue its result before publishing and a consumer must drain after
+   reading the new cursor, including when the worker has already exited. */
+GS_API uint8_t gs_io_notify_progress(void) {
+    uint8_t published = 0;
+#if GS_NEED_THREADS
+    gs_mutex_lock(&gs_threads_mutex);
+    for (gs_thread *t = gs_threads; t; t = t->next) {
+        if (t->id != gs_current_thread_id) continue;
+        if (t->generation != INT64_MAX) {
+            ++t->generation;
+            gs_thread_wake(&t->updates);
+            published = 1;
+        }
+        break;
+    }
+    gs_mutex_unlock(&gs_threads_mutex);
+#endif
+    return published;
+}
+
+)GSRT"
+R"GSRT(GS_API int64_t gs_io_progress_value(int64_t id) {
+    int64_t value = 0;
+#if GS_NEED_THREADS
+    gs_mutex_lock(&gs_threads_mutex);
+    for (gs_thread *t = gs_threads; t; t = t->next) {
+        if (t->id == id) { value = t->generation; break; }
+    }
+    gs_mutex_unlock(&gs_threads_mutex);
+#else
+    (void)id;
+#endif
+    return value;
 }
 
 )GSRT"

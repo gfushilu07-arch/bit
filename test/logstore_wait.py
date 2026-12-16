@@ -1,5 +1,7 @@
 """Run the SQLite scheduling experiment and optionally measure two blocking workloads."""
 import argparse
+import hashlib
+import time
 from contextlib import closing
 import json
 import os
@@ -29,6 +31,30 @@ def run(cmd, cwd, env):
     if p.returncode or p.stderr:
         raise AssertionError((cmd, p.returncode, p.stdout[:500], p.stderr[:1500]))
     return p.stdout.splitlines()
+
+
+def progress(cmd, db, source, work, env, measure_cpu):
+    clock = time.monotonic_ns()
+    before = os.times()
+    lines = run([*cmd, db, source, "progress"], work, env)
+    after = os.times()
+    elapsed = (time.monotonic_ns() - clock) / 1e6
+    if len(lines) != 32:
+        raise AssertionError((cmd, lines[:3]))
+    digest = hashlib.sha256(source.read_bytes()).hexdigest().encode()
+    values = [(b"sqlite", b"2"), (b"file", digest)]
+    delays = []
+    for i, item in enumerate(lines):
+        kind, result, ns = item.split()
+        if (kind, result) != values[i % 2] or not ns.isdigit():
+            raise AssertionError((cmd, i, item))
+        delays.append(int(ns))
+    # Includes process startup and the actual SQLite/digest work, not just
+    # the first worker's 200 ms stall. No timing threshold in correctness CI.
+    if measure_cpu:
+        cpu_ms = (after.children_user + after.children_system - before.children_user - before.children_system) * 1000
+        cpu = f", child CPU {cpu_ms:.2f} ms" if os.name == "posix" else ""
+        print(f"progress: {elapsed:.2f} ms elapsed, median wake {statistics.median(delays)/1000:.2f} us{cpu}")
 
 
 def measure(exe, db, source, work, env):
@@ -96,6 +122,7 @@ def main():
                 lines = run([*cmd, db, data], project, settings)
                 if lines != EXPECTED:
                     raise AssertionError((cmd, lines))
+                progress(cmd, db, data, project, settings, args.measure and cmd[0] == app)
             print(f"{opt} JIT and native: SQLite stall, ready task, queue bounds, cancellation and drain passed",
                   flush=True)
         if args.measure:

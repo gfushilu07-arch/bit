@@ -106,10 +106,10 @@ static gs_io_operation *gs_io_reserve(uint64_t driver) {
 
 /* True only for an already published result. Keep the admission check and
    a cancellation checkpoint, but don't open a loop or allocate a request. */
-GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id) {
+static uint8_t gs_io_observe_worker(uint64_t token, int64_t id, int64_t seen) {
     gs_task_slot *s = gs_task_lookup(gs_tasks.current);
 #if GS_NEED_THREADS
-    int active = gs_tasks.virtual_clock ? -1 : gs_thread_observe(id, NULL);
+    int active = gs_tasks.virtual_clock ? -1 : gs_thread_observe(id, seen, NULL);
     if (active < 0) { gs_task_set_error(s, GS_TASK_CLOSED); return 0; }
     if (!active) return gs_io_available(s);
     const gs_thread_driver *driver = (const gs_thread_driver *)(uintptr_t)token;
@@ -122,7 +122,7 @@ GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id) {
     ++gs_tasks.io_pending;
     r->watch.request = r->request;
     r->watch.notify = driver->notify;
-    if (!gs_thread_observe(id, &r->watch)) {
+    if (!gs_thread_observe(id, seen, &r->watch)) {
         /* Completion raced event creation. No observer was linked. */
         r->watch.notify = NULL;
         driver->notify(r->request);
@@ -130,9 +130,57 @@ GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id) {
 #else
     (void)token;
     (void)id;
+    (void)seen;
     gs_task_set_error(s, GS_TASK_CLOSED);
 #endif
     return 0;
+}
+
+GS_API uint8_t gs_io_thread_begin(uint64_t token, int64_t id) {
+    return gs_io_observe_worker(token, id, -1);
+}
+
+GS_API uint8_t gs_io_progress_begin(uint64_t token, int64_t id, int64_t seen) {
+    if (seen < 0) {
+        gs_task_set_error(gs_task_lookup(gs_tasks.current), GS_TASK_CLOSED);
+        return 0;
+    }
+    return gs_io_observe_worker(token, id, seen);
+}
+
+/* A progress edge is sticky until observed. It carries no payload. A worker
+   must enqueue its result before publishing and a consumer must drain after
+   reading the new cursor, including when the worker has already exited. */
+GS_API uint8_t gs_io_notify_progress(void) {
+    uint8_t published = 0;
+#if GS_NEED_THREADS
+    gs_mutex_lock(&gs_threads_mutex);
+    for (gs_thread *t = gs_threads; t; t = t->next) {
+        if (t->id != gs_current_thread_id) continue;
+        if (t->generation != INT64_MAX) {
+            ++t->generation;
+            gs_thread_wake(&t->updates);
+            published = 1;
+        }
+        break;
+    }
+    gs_mutex_unlock(&gs_threads_mutex);
+#endif
+    return published;
+}
+
+GS_API int64_t gs_io_progress_value(int64_t id) {
+    int64_t value = 0;
+#if GS_NEED_THREADS
+    gs_mutex_lock(&gs_threads_mutex);
+    for (gs_thread *t = gs_threads; t; t = t->next) {
+        if (t->id == id) { value = t->generation; break; }
+    }
+    gs_mutex_unlock(&gs_threads_mutex);
+#else
+    (void)id;
+#endif
+    return value;
 }
 
 GS_API int64_t gs_io_stop_enable(uint64_t token) {

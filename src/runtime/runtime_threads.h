@@ -130,7 +130,8 @@ typedef struct gs_thread_watch {
 } gs_thread_watch;
 
 typedef struct gs_thread {
-    gs_thread_watch *observers;
+    gs_thread_watch *observers, *updates;
+    int64_t generation;
     struct gs_thread *next;
     int64_t id;
     void (*run)(void (*)(uint8_t *), uint8_t *);
@@ -147,17 +148,24 @@ static gs_cond gs_threads_done = GS_COND_INIT;
 
 /* Probe with NULL, then register under the same lock after the event handle
    exists. A worker that ended in between is reported as already done. */
-static int gs_thread_observe(int64_t id, gs_thread_watch *watch) {
+/* seen == -1 waits only for exit. Otherwise a change since seen or
+   exit completes the observation. Each observer owns its own cursor. */
+static int gs_thread_observe(int64_t id, int64_t seen, gs_thread_watch *watch) {
     gs_mutex_lock(&gs_threads_mutex);
     int state = id < 0 || id >= gs_numthreads || id == gs_current_thread_id ? -1 : 0;
     for (gs_thread *t = gs_threads; !state && t; t = t->next) {
         if (t->id != id) continue;
+        if (seen >= 0 && seen != t->generation) {
+            state = seen > t->generation ? -1 : 0;
+            break;
+        }
         state = 1;
         if (watch) {
-            watch->next = t->observers;
-            watch->link = &t->observers;
+            gs_thread_watch **list = seen < 0 ? &t->observers : &t->updates;
+            watch->next = *list;
+            watch->link = list;
             if (watch->next) watch->next->link = &watch->next;
-            t->observers = watch;
+            *list = watch;
         }
     }
     gs_mutex_unlock(&gs_threads_mutex);
@@ -172,6 +180,16 @@ static void gs_thread_unlink_watch(gs_thread_watch *watch) {
     if (watch->next) watch->next->link = watch->link;
     watch->link = NULL;
     watch->next = NULL;
+}
+
+/* Send under the roster lock, just like exit. Cancellation cannot close an
+   event handle until its observer has been detached under this lock. */
+static void gs_thread_wake(gs_thread_watch **list) {
+    while (*list) {
+        gs_thread_watch *w = *list;
+        gs_thread_unlink_watch(w);
+        w->notify(w->request);
+    }
 }
 
 static void gs_thread_unobserve(gs_thread_watch *watch) {
@@ -268,11 +286,8 @@ static void *gs_thread_main(void *p)
     while (*slot != t) slot = &(*slot)->next;
     *slot = t->next;
     if (aborted) gs_aborted_add(t->id, contain.msg, contain.len);
-    while (t->observers) {
-        gs_thread_watch *w = t->observers;
-        gs_thread_unlink_watch(w);
-        w->notify(w->request);
-    }
+    gs_thread_wake(&t->updates);
+    gs_thread_wake(&t->observers);
     free(t);
     gs_cond_broadcast(&gs_threads_done);
     gs_mutex_unlock(&gs_threads_mutex);
@@ -305,6 +320,8 @@ GS_API int64_t gs_thread_start(void (*run)(void (*)(uint8_t *), uint8_t *),
     t->entry = entry;
     t->contained = contained;
     t->observers = NULL;
+    t->updates = NULL;
+    t->generation = 0;
     t->args = (uint8_t *)malloc(argsize ? (size_t)argsize : 1);
     if (!t->args) {
         free(t);

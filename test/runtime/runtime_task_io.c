@@ -139,9 +139,10 @@ static void child(uint64_t job, int64_t mode, int64_t sp, const gs_loc *at) {
 
 /* No real workers in this test. End a worker at the exact point between
    the runtime's first lookup and its attempt to link the observer. */
-static int end_during_start, signals;
+static int end_during_start, publish_during_start, signals;
 static int start_watch(void *host, uint64_t domain, uint64_t job, uint64_t serial, void **req) {
     static unsigned char unused;
+    if (publish_during_start) ++gs_threads->generation;
     if (end_during_start) gs_threads = NULL;
     return submit(host, domain, job, serial, 1, 0, &unused, 1, req);
 }
@@ -166,8 +167,8 @@ static void thread_observers(void) {
     worker.id = gs_numthreads++;
     gs_threads = &worker;
     gs_thread_watch first = {0}, middle = {0}, last = {0};
-    check(gs_thread_observe(worker.id, &first) && gs_thread_observe(worker.id, &middle) &&
-          gs_thread_observe(worker.id, &last), "three concurrent observers");
+    check(gs_thread_observe(worker.id, -1, &first) && gs_thread_observe(worker.id, -1, &middle) &&
+          gs_thread_observe(worker.id, -1, &last), "three concurrent observers");
     gs_thread_unobserve(&middle);
     check(worker.observers == &last && last.next == &first && !middle.link, "remove middle observer");
     gs_thread_unobserve(&last);
@@ -191,6 +192,24 @@ static void thread_observers(void) {
     free(failure.msg);
     check(!worker.observers && !pending && !gs_tasks.root && closes == closed + 1,
           "contained abort must detach and close before worker exit");
+
+    publish_during_start = 1;
+    check(gs_task_enter(0), "observe racing publication");
+    root = gs_task_next();
+    check(!gs_io_progress_begin(token, worker.id, 0), "event created before progress");
+    gs_io_park(root);
+    check(gs_threads && !worker.updates && signals == 1, "racing progress signals once");
+    finish();
+    check(gs_task_next() == root && gs_io_wait_result() == 1 &&
+          gs_io_progress_value(worker.id) == 1, "read cursor after racing publication");
+    check(gs_io_progress_begin(token, worker.id, 0) && !pending && !worker.updates,
+          "previous generation immediately observable");
+    publish_during_start = 0;
+    check(!gs_io_progress_begin(token, worker.id, 1) && worker.updates, "next progress pending");
+    gs_io_park(root);
+    gs_task_leave();
+    check(!worker.updates && !pending && !worker.observers, "detach progress on shutdown");
+    signals = 0;
 
     end_during_start = 1;
     check(gs_task_enter(0), "observe racing exit");

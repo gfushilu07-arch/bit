@@ -5824,6 +5824,15 @@ bypasses the normal return from `task::run`. The containment record calls
 the active root's teardown before the runtime releases worker storage.
 This drains native operations without resuming application code.
 
+A live worker has a second list for progress and a signed 64-bit cursor,
+both protected by the same roster lock. Each publication advances the
+cursor once and detaches only progress observers. Exit detaches both
+lists. A cursor check before and after event creation covers publication
+during registration. Resumption samples the cursor under the lock, or
+returns zero after exit. Consumers then drain their typed result queues.
+This order tolerates both merged notifications and an exit racing a send.
+No progress events or past cursors accumulate on the worker.
+
 Queues are one `gs_queue` per element type, carrying one contiguous image
 per value; `main` creates them (`gs_qinit`) before anything else runs. A
 missed `qpoll` yields the all-zero image (`MinBytes`). A queue is a linked

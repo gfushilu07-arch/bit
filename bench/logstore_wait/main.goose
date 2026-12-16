@@ -1,11 +1,13 @@
 import dispatch;
 import os;
+import progress;
 import stall;
 import task;
 
 fn main() {
     let argv = args();
-    if argv.len < 3 { write_stderr("usage: logstore_wait DATABASE FILE [measure|reverse]\n"); exit(2); }
+    if argv.len < 3 { write_stderr("usage: logstore_wait DATABASE FILE [measure|reverse|progress]\n"); exit(2); }
+    if argv.len == 4 && argv[3] == "progress" { progress::run(); return; }
     dispatch::configure();
     if argv.len == 3 {
         stall::check_inline();

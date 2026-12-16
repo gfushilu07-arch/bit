@@ -42,6 +42,25 @@ async fn wait_thread(id: i64) -> bool {
     return thread_wait(id);
 }
 
+// Publish after a successful qput. Only a live worker can advance its own
+// cursor. This never wakes a caller waiting exclusively for thread exit.
+extern fn publish_progress() -> bool = "gs_io_notify_progress";
+fn notify_progress() -> bool { return publish_progress(); }
+extern fn submit_progress(driver: u64, id: i64, seen: i64) -> bool = "gs_io_progress_begin";
+extern fn progress_value(id: i64) -> i64 = "gs_io_progress_value";
+
+// Start with seen = 0. The next positive cursor may cover several messages.
+// Zero signals exit. In either case drain the queue after reading the cursor.
+async fn wait_progress(id: i64, seen: i64 = 0) -> i64 {
+    if submit_progress(thread_backend(), id, seen) {
+        await task::checkpoint();
+    } else {
+        await task::io_wait();
+        finish_wait();
+    }
+    return progress_value(id);
+}
+
 extern fn backend() -> u64 = "gs_uv_backend_token";
 extern fn submit(driver: u64, token: u64, offset: i64, max: i64) = "gs_io_read_begin";
 extern fn collect(bytes: u8[4096]&) -> i64 = "gs_io_read_take";
