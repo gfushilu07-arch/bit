@@ -1,4 +1,4 @@
-// Only the executor touches the pool. The mailbox types keep workers apart.
+// Two independent FIFO lanes. A connection never leaves its owning thread.
 namespace work;
 import io;
 import os;
@@ -8,53 +8,118 @@ import userstore;
 import workpool;
 
 const capacity = 2;
-struct Left {}
-struct Right {}
-var pool = workpool::Pool {};
-var started:   i64 = 0;
-var reaped:    i64 = 0;
-var abandoned: i64 = 0;
-var peak:      i64 = 0;
+const slots = 4;
+struct Writer {}
+struct Reader {}
+struct Revoke { ticket: workpool::Ticket }
+struct Request {
+    command:  userapi::Command = userapi::Command { action: userapi::Action.Health },
+    deadline: i64              = 0,
+}
+struct Totals {
+    lane:      i64, opened: i64 = 0, borrowed: i64 = 0, returned: i64 = 0,
+    discarded: i64              = 0, closed: i64 = 0, errors: i64 = 0,
+}
+struct Job {
+    ticket:  workpool::Ticket = workpool::Ticket {},
+    request: Request          = Request {},
+    done:    bool             = false,
+    reply:   userapi::Reply   = userapi::Reply { result: userapi::Result.Unknown },
+    queued:  i64              = 0,
+    wait_ns: i64              = 0,
+}
+var pools:     workpool::Pool[capacity] = [workpool::Pool {}; capacity];
+var jobs:      Job[slots]               = [Job {}; slots];
+var started:   i64                      = 0;
+var reaped:    i64                      = 0;
+var abandoned: i64                      = 0;
+var peak:      i64                      = 0;
 var trace = false;
+var stats = false;
 
-fn empty() -> userapi::Command { return userapi::Command { action: userapi::Action.Health }; }
 fn unknown() -> userapi::Reply { return userapi::Reply { result: userapi::Result.Unknown }; }
-fn run<Tag>(tag: Tag) {
+fn revoked(t: workpool::Ticket) -> bool {
+    let cancel, ok = qpoll<Revoke>();
+    return ok && workpool::same(t, cancel.ticket);
+}
+
+fn run<Tag>(tag: Tag, lane: i64) {
     let argv = args();
-    loop {
-        let m = workpool::receive(tag, empty());
-        if m.ticket.id == 0 { return; }
-        let reply, status = userstore::execute(argv[1], m.data, 2500);
+    var totals = Totals { lane: lane };
+    var m = workpool::receive(tag, Request {});
+    while m.ticket.id != 0 {
+        var entered = false;
+        var reply = unknown();
+        let ok = userstore::with_session(argv[1], lane == 0) {
+            let db = it;
+            entered = true;
+            totals.opened += 1;
+            loop {
+                totals.borrowed += 1;
+                let clean = userstore::execute_until(db, m.data.command, m.data.deadline, reply) {
+                    revoked(m.ticket)
+                };
+                totals.returned += 1;
+                if !clean { totals.discarded += 1; break; }
+                workpool::publish(tag, m.ticket, reply);
+                m = workpool::receive(tag, Request {});
+                if m.ticket.id == 0 { break; }
+            }
+        };
+        if entered {
+            if ok { totals.closed += 1; } else { totals.errors += 1; }
+        } else { reply = userapi::Reply { result: userapi::Result.Failure }; }
+        if m.ticket.id == 0 { break; }
+        // Failure is reported only after leaving the suspect connection.
         workpool::publish(tag, m.ticket, reply);
+        m = workpool::receive(tag, Request {});
     }
+    assert(qput(totals));
 }
 thread_fn worker(lane: i64) {
-    if lane == 0 { run(Left {}); } else { run(Right {}); }
+    if lane == 0 { run(Writer {}, lane); } else { run(Reader {}, lane); }
 }
 fn start() {
-    pool = workpool::create(1, capacity, 0);
-    workpool::bound(Left {}, empty(), unknown());
-    workpool::bound(Right {}, empty(), unknown());
-    for i in capacity { workpool::attach(pool, i, thread_spawn_contained(worker, i)); }
-}
-fn send(lane: i64, t: workpool::Ticket, command: userapi::Command) {
-    if lane == 0 { workpool::send(Left {}, t, command); }
-    else { workpool::send(Right {}, t, command); }
-}
-fn submit(id: i64, command: userapi::Command) -> i64 {
-    let t = workpool::submit(pool, id);
-    if t.id == 0 { return -1; }
-    for lane in capacity {
-        let next = workpool::dispatch(pool, lane);
-        if next.id == 0 { continue; }
-        assert(workpool::same(t, next));
-        send(lane, t, command);
-        started += 1;
-        peak = max(peak, pool.running);
-        if trace { write_stderr(str("START ", id, "\n")); }
-        return lane;
+    workpool::bound(Writer {}, Request {}, unknown());
+    workpool::bound(Reader {}, Request {}, unknown());
+    qlimit<Revoke>(1);
+    qlimit<Totals>(capacity);
+    for i in capacity {
+        pools[i] = workpool::create(i + 1, 1, 1);
+        workpool::attach(pools[i], 0, thread_spawn_contained(worker, i));
     }
-    abort("no free lane");
+}
+fn send(lane: i64, t: workpool::Ticket, request: Request) {
+    if lane == 0 { workpool::send(Writer {}, t, request); }
+    else { workpool::send(Reader {}, t, request); }
+}
+fn find(id: i64) -> i64 {
+    for i in slots { if jobs[i].ticket.id == id { return i; } }
+    return -1;
+}
+fn pump(lane: i64) {
+    let t = workpool::dispatch(pools[lane], 0);
+    if t.id == 0 { return; }
+    let i = find(t.id);
+    assert(i >= 0 && workpool::same(jobs[i].ticket, t));
+    jobs[i].wait_ns = clock_ns() - jobs[i].queued;
+    send(lane, t, jobs[i].request);
+    started += 1;
+    peak = max(peak, started - reaped);
+    if trace { write_stderr(str("START ", t.id, "\n")); }
+}
+fn submit(id: i64, command: userapi::Command, deadline: i64) -> i64 {
+    let lane = if command.action == userapi::Action.Read { 1 } else { 0 };
+    let i = find(0);
+    if i < 0 || find(id) >= 0 { return -1; }
+    let ticket = workpool::submit(pools[lane], id);
+    if ticket.id == 0 { return -1; }
+    jobs[i] = Job { ticket: ticket, request: Request { command: command, deadline: deadline }, queued: clock_ns() };
+    pump(lane);
+    if trace && workpool::state(pools[lane], ticket) == workpool::State.Waiting {
+        write_stderr(str("QUEUE ", id, "\n"));
+    }
+    return i;
 }
 fn read<Tag>(tag: Tag, t: workpool::Ticket, cursor: i64) -> userapi::Reply {
     let m, got = workpool::result(tag, unknown());
@@ -62,41 +127,79 @@ fn read<Tag>(tag: Tag, t: workpool::Ticket, cursor: i64) -> userapi::Reply {
     assert(workpool::same(m.ticket, t));
     return m.data;
 }
-fn collect(lane: i64, cursor: i64, drop: bool) -> userapi::Reply {
-    let t = pool.lanes[lane].active;
-    if drop { assert(workpool::cancel(pool, t)); abandoned += 1; }
-    let reply = if lane == 0 { read(Left {}, t, cursor) } else { read(Right {}, t, cursor) };
-    assert(workpool::complete(pool, lane, t, cursor) != workpool::Outcome.Stale);
+fn collect(lane: i64, t: workpool::Ticket, cursor: i64) {
+    // Multiple observers may wake on the same progress edge.
+    if !workpool::same(t, pools[lane].lanes[0].active) { return; }
+    let i = find(t.id);
+    assert(i >= 0 && workpool::same(jobs[i].ticket, t));
+    jobs[i].reply = if lane == 0 { read(Writer {}, t, cursor) } else { read(Reader {}, t, cursor) };
+    if lane == 0 { revoked(t); } // discard a cancellation that raced commit
+    jobs[i].done = true;
+    assert(workpool::complete(pools[lane], 0, t, cursor) != workpool::Outcome.Stale);
     reaped += 1;
     if cursor == 0 {
-        workpool::join(pool, lane);
-        if !pool.closing { workpool::attach(pool, lane, thread_spawn_contained(worker, lane)); }
+        workpool::join(pools[lane], 0);
+        if !pools[lane].closing { workpool::attach(pools[lane], 0, thread_spawn_contained(worker, lane)); }
     }
+    pump(lane);
+}
+fn abandon(i: i64) {
+    if jobs[i].done || jobs[i].ticket.id == 0 { return; }
+    let t = jobs[i].ticket;
+    let lane = t.pool - 1;
+    let state = workpool::state(pools[lane], t);
+    if !workpool::cancel(pools[lane], t) { return; }
+    if state == workpool::State.Waiting { jobs[i].done = true; return; }
+    if lane == 0 { assert(qput(Revoke { ticket: t })); }
+    abandoned += 1;
+}
+async fn wait(i: i64) {
+    let lane = jobs[i].ticket.pool - 1;
+    while !jobs[i].done {
+        let w = pools[lane].lanes[0];
+        assert(w.active.id != 0);
+        let cursor = await io::wait_progress(w.thread, w.seen);
+        collect(lane, w.active, cursor);
+    }
+}
+async fn respond(id: i64, command: userapi::Command, deadline: i64) -> userapi::Reply {
+    let i = submit(id, command, deadline);
+    if i < 0 { return userapi::Reply { result: userapi::Result.Busy }; }
+    defer abandon(i);
+    await wait(i);
+    let reply = jobs[i].reply;
+    jobs[i] = Job {};
     return reply;
 }
-async fn wait(lane: i64, drop: bool) -> userapi::Reply {
-    let worker = pool.lanes[lane];
-    let cursor = await io::wait_progress(worker.thread, worker.seen);
-    return collect(lane, cursor, drop);
-}
-async fn respond(id: i64, command: userapi::Command) -> userapi::Reply {
-    let lane = submit(id, command);
-    if lane < 0 { return userapi::Reply { result: userapi::Result.Busy }; }
-    return await wait(lane, false);
-}
 async fn retire(id: i64) {
-    for i in capacity {
-        if pool.lanes[i].active.id == id { await wait(i, true); }
+    let i = find(id);
+    if i >= 0 {
+        abandon(i);
+        await wait(i);
+        jobs[i] = Job {};
     }
 }
 fn drain() {
-    if pool.closing { return; }
-    workpool::close(pool);
-    for lane in capacity { send(lane, workpool::Ticket {}, empty()); }
+    if pools[0].closing { return; }
+    for i in slots { if jobs[i].ticket.id != 0 { abandon(i); } }
     for lane in capacity {
-        thread_wait(pool.lanes[lane].thread);
-        if pool.lanes[lane].active.id != 0 { abandoned += 1; collect(lane, 0, false); }
-        else { assert(workpool::join(pool, lane)); }
+        workpool::close(pools[lane]);
+        send(lane, workpool::Ticket {}, Request {});
     }
-    assert(started == reaped && workpool::drained(pool));
+    for lane in capacity {
+        let w = pools[lane].lanes[0];
+        thread_wait(w.thread);
+        if w.active.id != 0 { collect(lane, w.active, 0); }
+        else { assert(workpool::join(pools[lane], 0)); }
+        assert(workpool::drained(pools[lane]));
+    }
+    assert(started == reaped);
+    for lane in capacity {
+        let n, got = qpoll<Totals>();
+        assert(got && n.borrowed == n.returned && n.opened == n.closed && n.errors == 0);
+        if stats {
+            write_stderr(str("DB ", n.lane, " ", n.opened, " ", n.borrowed, " ", n.returned,
+                             " ", n.discarded, " ", n.closed, "\n"));
+        }
+    }
 }

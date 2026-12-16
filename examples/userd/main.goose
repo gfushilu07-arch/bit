@@ -18,7 +18,7 @@ var closed:   i64 = 0;
 var peak:     i64 = 0;
 var port:     u16 = 0;
 
-async fn exchange(peer: linear net::Socket, id: i64) {
+async fn exchange(peer: linear net::Socket, id: i64, deadline: task::Instant) {
     defer net::close(take peer);
     var r = http1server::Request { body_limit: userapi::max_body };
     while r.state == http1server::State.More {
@@ -34,7 +34,7 @@ async fn exchange(peer: linear net::Socket, id: i64) {
     let decision = route::dispatch(r, port);
     var reply = userapi::Reply { result: decision.result };
     if decision.result == userapi::Result.Ok {
-        reply = await work::respond(id, decision.command);
+        reply = await work::respond(id, decision.command, deadline.ns);
     }
     let code = if r.state == http1server::State.Done { userapi::status(reply.result) } else { http1server::error_status(r.state) };
     var body: u8[..1024] = [];
@@ -51,7 +51,7 @@ async fn exchange(peer: linear net::Socket, id: i64) {
 async fn handle(peer: linear net::Socket, id: i64, deadline: task::Instant) {
     defer closed += 1;
     async scope group {
-        let client = group.spawn(exchange(take peer, id));
+        let client = group.spawn(exchange(take peer, id, deadline));
         if await task::select(task::finished(client), time::ready_at(deadline)) != 0 {
             task::request_cancel(client);
         }
@@ -104,7 +104,7 @@ async fn supervised(limit: i64) -> i64 {
 }
 
 fn invalid() {
-    write_stderr("usage: userd DATABASE [--trace] [positive-connection-count]\n");
+    write_stderr("usage: userd DATABASE [--trace] [--db-stats] [positive-connection-count]\n");
     exit(2);
 }
 
@@ -114,6 +114,7 @@ fn main() {
     var limit = 0;
     for i in 2..argv.len {
         if argv[i] == "--trace" && !work::trace { work::trace = true; continue; }
+        if argv[i] == "--db-stats" && !work::stats { work::stats = true; continue; }
         let n, ok = parse_uint(argv[i]);
         if !ok || n == 0 || n > 2147483647 || limit != 0 { invalid(); }
         limit = n as i64;

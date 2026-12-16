@@ -1,6 +1,7 @@
 // SQLite is optional. All native borrows end on the thread that opened them.
 namespace userstore;
 import sqlite;
+import os;
 import std;
 import userapi;
 
@@ -99,7 +100,7 @@ fn change(db: sqlite::Database, command: userapi::Command, out: userapi::Reply&)
     return status;
 }
 
-fn apply(db: sqlite::Database, command: userapi::Command, out: userapi::Reply&) -> sqlite::Status {
+fn guarded<F>(db: sqlite::Database, command: userapi::Command, out: userapi::Reply&) -> sqlite::Status {
     out = userapi::Reply { result: userapi::Result.Failure };
     let p = command.profile;
     if command.action == userapi::Action.Health || !userapi::number(p.id) ||
@@ -112,11 +113,38 @@ fn apply(db: sqlite::Database, command: userapi::Command, out: userapi::Reply&) 
     let status = if command.action == userapi::Action.Read {
         lookup(db, p.id, pending)
     } else {
-        sqlite::transaction(db) { change(db, command, pending) }
+        sqlite::transaction(db) {
+            let changed = change(db, command, pending);
+            if changed.code == 0 && F() { sqlite::failure(9, "cancelled before commit") }
+            else { changed }
+        }
     };
     if status.code == 0 { out = pending; }
     else { out = failure(status); }
     return status;
+}
+
+fn apply(db: sqlite::Database, command: userapi::Command, out: userapi::Reply&) -> sqlite::Status {
+    return guarded(db, command, out) { false };
+}
+
+// The connection can neither escape the closure nor move to another worker.
+fn with_session<F>(path: const u8[:], writable: bool) -> bool {
+    let status = sqlite::with_database(path, writable) { F(it); sqlite::Status {} };
+    return status.code == 0;
+}
+
+// False means that the caller must leave the connection scope. Never reuse
+// a connection on SQL errors or on an unconfirmed transaction boundary.
+fn execute_until<F>(db: sqlite::Database, command: userapi::Command, deadline: i64, out: userapi::Reply&) -> bool {
+    let now = clock_ns();
+    if deadline <= now { out = userapi::Reply { result: userapi::Result.Unknown }; return true; }
+    let ms = min(2500, (deadline - now) / 1000000);
+    let setup = sqlite::exec(db, str("PRAGMA busy_timeout=", ms));
+    if setup.code != 0 { out = failure(setup); return false; }
+    let status = guarded(db, command, out) { clock_ns() >= deadline || F() };
+    if !sqlite::autocommit(db) || status.code == 9 { out = userapi::Reply { result: userapi::Result.Unknown }; return false; }
+    return status.code == 0;
 }
 
 fn failure(status: const sqlite::Status&) -> userapi::Reply {

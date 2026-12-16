@@ -163,8 +163,9 @@ fn exec(db: Database, sql: const u8[:]) -> Status {
     text.append(sql); text.push(0);
     return checked(db, sqlite3_exec(db.owner.handle, text[0], 0, 0, 0));
 }
+fn autocommit(db: Database) -> bool { return sqlite3_get_autocommit(db.owner.handle) != 0; }
 fn rollback_open(db: Database) -> Status {
-    if sqlite3_get_autocommit(db.owner.handle) != 0 { return Status {}; }
+    if autocommit(db) { return Status {}; }
     return exec(db, "ROLLBACK");
 }
 fn transaction<F>(db: Database) -> Status {

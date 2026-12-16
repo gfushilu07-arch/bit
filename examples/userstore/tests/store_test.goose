@@ -1,4 +1,5 @@
 import sqlite;
+import os;
 import userapi;
 import userstore;
 
@@ -10,6 +11,16 @@ fn main() {
         p.name.append("O'Brien 的记录");
         var cmd = userapi::Command { action: userapi::Action.Create, profile: p };
         var out = userapi::Reply { result: userapi::Result.Failure };
+        var called = false;
+        assert(!userstore::execute_until(db, cmd, clock_ns() + 5000000000, out) {
+            called = !sqlite::autocommit(db);
+            true
+        });
+        assert(called && out.result == userapi::Result.Unknown && sqlite::autocommit(db));
+        called = false;
+        assert(userstore::execute_until(db, cmd, clock_ns(), out) { called = true; true });
+        assert(!called);
+        assert(out.result == userapi::Result.Unknown);
         sqlite::require_ok(userstore::apply(db, cmd, out));
         assert(out.result == userapi::Result.Created && out.profile.version == 1 && out.profile.name == p.name);
         sqlite::require_ok(userstore::apply(db, cmd, out));
