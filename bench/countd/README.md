@@ -97,7 +97,7 @@ python3 bench/countd/soak_report.py --run-id trial-01 --progress --hourly
 
 默认目录为 `~/.local/state/sunbit/countd/trial-01/`。若设置了绝对路径 `XDG_STATE_HOME`，就用它替代 `~/.local/state`。请选择持久的本机 Linux 文件系统。名称限 1 至 80 个 ASCII 字符，以字母或数字开头，后面还可用点、下划线和连字符。已有目录不会被覆盖。也可将 `--run-id` 与下节的 `--reuse-build` 组合。
 
-`--run-id` 配合 `--progress` 会检查采样器是否持有日志锁。预热期间可见 `starting`。若写入者已退出且没有完整收尾，结果为 `interrupted`，退出码为 1。`last_state` 保留中断前能确认的阶段。将日志另存后，用文件路径读取快照，快照不判断原进程是否存活。[判定依据与限制](../../docs/design/countd-bounded-concurrency.md#持久目录和中断识别)
+`--run-id` 在原机检查日志写锁。配合 `--progress` 可看到预热中的 `starting` 和已有重启记录、仍待写入结束的 `finalizing`。写锁释放前，短测与正式验收都不能通过。若写入者已退出且没有完整收尾，结果为 `interrupted`，退出码为 1。`last_state` 保留中断前能确认的阶段。将日志另存后，用文件路径读取快照，快照不判断原进程是否存活。[判定依据与限制](../../docs/design/countd-bounded-concurrency.md#持久目录和中断识别)
 
 采样器正常退出后，在原机运行 `python3 bench/countd/soak_report.py --run-id trial-01 --hourly` 验收。WSL 退出或主机重启后，保留原目录，用新名称从零计时。
 

@@ -14,9 +14,9 @@ from soak_report import FULL_RUN, hourly_summary, inspect_log, run_directory, su
 
 
 def fixture():
-    idle = dict(established=0, open_fds=12, rss_bytes=1000)
-    busy = dict(established=4, open_fds=16, rss_bytes=1100)
-    latency = dict(normal=dict(count=1, p50=1, p95=2), slow=dict(count=1, p50=50, p95=51))
+    idle = dict(established=0, open_fds=12, rss_bytes=2048000)
+    busy = dict(established=4, open_fds=16, rss_bytes=2052096)
+    latency = dict(normal=dict(count=1, p50=2, p95=2), slow=dict(count=1, p50=51, p95=51))
     rows = [
         dict(event="build", revision="a" * 40, clients=4, duration_s=10, sample_s=5, wave_s=1,
              platform="Linux", machine="x86_64", optimization="-O2",
@@ -43,8 +43,8 @@ def full_fixture():
     rows[0].update(duration_s=FULL_RUN, sample_s=60, wave_s=5)
     header, end = rows[:4], rows[-3:]
     sample = rows[4]
-    sample["latency_ms"]["normal"]["count"] = 34
-    sample["latency_ms"]["slow"]["count"] = 12
+    sample["latency_ms"]["normal"].update(count=34, p50=1)
+    sample["latency_ms"]["slow"].update(count=12, p50=50)
     for n in range(1, FULL_RUN // 60):
         header.append(dict(sample, seconds=60*n+3, window_seconds=60,
                            accepted=8+48*n, expected_failures=4+2*n,
@@ -69,11 +69,24 @@ def traced_fixture():
     for i, row in enumerate(rows[2:5]):
         # A slow warm-up should never become the reported peak.
         row["phase_peaks"] = {
-            kind: {phase: dict(connection=1 + slot + 4*i, ms=9+i if i else 500)
+            kind: {phase: dict(connection=1 + slot + 4*i, ms=i/10 if i else 500)
                    for phase in ("accept_wait", "before_write", "between_writes")}
             for slot, kind in enumerate(("normal", "slow"))
         }
+        row["phase_peaks"]["slow"]["between_writes"]["ms"] += 50
     rows[5]["phase_peaks"] = {}
+    return rows
+
+
+def traced_waves(count):
+    # After the first fault finishes at 3 s, issue one wave per second.
+    # The last wave starts at count + 2 s and injects the second fault.
+    rows = traced_fixture()[:5]
+    rows[0].update(sample_s=count + 2, duration_s=count + 5)
+    rows[4].update(accepted=8 + 4 * count, seconds=count + 5,
+                   window_seconds=count + 2, max_wave_gap_s=3)
+    rows[4]["latency_ms"]["slow"]["count"] = count
+    rows[4]["latency_ms"]["normal"]["count"] = 3 * count - 2
     return rows
 
 
@@ -136,12 +149,42 @@ class SoakReport(unittest.TestCase):
         self.assertNotIn("phase_peaks", summarize(fixture(), 0))
         rows = traced_fixture()
         peaks = summarize(rows, 0)["phase_peaks"]
-        self.assertEqual(peaks["normal"]["before_write"], dict(connection=9, ms=11, window_utc=rows[4]["utc"]))
+        self.assertEqual(peaks["normal"]["before_write"], dict(connection=9, ms=.2, window_utc=rows[4]["utc"]))
         self.assertEqual(peaks["slow"]["between_writes"]["connection"], 10)
         for n in (True, 5, 10, 11, 12, 13):
             rows[4]["phase_peaks"]["normal"]["accept_wait"]["connection"] = n
             with self.assertRaisesRegex(ValueError, "invalid phase peak"):
                 summarize(rows, 0)
+
+    @unittest.skipUnless(os.name == "posix", "live probes use flock on the sampling host")
+    def test_restart_while_writer_still_holds_the_log(self):
+        import fcntl
+        rows = full_fixture()
+        rows[0]["run_id"] = "finishing"
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "samples.jsonl"
+            with path.open("xb", buffering=0) as log:
+                fcntl.flock(log, fcntl.LOCK_EX)
+                log.write(encode(rows))
+                pending = inspect_log(path, run_id="finishing", progress=True)
+                self.assertTrue(pending["writer_active"])
+                self.assertEqual(pending["state"], "finalizing")
+                self.assertFalse(pending["completed_48h"])
+                for short in (False, True):
+                    with self.assertRaisesRegex(ValueError, "writer"):
+                        inspect_log(path, run_id="finishing", short=short)
+            final = inspect_log(path, run_id="finishing")
+            self.assertTrue(final["completed_48h"])
+            self.assertEqual(final["state"], "complete")
+
+    def test_named_startup_cannot_pass_a_short_run(self):
+        rows = fixture()[:3]
+        rows[0]["run_id"] = "starting"
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "samples.jsonl"
+            path.write_bytes(encode(rows))
+            with self.assertRaises(ValueError):
+                inspect_log(path, run_id="starting", short=True)
 
     def test_missing_or_inconsistent_phase_evidence(self):
         for missing in [(2,), (3,), (5,), (3, 4, 5)]:
@@ -154,6 +197,73 @@ class SoakReport(unittest.TestCase):
         rows[2]["phase_peaks"]["normal"]["accept_wait"]["connection"] = 4
         with self.assertRaisesRegex(ValueError, "invalid phase peak"):
             summarize(rows, 0)
+
+    def test_latency_ranks_and_idle_time(self):
+        for kind in ("normal", "slow"):
+            rows = fixture()
+            rows[3]["latency_ms"][kind]["p95"] += 1
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                summarize(rows, 0)
+        # A three-second fault window includes 100 ms of idle time
+        # after all replies. Neither latency nor a phase can use it.
+        rows = fixture()
+        rows[3]["latency_ms"]["normal"].update(p50=2950, p95=2950)
+        with self.subTest(field="latency"), self.assertRaises(ValueError):
+            summarize(rows, 0)
+        rows = traced_waves(20)
+        rows[4]["phase_peaks"]["normal"]["before_write"]["ms"] = 21950
+        with self.subTest(field="phase"), self.assertRaises(ValueError):
+            summarize(rows, 0, progress=True)
+
+    def test_serial_slow_clients_must_fit_the_window(self):
+        # Twelve waves give ranks 6 and 12. Six requests take at least
+        # 8 s each and another at least 13 s, already over a minute.
+        rows = full_fixture()[:5]
+        rows[4]["latency_ms"]["slow"].update(p50=8000, p95=13000)
+        with self.assertRaises(ValueError):
+            summarize(rows, 0, progress=True)
+
+    def test_wave_duration_limits_single_requests(self):
+        rows = full_fixture()[:5]
+        rows[4]["latency_ms"]["normal"]["p95"] = 31000
+        with self.assertRaisesRegex(ValueError, "latency"):
+            summarize(rows, 0, progress=True)
+
+    def test_linux_usage_includes_pipes_and_listener(self):
+        for field, value in (("open_fds", 7), ("rss_bytes", 2048001)):
+            rows = fixture()
+            rows[3]["busy"][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "resource"):
+                summarize(rows, 0)
+
+    def test_phase_bounds_apply_per_connection(self):
+        for index in (2, 3):
+            rows = traced_fixture()
+            rows[index]["phase_peaks"]["slow"]["between_writes"]["ms"] = 49.99
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                summarize(rows, 0)
+        rows = traced_waves(4)
+        phases = rows[4]["phase_peaks"]["normal"]
+        phases["accept_wait"].update(connection=9, ms=1.1)
+        phases["between_writes"].update(connection=13, ms=1.1)
+        # Each request fits the 2 ms maximum separately.
+        self.assertEqual(summarize(rows, 0, progress=True)["samples"], 2)
+        phases["between_writes"]["connection"] = 9
+        with self.assertRaises(ValueError):
+            summarize(rows, 0, progress=True)
+
+    def test_phase_outliers_follow_nearest_rank(self):
+        # At 19 slow requests P95 is the maximum. At 20 one request
+        # can exceed it, but two distinct requests cannot.
+        for count in (19, 20):
+            rows = traced_waves(count)
+            phases = rows[4]["phase_peaks"]["slow"]
+            phases["between_writes"]["ms"] = 80
+            if count == 20:
+                self.assertEqual(summarize(rows, 0, progress=True)["samples"], 2)
+                phases["accept_wait"].update(connection=14, ms=60)
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                summarize(rows, 0, progress=True)
 
     def test_build_reuse_metadata(self):
         old = fixture()
@@ -287,6 +397,27 @@ class SoakReport(unittest.TestCase):
                             resets=3, deadlines=3))
         self.assertEqual(summarize(rows, 0)["samples"], 3)
 
+    def test_next_wave_cannot_start_before_previous_sample_finishes(self):
+        rows = full_fixture()
+        rows[0]["wave_s"] = 4
+        rows[3].update(seconds=9, window_seconds=9)
+        rows[4]["window_seconds"] = 54
+        with self.assertRaisesRegex(ValueError, "gap in window 2"):
+            summarize(rows, FULL_RUN)
+
+    def test_delays_before_and_after_injection_are_independent(self):
+        rows = fixture()
+        rows[0].update(duration_s=100, sample_s=60, wave_s=5)
+        rows[3].update(seconds=3.1, window_seconds=3.1)
+        # Starts at 0, 29, 58 and 87. The final idle check is delayed
+        # to 97 s. No gap between starts or up to drain exceeds 29 s.
+        rows[4].update(seconds=97, window_seconds=93.9, max_wave_gap_s=29, accepted=20)
+        rows[4]["latency_ms"]["normal"]["count"] = 7
+        rows[4]["latency_ms"]["slow"]["count"] = 3
+        rows[5].update(seconds=100, accepted=20)
+        rows[6].update(elapsed_seconds=100, stdout="STOP 24 10")
+        self.assertEqual(summarize(rows, 0)["state"], "complete")
+
     def test_hourly_boundaries_and_resource_recovery(self):
         rows = fixture()
         # UTC jumps between the first two samples, both in the first hour.
@@ -371,7 +502,7 @@ class SoakReport(unittest.TestCase):
         end[0].update(seconds=FULL_RUN, accepted=windows[-1]["accepted"] + 4,
                       expected_failures=windows[-1]["expected_failures"],
                       latency_ms=dict(normal=dict(count=3, p50=1, p95=2),
-                                      slow=dict(count=1, p50=50, p95=51)))
+                                      slow=dict(count=1, p50=51, p95=51)))
         end[1].update(elapsed_seconds=FULL_RUN, stdout="STOP 11532 5766")
         with self.assertRaisesRegex(ValueError, "too few waves"):
             summarize(rows[:4] + windows + end, FULL_RUN)

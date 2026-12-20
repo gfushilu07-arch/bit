@@ -13,7 +13,8 @@ import sys
 
 FULL_RUN = 48 * 3600
 # Bounds from soak.exchange and soak.measure, in monotonic seconds.
-FAULT_TIME = 2.85 + .1
+IDLE_TIME = .1
+FAULT_TIME = 2.85 + IDLE_TIME
 SLOW_TIME = .05
 END_ROUNDING = .0005
 GAP_ROUNDING = .00005
@@ -94,9 +95,11 @@ def check_build(build):
 
 
 def check_usage(usage, established):
+    # The Linux sampler reads VmRSS in KiB. The service keeps its three
+    # standard streams and the listener open in both sampling phases.
     if (not counter(usage["established"]) or usage["established"] != established
-            or not counter(usage["open_fds"]) or usage["open_fds"] < max(1, established)
-            or not counter(usage["rss_bytes"]) or not usage["rss_bytes"]):
+            or not counter(usage["open_fds"]) or usage["open_fds"] < established + 4
+            or not counter(usage["rss_bytes"]) or not usage["rss_bytes"] or usage["rss_bytes"] % 1024):
         raise ValueError("unexpected socket or resource sample")
 
 
@@ -152,34 +155,74 @@ def latency_summary(windows):
     return result
 
 
-def phase_peaks(warm, windows):
-    """Keep the connection and window of each maximum, excluding warm-up."""
-    peaks = {}
-    before = 0
-    for row in (warm, *windows):
-        warming = row is warm
-        if "phase_peaks" not in row:
-            raise ValueError("missing per-window phase peaks")
-        groups = row["phase_peaks"]
-        kinds = set(CLIENTS) if warming else row["latency_ms"].keys()
-        if not isinstance(groups, dict) or groups.keys() != kinds:
-            raise ValueError("phase peaks disagree with the window client kinds")
-        for kind, phases in groups.items():
-            if not isinstance(phases, dict) or phases.keys() != {"accept_wait", "before_write", "between_writes"}:
-                raise ValueError("invalid client phases")
-            for name, peak in phases.items():
-                n, ms = peak["connection"], peak["ms"]
-                if (not counter(n) or not before < n <= row["accepted"] or not number(ms)
-                        or (n % 4 == 2) != (kind == "slow")
-                        or (row["event"] != "drained" and n > row["accepted"] - 2)):
-                    raise ValueError("invalid phase peak or connection")
-                if warming:
-                    continue
-                best = peaks.setdefault(kind, {})
-                if name not in best or ms > best[name]["ms"]:
-                    best[name] = dict(connection=n, ms=ms, window_utc=row["utc"])
-        before = row["accepted"]
-    return peaks
+def gap_limit(build):
+    return max(30, 4 * build["wave_s"])
+
+
+def check_latency(row, previous, limit, index):
+    # Waves run serially. The idle check follows all replies, and no
+    # single request can outlast the gap to the next start or the drain.
+    idle = IDLE_TIME if row["event"] == "sample" else 0
+    budget = (row["seconds"] - previous + 2 * END_ROUNDING - idle) * 1000
+    request_limit = min(budget, limit * 1000)
+    for kind, values in row["latency_ms"].items():
+        count, p50, p95 = values["count"], values["p50"], values["p95"]
+        if (not counter(count) or not count or not number(p50) or not number(p95)
+                or not 0 < p50 <= p95 <= request_limit
+                or (count == 1 and p50 != p95)):
+            raise ValueError(f"invalid {kind} latency in window {index}")
+        # latency.percentiles uses nearest ranks. Count the disjoint
+        # portions below P50, from P50 to P95, and at or above P95.
+        below50 = (count - 1) // 2
+        above95 = count // 20
+        slow = kind == "slow"
+        floor_ms = SLOW_TIME * 1000 if slow else 0
+        minimum = below50 * floor_ms + (count - below50 - above95 - 1) * p50 + (above95 + 1) * p95
+        if p50 < floor_ms or minimum > budget * (1 if slow else 3):
+            raise ValueError(f"{kind} latency cannot fit window {index}")
+    return request_limit
+
+
+def collect_phases(peaks, row, before, request_limit=None):
+    """Validate phase minima per connection. Exclude warm-up from maxima."""
+    if "phase_peaks" not in row:
+        raise ValueError("missing per-window phase peaks")
+    groups = row["phase_peaks"]
+    warming = row["event"] == "warm"
+    kinds = set(CLIENTS) if warming else row["latency_ms"].keys()
+    if not isinstance(groups, dict) or groups.keys() != kinds:
+        raise ValueError("phase peaks disagree with the window client kinds")
+    for kind, phases in groups.items():
+        if not isinstance(phases, dict) or phases.keys() != {"accept_wait", "before_write", "between_writes"}:
+            raise ValueError("invalid client phases")
+        durations = {}
+        sleep_ms = SLOW_TIME * 1000 if kind == "slow" else 0
+        for name, peak in phases.items():
+            n, ms = peak["connection"], peak["ms"]
+            if (not counter(n) or not before < n <= row["accepted"] or not number(ms)
+                    or (n % 4 == 2) != (kind == "slow")
+                    or (name == "between_writes" and ms < sleep_ms)
+                    or (row["event"] != "drained" and n > row["accepted"] - 2)):
+                raise ValueError("invalid phase peak or connection")
+            if warming:
+                continue
+            # Only phases of the same request are additive. Every slow
+            # request slept, even if another held the longest pause.
+            extra = ms - sleep_ms if name == "between_writes" else ms
+            durations[n] = durations.get(n, sleep_ms) + extra
+            best = peaks.setdefault(kind, {})
+            if name not in best or ms > best[name]["ms"]:
+                best[name] = dict(connection=n, ms=ms, window_utc=row["utc"])
+        if warming:
+            continue
+        if max(durations.values()) > request_limit + 1e-6:
+            raise ValueError(f"{kind} phases exceed the available time at {row['seconds']} s")
+        values = row["latency_ms"][kind]
+        # For 20 samples the largest may exceed P95. For 19 none may.
+        for key, divisor in (("p50", 2), ("p95", 20)):
+            outliers = sum(ms > values[key] + 1e-6 for ms in durations.values())
+            if outliers > values["count"] // divisor:
+                raise ValueError(f"phase peaks disagree with {kind} {key} at {row['seconds']} s")
 
 
 def median_trend(points):
@@ -240,19 +283,17 @@ def hourly_summary(windows, elapsed):
 def check_schedule(build, windows, lanes):
     """Bound the start of the last wave, carrying both bounds across windows."""
     interval, period, target = build["wave_s"], build["sample_s"], build["duration_s"]
-    gap_limit = max(30, 4 * interval)
+    limit = gap_limit(build)
     accepted = lanes  # warm-up
     previous = earliest = latest = worst_gap = 0
     for index, row in enumerate(windows, 1):
         fault = row["event"] == "sample"
         end = row["seconds"]
         waves = (row["accepted"] - accepted) // lanes
-        if end - previous > period + gap_limit + 2 * END_ROUNDING:
-            raise ValueError(f"invalid sampling gap in window {index}")
         new_gap = 0
         if fault:
             recorded = row["max_wave_gap_s"]
-            if (not number(recorded, worst_gap) or recorded > round(gap_limit, 4)
+            if (not number(recorded, worst_gap) or recorded != round(recorded, 4) or recorded > round(limit, 4)
                     or (index > 1 and recorded + GAP_ROUNDING < interval)):
                 raise ValueError(f"invalid maximum wave gap in window {index}")
             if recorded > worst_gap:
@@ -263,9 +304,13 @@ def check_schedule(build, windows, lanes):
         # A late fault does not move the next scheduled injection.
         due = (index - 1) * period
         ordinary = waves - int(fault)
-        gap = min(gap_limit, worst_gap + GAP_ROUNDING) if fault else gap_limit
+        gap = min(limit, worst_gap + GAP_ROUNDING) if fault else limit
         if waves:
             first = 0 if index == 1 else max(previous - END_ROUNDING, earliest + interval)
+            # The previous fault must have finished by the very next
+            # start. Later waves cannot make up for a gap at this boundary.
+            if first > latest + gap + 1e-6:
+                raise ValueError(f"invalid starting gap in window {index}")
             if ordinary and first + (ordinary - 1) * interval >= due:
                 raise ValueError(f"missed scheduled fault in window {index}")
             # A new maximum occurred in this window. Even if the entire
@@ -282,7 +327,7 @@ def check_schedule(build, windows, lanes):
             latest = min(last, target, latest + waves * gap)
             if ordinary:
                 latest = min(latest, due + (gap if fault else 0))
-        if earliest > latest + 1e-6 or end > latest + gap_limit + END_ROUNDING + 1e-6:
+        if earliest > latest + 1e-6 or end > latest + limit + END_ROUNDING + 1e-6:
             raise ValueError(f"too few waves to cover window {index}")
         accepted, previous = row["accepted"], end
     return worst_gap
@@ -311,7 +356,15 @@ def summarize(records, minimum_seconds, *, progress=False):
     check_usage(warm["idle"], 0)
     accepted, failed = lanes, 2
     row_time = 0
+    limit = gap_limit(build)
     windows = samples + ([drained] if drained else [])
+    phases = {}
+    traced = "phase_peaks" in warm or any("phase_peaks" in row for row in windows)
+    if build.get("prebuilt") and traced != ("build_sampler_sha256" in build):
+        raise ValueError("inconsistent sampler metadata for the recorded client phases")
+    if traced:
+        phases["phase_peaks"] = {}
+        collect_phases(phases["phase_peaks"], warm, 0)
     for index, row in enumerate(windows, 1):
         fault = row["event"] == "sample"
         current = row["seconds"]
@@ -329,15 +382,13 @@ def summarize(records, minimum_seconds, *, progress=False):
         if (any(k not in CLIENTS for k in counts) or counts.get("slow", 0) != delta // lanes or
                 counts.get("normal", 0) != delta - delta // lanes - failures):
             raise ValueError(f"latency sample count disagrees with workload in window {index}")
-        max_ms = (current - row_time + 2 * END_ROUNDING) * 1000
-        for kind, v in row["latency_ms"].items():
-            if (not number(v["p50"]) or not number(v["p95"]) or not 0 < v["p50"] <= v["p95"]
-                    or v["p95"] > max_ms or (kind == "slow" and v["p50"] < SLOW_TIME * 1000)
-                    or not counter(v["count"]) or not v["count"]):
-                raise ValueError(f"invalid latency in window {index}")
+        request_limit = check_latency(row, row_time, limit, index)
+        if traced:
+            collect_phases(phases["phase_peaks"], row, accepted, request_limit)
         if fault:
             check_usage(row["busy"], lanes)
             if (not number(row["window_seconds"], FAULT_TIME)
+                    or row["window_seconds"] != round(row["window_seconds"], 3)
                     or abs(row["window_seconds"] - (current - row_time)) > 3 * END_ROUNDING
                     or any(not counter(row[k]) or row[k] != index for k in ("resets", "deadlines"))):
                 raise ValueError(f"fault counts or window duration disagree in window {index}")
@@ -373,12 +424,6 @@ def summarize(records, minimum_seconds, *, progress=False):
     end_utc = windows[-1]["utc"]
     wall_span = (datetime.fromisoformat(end_utc) - datetime.fromisoformat(warm["utc"])).total_seconds()
     state = ("sampling", "drained", "stopped", "complete")[len(tail)]
-    phases = {}
-    traced = "phase_peaks" in warm or any("phase_peaks" in row for row in windows)
-    if build.get("prebuilt") and traced != ("build_sampler_sha256" in build):
-        raise ValueError("inconsistent sampler metadata for the recorded client phases")
-    if traced:
-        phases["phase_peaks"] = phase_peaks(warm, windows)
     return dict(state="error" if failure else state, error=failure,
                 completed_48h=bool(restart) and full_profile and elapsed >= FULL_RUN,
                 revision=build["revision"], pid=ready["pid"], start_utc=warm["utc"],
@@ -416,8 +461,10 @@ def finite_float(token):
 
 def inspect_log(path, *, progress=False, short=False, previous=None, hourly=False, run_id=None):
     active = None
-    if run_id is not None and progress:
+    if run_id is not None:
         data, active = read_live_log(path)
+        if active and not progress:
+            raise ValueError("the log writer is still active (use --progress or wait for it to finish)")
     else:
         data = read_log(path)
     if previous:
@@ -445,7 +492,7 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
         rows.append(row)
     if run_id is not None and rows and rows[0].get("run_id") != run_id:
         raise ValueError("log does not belong to the requested run ID")
-    if active is not None and [row["event"] for row in rows] == START[:len(rows)]:
+    if progress and active is not None and [row["event"] for row in rows] == START[:len(rows)]:
         # The first sample follows the startup and warm-up requests. Never
         # accept these rows alone for a short test or a full measurement.
         if rows:
@@ -457,7 +504,10 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
         report = summarize(rows, 0 if short or progress else FULL_RUN, progress=progress)
     if active is not None:
         report.update(run_id=run_id, writer_active=active)
-        if not active and report["state"] not in ("complete", "error"):
+        # The restart record is visible before the writer's final fsync.
+        if active and report["state"] == "complete":
+            report.update(state="finalizing", completed_48h=False)
+        elif not active and report["state"] not in ("complete", "error"):
             report["last_state"] = report["state"]
             report["state"] = "interrupted"
     report["partial_line"] = partial
