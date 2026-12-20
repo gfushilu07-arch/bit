@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timedelta
 import gzip
 import hashlib
+from io import BytesIO
 from itertools import groupby
 import json
 from math import ceil, isfinite
@@ -11,6 +12,7 @@ from pathlib import Path
 import re
 from statistics import median
 import sys
+from tempfile import NamedTemporaryFile
 import zlib
 
 FULL_RUN = 48 * 3600
@@ -549,6 +551,25 @@ def read_log(path):
         return log.read()
 
 
+def write_snapshot(path, data, records):
+    """Publish exactly the bytes checked by this report, without replacing a file."""
+    temp = NamedTemporaryFile(dir=path.parent, prefix=".countd-", delete=False)
+    try:
+        with temp:
+            if path.suffix == ".gz":
+                with gzip.GzipFile(filename="", mode="wb", fileobj=temp, mtime=0) as packed:
+                    packed.write(data)
+            else:
+                temp.write(data)
+            temp.flush()
+            os.fsync(temp.fileno())
+        # A concurrent export may have claimed the name while we were writing.
+        os.link(temp.name, path)
+    finally:
+        os.unlink(temp.name)
+    return dict(sha256=hashlib.sha256(data).hexdigest(), bytes=len(data), records=records)
+
+
 def unique_fields(pairs):
     result = {}
     for key, value in pairs:
@@ -603,12 +624,18 @@ def check_original(build, path):
 
 def inspect_log(path, *, progress=False, short=False, previous=None, hourly=False, run_id=None,
                 verify_app=None, verify_bit=None, verify_sampler=None, verify_runner=None, verify_project=None,
-                original_build=None):
+                original_build=None, snapshot=None):
     active = None
     if run_id is not None:
         data, active = read_live_log(path)
         if active and not progress:
             raise ValueError("the log writer is still active (use --progress or wait for it to finish)")
+    elif snapshot is not None and os.name == "posix" and path.suffix != ".gz":
+        # A path may point directly to a named writer. Do not publish its
+        # not-yet-synced restart record as a completed offline run.
+        data, locked = read_live_log(path)
+        if locked:
+            raise ValueError("log has an active writer, use --run-id with --progress to export it")
     else:
         data = read_log(path)
     if previous:
@@ -619,7 +646,9 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
     # line, including explicit error records, even while the writer is active.
     partial = False
     rows = []
-    for line_no, line in enumerate(data.splitlines(keepends=True), 1):
+    # Only LF ends a JSONL record. A bare CR inside a damaged line must
+    # not hide the rest of the file as an unfinished final write.
+    for line_no, line in enumerate(BytesIO(data), 1):
         try:
             row = DECODER.decode(line.decode("utf-8"))
         except ValueError as exc:
@@ -627,6 +656,7 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
                     and rows[-1].get("event") not in ("error", "restart")
                     and isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError))):
                 partial = True
+                data = data[:-len(line)]
                 break
             raise ValueError(f"line {line_no}: {exc}") from exc
         if not isinstance(row, dict):
@@ -660,6 +690,14 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
     if hourly:
         windows = (r for r in rows if r["event"] in ("sample", "drained"))
         report["hourly"] = hourly_summary(windows, report.get("elapsed_seconds", 0), report.get("resources"))
+    if snapshot is not None:
+        if report["state"] == "finalizing":
+            raise ValueError("run is finalizing, wait for the writer to finish before exporting")
+        if not report["samples"] and report["state"] != "error":
+            raise ValueError("snapshot requires a sample or an error record")
+        if not data.endswith(b"\n") and report["state"] != "error":
+            raise ValueError("snapshot needs a complete newline-terminated record")
+        report["snapshot"] = write_snapshot(snapshot, data, len(rows))
     return report
 
 
@@ -681,6 +719,8 @@ def main():
     mode.add_argument("--short", action="store_true", help="validate the recorded smoke-test duration")
     mode.add_argument("--progress", action="store_true", help="inspect a snapshot without certifying a 48-hour run")
     ap.add_argument("--previous", action=Once, type=Path, help="require an exact prefix match with an earlier snapshot")
+    ap.add_argument("--snapshot", action=Once, type=Path, metavar="FILE",
+                    help="export the checked JSONL records to a new file (gzip for .gz)")
     ap.add_argument("--original-build", action=Once, type=Path, metavar="LOG",
                     help="match a reused build against the first line of the original measurement log")
     ap.add_argument("--hourly", action="store_true", help="include hourly load, resource peaks and median trends")
@@ -697,7 +737,7 @@ def main():
                              hourly=args.hourly, run_id=args.run_id, verify_app=args.verify_app,
                              verify_bit=args.verify_bit, verify_sampler=args.verify_sampler,
                              verify_runner=args.verify_runner, verify_project=args.verify_project,
-                             original_build=args.original_build)
+                             original_build=args.original_build, snapshot=args.snapshot)
     except (OSError, EOFError, KeyError, ValueError, TypeError, OverflowError, zlib.error) as exc:
         ap.error(f"{args.log or args.run_id}: {exc}")
     print(json.dumps(result, indent=2, allow_nan=False))

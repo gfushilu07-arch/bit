@@ -130,7 +130,11 @@ jobs:
             --seconds 15 --wave-seconds 1 --sample-seconds 5 --run-id ci-smoke
           verify=(--run-id ci-smoke --short --verify-bit build/bit
                   --verify-project examples/countd --verify-sampler bench/countd/soak.py)
-          python bench/countd/soak_report.py "${verify[@]}" --verify-app "$XDG_STATE_HOME/sunbit/countd/ci-smoke/countd"
+          snapshot=build/countd-smoke.jsonl.gz
+          python bench/countd/soak_report.py "${verify[@]}" --verify-app "$XDG_STATE_HOME/sunbit/countd/ci-smoke/countd" \
+            --snapshot "$snapshot"
+          gzip -dc "$snapshot" | cmp - "$XDG_STATE_HOME/sunbit/countd/ci-smoke/samples.jsonl"
+          python bench/countd/soak_report.py "$snapshot" --short >build/countd-smoke-report.json
           status=0
           python bench/countd/soak_report.py "${verify[@]}" --verify-app examples/countd/main.goose \
             2>build/countd-mismatch.err || status=$?

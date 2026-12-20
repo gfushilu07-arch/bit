@@ -134,6 +134,9 @@ class SoakReport(unittest.TestCase):
                 fcntl.flock(log, fcntl.LOCK_EX)
                 log.write(encode(rows[:3]))
                 self.assertEqual(progress(0)["state"], "starting")
+                snapshot = Path(tmp) / "saved.jsonl"
+                with self.assertRaisesRegex(ValueError, "sample or an error"):
+                    inspect_log(path, run_id="trial", progress=True, snapshot=snapshot)
                 log.write(encode(rows[3:5]))
                 self.assertTrue(progress(0)["writer_active"])
             data = path.read_bytes()
@@ -141,6 +144,10 @@ class SoakReport(unittest.TestCase):
             self.assertFalse(lost["writer_active"])
             self.assertEqual((lost["state"], lost["last_state"], lost["samples"]), ("interrupted", "sampling", 2))
             self.assertFalse(lost["completed_48h"])
+            saved = inspect_log(path, run_id="trial", progress=True, snapshot=snapshot)
+            self.assertEqual(saved["state"], "interrupted")
+            self.assertEqual(snapshot.read_bytes(), data)
+            self.assertEqual(inspect_log(snapshot, progress=True)["state"], "sampling")
             self.assertEqual(inspect_log(path, progress=True)["state"], "sampling")
             with self.assertRaisesRegex(ValueError, "run ID"):
                 inspect_log(path, progress=True, run_id="another")
@@ -182,12 +189,19 @@ class SoakReport(unittest.TestCase):
                 self.assertTrue(pending["writer_active"])
                 self.assertEqual(pending["state"], "finalizing")
                 self.assertFalse(pending["completed_48h"])
+                snapshot = Path(tmp) / "final.jsonl"
+                with self.assertRaisesRegex(ValueError, "finalizing"):
+                    inspect_log(path, run_id="finishing", progress=True, snapshot=snapshot)
+                with self.assertRaisesRegex(ValueError, "active writer"):
+                    inspect_log(path, progress=True, snapshot=snapshot)
+                self.assertFalse(snapshot.exists())
                 for short in (False, True):
                     with self.assertRaisesRegex(ValueError, "writer"):
                         inspect_log(path, run_id="finishing", short=short)
-            final = inspect_log(path, run_id="finishing")
+            final = inspect_log(path, run_id="finishing", snapshot=snapshot)
             self.assertTrue(final["completed_48h"])
             self.assertEqual(final["state"], "complete")
+            self.assertEqual(snapshot.read_bytes(), path.read_bytes())
 
     def test_named_startup_cannot_pass_a_short_run(self):
         rows = fixture()[:3]
@@ -451,7 +465,7 @@ class SoakReport(unittest.TestCase):
             log.write_bytes(encode(rows))
             for option, valid in (("--previous", log), ("--original-build", source), ("--verify-app", app),
                                   ("--verify-bit", app), ("--verify-sampler", app), ("--verify-runner", app),
-                                  ("--verify-project", root), ("--run-id", "trial")):
+                                  ("--verify-project", root), ("--run-id", "trial"), ("--snapshot", root / "out")):
                 with self.subTest(option=option):
                     args = [] if option == "--run-id" else [log]
                     result = subprocess.run([sys.executable, Path(__file__).with_name("soak_report.py"),
@@ -932,16 +946,92 @@ class SoakReport(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "prefix changed"):
                 inspect_log(current, progress=True, previous=previous)
 
+    def test_snapshot_uses_one_live_read_and_preserves_the_committed_prefix(self):
+        rows = fixture()
+        rows[0]["run_id"] = "trial"
+        prefix = encode(rows[:5]).replace(b": ", b":  ")
+        tail = encode(rows[5:])
+        with TemporaryDirectory() as tmp:
+            live, packed, plain = (Path(tmp) / name for name in ("live", "prefix.gz", "copy.jsonl"))
+            live.write_bytes(prefix + tail[:10])
+
+            def read_then_append(path):
+                data = path.read_bytes()
+                with path.open("ab") as log:
+                    log.write(tail[10:])
+                return data, True
+
+            with patch("soak_report.read_live_log", side_effect=read_then_append) as read:
+                result = inspect_log(live, run_id="trial", progress=True, snapshot=packed)
+                read.assert_called_once_with(live)
+            self.assertTrue(result["partial_line"])
+            self.assertEqual(result["state"], "sampling")
+            self.assertEqual(result["snapshot"], dict(sha256=hashlib.sha256(prefix).hexdigest(),
+                                                      bytes=len(prefix), records=5))
+            self.assertEqual(gzip.decompress(packed.read_bytes()), prefix)
+            proc = subprocess.run([sys.executable, Path(__file__).with_name("soak_report.py"),
+                                   packed, "--progress", "--snapshot", plain], capture_output=True, timeout=10)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            copied = json.loads(proc.stdout)
+            self.assertFalse(copied["partial_line"])
+            self.assertEqual(copied["snapshot"], result["snapshot"])
+            self.assertEqual(plain.read_bytes(), prefix)
+            for previous in (packed, plain):
+                self.assertEqual(inspect_log(live, previous=previous, short=True)["state"], "complete")
+
+    def test_snapshot_never_overwrites_or_exports_failed_checks(self):
+        with TemporaryDirectory() as tmp:
+            log, dest = Path(tmp) / "live", Path(tmp) / "snapshot.gz"
+            data = encode(fixture())
+            log.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                inspect_log(log, short=True, verify_app=log, snapshot=dest)
+            self.assertFalse(dest.exists())
+            log.write_bytes(encode(fixture()[:5]) + b'{"event":"drai')
+            with self.assertRaises(ValueError):
+                inspect_log(log, short=True, snapshot=dest)
+            self.assertFalse(dest.exists())
+            log.write_bytes(data)
+            dest.write_bytes(b"existing evidence")
+            with self.assertRaises((OSError, ValueError)):
+                inspect_log(log, short=True, snapshot=dest)
+            self.assertEqual(dest.read_bytes(), b"existing evidence")
+
+    def test_snapshot_cleanup_and_record_boundaries(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log, dest = root / "input", root / "out.gz"
+            data = encode(fixture()[:5]).replace(b"\n", b"\r\n")
+            for damaged in (data + b'{"x":\rjunk\n', data.rstrip(b"\r\n")):
+                log.write_bytes(damaged)
+                with self.subTest(tail=damaged[-12:]), self.assertRaises(ValueError):
+                    inspect_log(log, progress=True, snapshot=dest)
+                self.assertFalse(dest.exists())
+            log.write_bytes(data)
+            for failure in ("fsync", "link"):
+                with patch("soak_report.os." + failure, side_effect=OSError("write failed")):
+                    with self.subTest(failure=failure), self.assertRaisesRegex(OSError, "write failed"):
+                        inspect_log(log, progress=True, snapshot=dest)
+                self.assertEqual(list(root.iterdir()), [log])
+            inspect_log(log, progress=True, snapshot=dest)
+            self.assertEqual(gzip.decompress(dest.read_bytes()), data)
+
     def test_terminal_error_is_not_a_live_snapshot(self):
         rows = fixture()[:5]
         rows.append(dict(event="error", utc="2026-12-13T12:00:05+00:00", detail="missing EOF"))
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "error.jsonl"
-            path.write_bytes(encode(rows).rstrip())
+            dest = Path(tmp) / "error-copy.jsonl"
+            data = encode(rows).rstrip(b"\n")
+            path.write_bytes(data)
             proc = subprocess.run([sys.executable, Path(__file__).with_name("soak_report.py"),
-                                   path, "--progress", "--hourly"], capture_output=True, timeout=20)
+                                   path, "--progress", "--hourly", "--snapshot", dest], capture_output=True, timeout=20)
             self.assertEqual(proc.returncode, 1, proc.stderr)
             result = json.loads(proc.stdout)
+            self.assertEqual(dest.read_bytes(), data)
+            self.assertFalse(result["partial_line"])
+            self.assertEqual(result["snapshot"], dict(sha256=hashlib.sha256(data).hexdigest(),
+                                                      bytes=len(data), records=len(rows)))
             self.assertEqual(result["state"], "error")
             self.assertEqual(result["error"]["detail"], "missing EOF")
             self.assertEqual(result["samples"], 2)

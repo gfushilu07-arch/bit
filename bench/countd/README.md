@@ -103,6 +103,21 @@ python3 bench/countd/soak_report.py --run-id trial-01 --progress --hourly
 
 采样器正常退出后，在原机运行 `python3 bench/countd/soak_report.py --run-id trial-01 --hourly` 验收。WSL 退出或主机重启后，保留原目录，用新名称从零计时。
 
+### 在查看进度时保存快照
+
+用 `--snapshot` 将本次报告核对过的原始记录写入新文件。下面的命令在原机执行，第二次取样前等待至少一个采样周期。
+
+```sh
+python3 bench/countd/soak_report.py --run-id trial-01 --progress --hourly --snapshot first.jsonl.gz
+python3 bench/countd/soak_report.py --run-id trial-01 --progress --hourly \
+  --previous first.jsonl.gz --snapshot second.jsonl.gz
+python3 bench/countd/soak_report.py second.jsonl.gz --progress --hourly --previous first.jsonl.gz
+```
+
+最后一条也可以在另一台机器上运行。以 `.gz` 结尾时压缩输出。报告中 `snapshot.sha256` 和 `snapshot.bytes` 均针对解压后的原始字节，`snapshot.records` 包含启动和收尾记录。快照不会带上进度模式跳过的残行，原机报告的 `partial_line` 会注明是否跳过。文件已存在、校验失败或目标文件系统不支持硬链接时返回 2，已有文件保持原样。
+
+请在首个采样窗口后导出。处于 `finalizing` 时须等待写锁释放。已中断的测量和完整的错误记录也可导出，命令仍返回 1。请一并保留原机的报告，离线快照无法还原写锁状态。正式验收仍在原机进行。[快照边界与实测](../../docs/design/countd-bounded-concurrency.md#同次读取与快照移交)
+
 ### 核对本轮构建和文件
 
 报告的 `build` 来自日志首行，包含修订、平台、架构、并发度、测量配置和文件摘要。命名测量还包含 `build.run_id`。只看日志时 `verified_files` 是空对象。下面的命令适用于上面用 `build/bit` 首次构建的例子，请在仓库根目录运行。
