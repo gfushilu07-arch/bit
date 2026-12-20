@@ -151,7 +151,6 @@ def check_editor(bit, work, checks, encoding):
     path = work / "query.goose"
     uri = uri_of(path)
     pool = work / "workpool.goose"
-    library = pool.read_text(encoding="utf-8")
     client = Client(bit, work)
     try:
         caps = {"textDocument": {"publishDiagnostics": {"relatedInformation": True}}}
@@ -181,9 +180,15 @@ def check_editor(bit, work, checks, encoding):
                 assert not published, published
                 continue
             diag, = published
-            assert diag["severity"] == 1 and diag["message"] == item["message"], (diag, item)
+            message = item["message"]
+            if os.name == "nt" and path.drive.endswith(":"):
+                # A consumed binding names the input file. The CLI echoes
+                # argv while the LSP opens the same file via its file URI.
+                message = message.replace(str(path), path.drive.lower() + path.as_posix()[2:])
+            assert diag["severity"] == 1 and diag["message"] == message, (diag, item)
             location = {"uri": uri_of(target), "range": diag["range"]}
             if imported:
+                library = pool.read_text(encoding="utf-8")
                 start = library.index("qput(", library.index(f"fn {token}<"))
                 call = library[start:library.index(");", start)]
                 check_range(pool, library, call, item, location, encoding, start)
@@ -229,9 +234,21 @@ def check_query(bit, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
-    bit = parser.parse_args().exe.resolve()
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--examples", type=Path, default=HERE.parent / "examples",
+                        help="examples directory containing the workpool and userapi modules")
+    inputs.add_argument("--logstore-only", action="store_true",
+                        help="replay diagnostics for candidates predating workpool::send_copy")
+    args = parser.parse_args()
+    bit = args.exe.resolve()
     with TemporaryDirectory(prefix="sunbit thread diagnostics ") as tmp:
         work = Path(tmp).resolve()
+        if not args.logstore_only:
+            for module in ("workpool", "userapi"):
+                source = args.examples / module / (module + ".goose")
+                if not source.is_file():
+                    parser.error(f"missing example module: {source}")
+                shutil.copyfile(source, work / source.name)
         path = work / "query.goose"
         (work / "model.goose").write_text(QUERY, encoding="utf-8")
         checks = []
@@ -242,21 +259,21 @@ def main():
         fixed = checks[-1][0].replace("const u8[:]", "u8[32], length: i64")
         check_cli(bit, path, fixed, False)
         checks.append((fixed, None, None, []))
-        for module in ("workpool", "userapi"):
-            name = module + ".goose"
-            shutil.copyfile(HERE.parent / "examples" / module / name, work / name)
-        for send in ("send", "send_copy"):
-            source = profile(False, send)
-            item = check_cli(bit, path, source, True)
-            field = "workpool::Envelope<Writer, Request>.data.command.profile.name"
-            assert f"{field} (const u8[:]) is a borrowed slice" in item["message"], item
-            checks.append((source, send, item, ["data", "command", "profile", "name"]))
-        fixed = profile(True, "send_copy")
-        check_cli(bit, path, fixed, False)
-        checks.append((fixed, None, None, []))
+        if not args.logstore_only:
+            for send in ("send", "send_copy"):
+                source = profile(False, send)
+                item = check_cli(bit, path, source, True)
+                field = "workpool::Envelope<Writer, Request>.data.command.profile.name"
+                assert f"{field} (const u8[:]) is a borrowed slice" in item["message"], item
+                checks.append((source, send, item, ["data", "command", "profile", "name"]))
+            fixed = profile(True, "send_copy")
+            check_cli(bit, path, fixed, False)
+            checks.append((fixed, None, None, []))
         for encoding in ("utf-16", "utf-8"):
             check_editor(bit, work, checks, encoding)
-        print(f"{len(checks) - 2} rejections and two clean edits passed on CLI, JSON and LSP (UTF-16/UTF-8)")
+        edits = sum(item is None for _, _, item, _ in checks)
+        print(f"CLI, JSON and LSP (UTF-16/UTF-8) passed with {len(checks) - edits} rejections, "
+              f"{edits} clean {'edit' if edits == 1 else 'edits'}")
         check_query(bit, work)
 
 

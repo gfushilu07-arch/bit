@@ -123,6 +123,22 @@ and a fresh copy of the same SQLite database at each stage. Both queries
 must return 2 and the input files and database bytes must remain unchanged.
 Omit `--require-rest` on both commands for SUNB-95 and older candidates.
 
+For [SUNB-120](https://multica.ai/sunbit/issues/01a29329-4f41-77f1-9f22-81fad5ebdc02),
+keep the project job's [sparse checkout](https://github.com/actions/checkout/blob/v4/README.md#fetch-only-a-single-file)
+free of application sources. The inventory compares the two modules and their
+tests with the build checkout. The project job reads them from the extracted
+archive. `--require-logstore` checks the CLI and LSP field locations, including
+the call inside the installed workpool. `--require-rest` runs the locked
+workpool suite on JIT and native and compares every test path and result.
+The current suite requires `pool`, `owned` and `restart`.
+
+Only the pinned candidate archives for `snapshot-bf7427e` and
+`snapshot-949caaa` predate `workpool::send_copy`. Their diagnostic replay
+runs the 27 standalone rejections and one clean edit. The latter candidate
+also runs its original `pool` test with `--require-rest`. These exceptions
+depend on the candidate's version and platform digest, regardless of the
+archive used for rollback.
+
 On Windows, a child process can briefly keep a staged directory busy.
 Following [Go 1.25's Windows file operations](https://github.com/golang/go/blob/go1.25.0/src/cmd/internal/robustio/robustio_windows.go)
 and [graceful-fs 4.2.11](https://github.com/isaacs/node-graceful-fs/blob/v4.2.11/polyfills.js),
@@ -467,7 +483,22 @@ The test compares field locations across files and UTF-8 and UTF-16 positions,
 then runs the [logstore query fixture](../test/runtime/fixtures/logstore_query.goose)
 on JIT and native at `-O0` and `-O2`, including the byte limit and overflow.
 The workpool cases check the call in the generic package and the nested
-declarations in its caller. Run `bit test --project examples/workpool/bit.project
+declarations in its caller. To test an unpacked candidate independently of
+the checkout's examples, set `PKG` to the extracted directory and run
+
+```sh
+python3 -I test/thread_diagnostics.py --exe "$PKG/bit" --examples "$PKG/examples"
+python3 test/release_retries.py --exe "$PKG/bit"
+python3 test/release_rollback.py
+```
+
+The first command checks 29 rejections and two clean edits. The staging
+test repeats the check without a source examples directory and rejects
+each missing module even with the complete checkout available. The rollback
+test exercises the release arguments, historical digest checks and missing
+or stale archive members.
+
+Run `bit test --project examples/workpool/bit.project
 --locked --offline` for snapshot isolation, backpressure and late replies.
 The restart fixture covers both a failure before dequeue and a reply
 published just before exit. On macOS and Linux,

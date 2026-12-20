@@ -8,6 +8,7 @@ import sqlite3
 import sys
 
 from logstored_service import serving
+from projtest_cli import check_report_json
 from release_target import check_release_target, standalone_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,7 +101,22 @@ def original_service(bit, previous, work, env, target, run):
         print(f"{stage}: original logstore and logstored count 2, unchanged locks and database", flush=True)
 
 
-def check_rest(bit, previous, work, env, target, version, identity, run):
+def check_workpool(bit, project, env, run, *, workpool_copy):
+    required = {"tests/pool_test.goose"}
+    if workpool_copy:
+        required.update(("tests/owned_test.goose", "tests/restart_test.goose"))
+    tests = sorted(p.relative_to(project).as_posix() for p in (project / "tests").glob("*_test.goose"))
+    if missing := required.difference(tests):
+        raise ValueError(f"missing packaged workpool tests: {sorted(missing)}")
+    expected = dict(format=1, mode="run", passed=len(tests), failed=0,
+                    tests=[dict(path=path, status="passed", exit_code=0) for path in tests])
+    for backend in ("--jit", "--native"):
+        result = run([bit, "test", *FLAGS, backend, "--json"], project, env)
+        check_report_json(result.stdout, expected)
+        print(f"workpool {backend}: {', '.join(tests)} passed", flush=True)
+
+
+def check_rest(bit, previous, work, env, target, version, identity, run, *, workpool_copy=True):
     if not __debug__:
         raise RuntimeError("REST checks require Python assertions")
     if previous and not (previous.parent / "examples/logstored/bit.lock").is_file():
@@ -121,6 +137,7 @@ def check_rest(bit, previous, work, env, target, version, identity, run):
     files = copy_inputs(bit.parent / "examples", source, (
         "userd", "userctl", "userapi", "userstore", "workpool", "httpclient",
         "http1server", "httproute", "http1", "url", "blobput/sqlite"))
+    check_workpool(bit, source / "workpool", env, run, workpool_copy=workpool_copy)
     server = build(bit, source / "userd", work, env, target, run)
     client = build(bit, source / "userctl", work, env, target, run)
     from user_client import concurrent

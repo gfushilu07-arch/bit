@@ -80,6 +80,16 @@ def rollback_asset(version, target):
     return folder, folder + (".zip" if target == "windows-x64" else ".tar.gz")
 
 
+def requires_workpool_copy(version, target, digest):
+    # Only these two logstore candidates predate send_copy. Never use the
+    # rollback version or a missing file to weaken checks on a new package.
+    if version not in ("snapshot-bf7427e", "snapshot-949caaa"):
+        return True
+    if digest != ACCEPTED[version][1][target]:
+        raise ValueError(f"{version}: digest differs from the accepted {target} candidate")
+    return False
+
+
 def previous_package(archive, work, target):
     for version, (_, pins) in ACCEPTED.items():
         folder, filename = rollback_asset(version, target)

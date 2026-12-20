@@ -286,12 +286,16 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     if require_applications:
         from release_applications import check_applications
         check_applications(bit, previous_bit, work / "applications", env, target, run)
+    if require_logstore or require_rest:
+        from release_preview import requires_workpool_copy
+        workpool_copy = requires_workpool_copy(version, target, digests[archive_name(version, target)])
     if require_logstore:
         from release_reliability import check_logstore
-        check_logstore(bit, previous_bit, work / "logstore", env, target, run)
+        check_logstore(bit, previous_bit, work / "logstore", env, target, run, workpool_copy=workpool_copy)
     if require_rest:
         from release_rest import check_rest
-        check_rest(bit, previous_bit, work / "rest", env, target, version, identity, run)
+        check_rest(bit, previous_bit, work / "rest", env, target, version, identity, run,
+                   workpool_copy=workpool_copy)
     if require_registry:
         drill = package / "test/registry_release.py"
         if not drill.is_file():
@@ -440,7 +444,7 @@ def main():
     parser.add_argument("--require-logstore", action="store_true",
                         help="verify thread diagnostics, projtest deadlines and the locked SQLite HTTP service")
     parser.add_argument("--require-rest", action="store_true",
-                        help="verify the REST compiler ABI, local CRUD, Git consumers and optional D07 rollback")
+                        help="verify the REST compiler ABI, workpool tests, local CRUD, Git consumers and optional D07 rollback")
     parser.add_argument("--upgrade-from", type=Path, metavar="EXAMPLES",
                         help="rebuild logq and packidx from the original snapshot-80ce965 examples directory")
     parser.add_argument("--require-preview", action="store_true",

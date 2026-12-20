@@ -1,5 +1,6 @@
 """Check rollback identities and cross-runner fixtures before extraction."""
 from collections import Counter
+from contextlib import redirect_stdout
 import hashlib
 import io
 import json
@@ -14,10 +15,11 @@ import zipfile
 from release_applications import check_missing_tls
 from projtest_cli import check_report_json
 from release_inventory import LogstoreInputs, REGISTRY_FILES, check_io_library, inventory, io_objects
-from release_preview import ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package, rollback_asset
+from release_preview import (ACCEPTED, CURRENT_ROLLBACK, finite_countd_source, previous_package,
+                             requires_workpool_copy, rollback_asset)
 from release_project import archive_name, check_assets, check_registry_report, standalone_name
-from release_reliability import require_previous_reader
-from release_rest import check_rest, identities, runtime_id
+from release_reliability import check_logstore, require_previous_reader
+from release_rest import check_rest, check_workpool, identities, runtime_id
 from release_target import RELEASE_TARGETS
 from release_vendor import HANDOFF, unpack
 from stdlib_contract import changes, fingerprint, public_rows
@@ -238,12 +240,15 @@ def check_programs(root):
         write(target, programs(header) + other + sources + driver(target))
     verify(require_registry=True, logstore_source=checkout, rest=True)
     packages = valid + sources + driver("macos-arm64")
-    for path in ("examples/userd/bit.lock", "examples/userctl/userctl.goose", "examples/workpool/workpool.goose",
-                 "examples/tlsecho/tls/backend/client.c", "test/user_packages.py"):
+    threads = ("examples/userapi/userapi.goose", "examples/workpool/workpool.goose",
+               "examples/workpool/tests/owned_test.goose", "examples/workpool/tests/restart_test.goose")
+    for path in ("examples/userd/bit.lock", "examples/userctl/userctl.goose",
+                 "examples/tlsecho/tls/backend/client.c", "test/user_packages.py", *threads):
         reject([(n, b"stale" if n == path else v) for n, v in packages], f"{path}: differs",
                logstore_source=checkout, rest=True)
-    reject([(n, v) for n, v in packages if n != "examples/httproute/bit.project"], "missing logstore and REST inputs",
-           logstore_source=checkout, rest=True)
+    for path in ("examples/httproute/bit.project", *threads):
+        reason = f"missing logstore and REST inputs: ['sunbit-test-macos-arm64/{path}']"
+        reject([(n, v) for n, v in packages if n != path], reason, logstore_source=checkout, rest=True)
     reject(packages + [("examples/userctl/lib/sunbit_tls.dll", b"unexpected")], "unexpected bundled library",
            logstore_source=checkout, rest=True)
 
@@ -408,6 +413,51 @@ def check_log_precision(root):
         raise AssertionError(f"invalid fractional seconds accepted: {suffix}")
 
 
+def check_thread_contract(work):
+    for target in RELEASE_TARGETS:
+        for version in ("snapshot-bf7427e", "snapshot-949caaa"):
+            digest = ACCEPTED[version][1][target]
+            if requires_workpool_copy(version, target, digest):
+                raise AssertionError(f"{version} predates send_copy")
+            if not requires_workpool_copy("snapshot-next", target, digest):
+                raise AssertionError("a new version inherited the rollback package's contract")
+            try:
+                requires_workpool_copy(version, target, "0" * 64)
+            except ValueError as error:
+                if "digest" not in str(error):
+                    raise
+            else:
+                raise AssertionError("unverified candidate skipped the workpool checks")
+
+    bit = work / "installed/bit"
+    calls = []
+
+    def capture(argv, cwd, env, **kwargs):
+        output = b""
+        if argv[0] == bit:
+            output = f"fn {argv[-2]}::{argv[-1]}(".encode()
+        elif any(Path(arg).name == "thread_diagnostics.py" for arg in argv):
+            calls.append(argv[argv.index("--exe"):])
+        return subprocess.CompletedProcess(argv, 0, output, b"")
+
+    with redirect_stdout(io.StringIO()):
+        check_logstore(bit, work / "previous/bit", work / "current", {}, "linux-x64", capture)
+        check_logstore(bit, None, work / "legacy", {}, "linux-x64", capture, workpool_copy=False)
+    if calls != [["--exe", bit, "--examples", bit.parent / "examples"], ["--exe", bit, "--logstore-only"]]:
+        raise AssertionError(f"unexpected installed diagnostic inputs: {calls}")
+
+    pool = bit.parent / "examples/workpool"
+    (pool / "tests").mkdir(parents=True)
+    (pool / "tests/pool_test.goose").touch()
+    try:
+        check_workpool(bit, pool, {}, None, workpool_copy=True)
+    except ValueError as error:
+        if not all(name in str(error) for name in ("owned_test.goose", "restart_test.goose")):
+            raise
+    else:
+        raise AssertionError("accepted a current workpool with only the old test")
+
+
 def check_rest_identity(work):
     root = Path(__file__).resolve().parents[1]
     version = "snapshot-test"
@@ -441,6 +491,7 @@ def main():
     check_standard_changes()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        check_thread_contract(root)
         check_rest_identity(root)
         check_log_precision(root)
         check_report_contract(root)

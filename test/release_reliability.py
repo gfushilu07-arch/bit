@@ -103,7 +103,7 @@ def check_reports(bit, previous, work, env, target, run):
           "pass and exit 124 preserved, byte paths checked, format 2 declined by format-1 readers.", flush=True)
 
 
-def check_logstore(bit, previous, work, env, target, run):
+def check_logstore(bit, previous, work, env, target, run, *, workpool_copy=True):
     """Run the D-series checks against the downloaded package, outside the checkout."""
     work.mkdir()
     env = dict(env, SUNBIT_HOME=str(work / "cache"), GIT_ALLOW_PROTOCOL="")
@@ -115,7 +115,7 @@ def check_logstore(bit, previous, work, env, target, run):
     examples = bit.parent / "examples"
     compare = ["--previous-exe", previous] if previous else []
     for script, flags in (
-        ("thread_diagnostics.py", []),
+        ("thread_diagnostics.py", ["--examples", examples] if workpool_copy else ["--logstore-only"]),
         ("projtest_cli.py", ["--project", examples / "projtest", *compare]),
         ("logstored_service.py", ["--examples", examples, "--target", target]),
     ):

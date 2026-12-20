@@ -14,6 +14,28 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import package_release
 
 
+def check_installed_threads(exe, staged, root):
+    # The release project job checks out the driver and fixtures, but no examples.
+    sparse = root / "sparse"
+    for rel in ("test/thread_diagnostics.py", "test/lsp_protocol.py",
+                "test/runtime/fixtures/logstore_query.goose", "scripts/toolchain.py"):
+        (sparse / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, sparse / rel)
+    examples = staged / "examples"
+    flags = ["--exe", exe, "--examples", examples]
+    subprocess.run([sys.executable, "-I", "-B", sparse / "test/thread_diagnostics.py", *flags],
+                   cwd=sparse, timeout=480, check=True)
+    # Even a full source checkout must not supply a module missing from the package.
+    for module in ("workpool", "userapi"):
+        path = examples / module / (module + ".goose")
+        path.unlink()
+        missing = subprocess.run([sys.executable, "-I", "-B", ROOT / "test/thread_diagnostics.py", *flags],
+                                 cwd=ROOT, capture_output=True, timeout=30)
+        assert missing.returncode == 2 and b"missing example" in missing.stderr, missing
+        assert path.name.encode() in missing.stderr and not missing.stdout, missing
+        shutil.copyfile(ROOT / path.relative_to(staged), path)
+
+
 def check_move(root):
     original = Path.rename
     src, dest = root / "stage", root / "installed"
@@ -148,6 +170,7 @@ def main():
             raise AssertionError("accepted URL package without negative tests")
 
         # Resolve imports with the packaged scripts alone, outside the source tree.
+        check_installed_threads(exe, staged, root)
         subprocess.run([sys.executable, "-I", "-B", staged / "test/user_packages.py", "--help"],
                        cwd=staged, capture_output=True, timeout=20, check=True)
         for name in ("registry_replicas.py", "verify_registry_restore.py"):
