@@ -229,16 +229,39 @@ def gap_window(samples, worst_gap):
     return dict(previous=describe(peak - 1), observed=describe(peak), next=describe(peak + 1))
 
 
-def check_latency(row, previous, limit, index):
-    # Waves run serially. The idle check follows all replies, and no
-    # single request can outlast the gap to the next start or the drain.
-    idle = IDLE_TIME if row["event"] == "sample" else 0
+def wave_limits(build, samples):
+    """Bound gaps ending at a wave start in each sample, allowing for rounding."""
+    limit = gap_limit(build)
+    worst_gap = 0
+    limits = []
+    for index, row in enumerate(samples, 1):
+        recorded = row["max_wave_gap_s"]
+        if (not number(recorded, worst_gap) or recorded != round(recorded, 4) or recorded > round(limit, 4)
+                or (index > 1 and recorded + GAP_ROUNDING < build["wave_s"])):
+            raise ValueError(f"invalid maximum wave gap in window {index}")
+        limits.append(min(limit, recorded + GAP_ROUNDING))
+        worst_gap = recorded
+    # A drain (or the end of a snapshot) has no new recorded maximum.
+    limits.append(limit)
+    return limits
+
+
+def check_latency(row, previous, gaps, index):
+    # A normal wave finishes before the next start in this window.
+    # The final fault and its idle check precede a start in the next one.
+    fault = row["event"] == "sample"
+    idle = IDLE_TIME if fault else 0
     budget = (row["seconds"] - previous + 2 * END_ROUNDING - idle) * 1000
-    request_limit = min(budget, limit * 1000)
+    ordinary = min(budget, gaps[index - 1] * 1000)
+    terminal = min(budget, (gaps[index] - idle) * 1000) if fault else ordinary
     for kind, values in row["latency_ms"].items():
         count, p50, p95 = values["count"], values["p50"], values["p95"]
+        # Only one success of each kind belongs to the fault wave. If
+        # two or more values reach a rank, at least one is ordinary.
+        maximum = terminal if count == 1 else max(ordinary, terminal)
         if (not counter(count) or not count or not number(p50) or not number(p95)
-                or not 0 < p50 <= p95 <= request_limit
+                or not 0 < p50 <= p95 <= maximum
+                or (count >= 2 and p50 > ordinary) or (count >= 20 and p95 > ordinary)
                 or (count == 1 and p50 != p95)):
             raise ValueError(f"invalid {kind} latency in window {index}")
         # latency.percentiles uses nearest ranks. Count the disjoint
@@ -250,10 +273,10 @@ def check_latency(row, previous, limit, index):
         minimum = below50 * floor_ms + (count - below50 - above95 - 1) * p50 + (above95 + 1) * p95
         if p50 < floor_ms or minimum > budget * (1 if slow else 3):
             raise ValueError(f"{kind} latency cannot fit window {index}")
-    return request_limit
+    return ordinary, terminal
 
 
-def collect_phases(peaks, row, before, request_limit=None):
+def collect_phases(peaks, row, before, ordinary_limit=None, terminal_limit=None):
     """Validate phase minima per connection. Exclude warm-up from maxima."""
     if "phase_peaks" not in row:
         raise ValueError("missing per-window phase peaks")
@@ -285,8 +308,10 @@ def collect_phases(peaks, row, before, request_limit=None):
                 best[name] = dict(connection=n, ms=ms, window_utc=row["utc"])
         if warming:
             continue
-        if max(durations.values()) > request_limit + 1e-6:
-            raise ValueError(f"{kind} phases exceed the available time at {row['seconds']} s")
+        for connection, duration in durations.items():
+            limit = terminal_limit if connection > row["accepted"] - LANES else ordinary_limit
+            if duration > limit + 1e-6:
+                raise ValueError(f"{kind} phases exceed the available time at {row['seconds']} s")
         values = row["latency_ms"][kind]
         # For 20 samples the largest may exceed P95. For 19 none may.
         for key, divisor in (("p50", 2), ("p95", 20)):
@@ -362,22 +387,19 @@ def hourly_summary(windows, elapsed, resources=None):
     return dict(hours=hours, trends=trends)
 
 
-def check_schedule(build, windows, lanes):
+def check_schedule(build, windows, gaps):
     """Bound the start of the last wave, carrying both bounds across windows."""
     interval, period, target = build["wave_s"], build["sample_s"], build["duration_s"]
     limit = gap_limit(build)
-    accepted = lanes  # warm-up
+    accepted = LANES  # warm-up
     previous = earliest = latest = worst_gap = 0
     for index, row in enumerate(windows, 1):
         fault = row["event"] == "sample"
         end = row["seconds"]
-        waves = (row["accepted"] - accepted) // lanes
+        waves = (row["accepted"] - accepted) // LANES
         new_gap = 0
         if fault:
             recorded = row["max_wave_gap_s"]
-            if (not number(recorded, worst_gap) or recorded != round(recorded, 4) or recorded > round(limit, 4)
-                    or (index > 1 and recorded + GAP_ROUNDING < interval)):
-                raise ValueError(f"invalid maximum wave gap in window {index}")
             if recorded > worst_gap:
                 new_gap = recorded - GAP_ROUNDING
             worst_gap = recorded
@@ -386,7 +408,7 @@ def check_schedule(build, windows, lanes):
         # A late fault does not move the next scheduled injection.
         due = (index - 1) * period
         ordinary = waves - int(fault)
-        gap = min(limit, worst_gap + GAP_ROUNDING) if fault else limit
+        gap = gaps[index - 1]
         if waves:
             first = 0 if index == 1 else max(previous - END_ROUNDING, earliest + interval)
             # The previous fault must have finished by the very next
@@ -439,7 +461,7 @@ def summarize(records, minimum_seconds, *, progress=False):
     check_usage(warm["idle"], 0)
     accepted, failed = lanes, 2
     row_time = 0
-    limit = gap_limit(build)
+    gaps = wave_limits(build, samples)
     windows = samples + ([drained] if drained else [])
     phases = {}
     traced = "phase_peaks" in warm or any("phase_peaks" in row for row in windows)
@@ -465,9 +487,9 @@ def summarize(records, minimum_seconds, *, progress=False):
         if (any(k not in CLIENTS for k in counts) or counts.get("slow", 0) != delta // lanes or
                 counts.get("normal", 0) != delta - delta // lanes - failures):
             raise ValueError(f"latency sample count disagrees with workload in window {index}")
-        request_limit = check_latency(row, row_time, limit, index)
+        limits = check_latency(row, row_time, gaps, index)
         if traced:
-            collect_phases(phases["phase_peaks"], row, accepted, request_limit)
+            collect_phases(phases["phase_peaks"], row, accepted, *limits)
         if fault:
             check_usage(row["busy"], lanes)
             if (not number(row["window_seconds"], FAULT_TIME)
@@ -481,7 +503,7 @@ def summarize(records, minimum_seconds, *, progress=False):
             raise ValueError(f"failure count disagrees with injected faults in window {index}")
         row_time = current
 
-    worst_gap = check_schedule(build, windows, lanes)
+    worst_gap = check_schedule(build, windows, gaps)
     elapsed = stop["elapsed_seconds"] if stop else row_time
     if not number(elapsed) or (stop and row_time != round(elapsed, 3)):
         raise ValueError("inconsistent measured duration")

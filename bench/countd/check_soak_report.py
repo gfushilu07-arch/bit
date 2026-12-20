@@ -241,6 +241,62 @@ class SoakReport(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "latency"):
             summarize(rows, 0, progress=True)
 
+    def test_latency_respects_recorded_gaps_and_final_fault(self):
+        rows = full_fixture()
+        rows[4]["latency_ms"] = deepcopy(rows[4]["latency_ms"])
+        rows[4]["latency_ms"]["slow"]["p95"] = 22000
+        with self.assertRaisesRegex(ValueError, "slow latency in window 2"):
+            summarize(rows, FULL_RUN)
+
+        # Starts at 0, 5, 10 and 18 s. The final fault at 10 s can
+        # take 7 s even though the observed peak is still 5 s there.
+        rows = fixture()[:5]
+        rows[0].update(duration_s=22, wave_s=5, sample_s=9)
+        rows[4].update(seconds=17.1, window_seconds=14.1, accepted=16)
+        rows[4]["latency_ms"]["slow"].update(count=2, p95=7000)
+        rows[4]["latency_ms"]["normal"]["count"] = 4
+        rows.append(dict(fixture()[4], seconds=21, window_seconds=3.9, max_wave_gap_s=8,
+                         accepted=20, expected_failures=8, deadlines=3, resets=3))
+        self.assertEqual(summarize(rows, 0, progress=True)["samples"], 3)
+        rows[4]["latency_ms"]["slow"]["p50"] = 5100
+        with self.assertRaisesRegex(ValueError, "slow latency in window 2"):
+            summarize(rows, 0, progress=True)
+
+    def test_ordinary_wave_cannot_use_a_future_peak(self):
+        rows = traced_waves(20)
+        rows[0].update(sample_s=24, duration_s=30)
+        rows[4].update(seconds=27.01, window_seconds=24.01)
+        # Earlier waves fit the 3 s cumulative gap. The start after
+        # the last fault hasn't been recorded in this snapshot.
+        phases = rows[4]["phase_peaks"]["slow"]
+        phases["accept_wait"]["connection"] = 14
+        phases["before_write"]["connection"] = 14
+        phases["between_writes"].update(connection=10, ms=3000.04)
+        self.assertEqual(summarize(rows, 0, progress=True)["samples"], 2)
+        phases["between_writes"]["ms"] = 3000.06
+        with self.assertRaisesRegex(ValueError, "slow phases"):
+            summarize(rows, 0, progress=True)
+        phases["between_writes"].update(connection=86, ms=3500)
+        rows[4].update(seconds=28, window_seconds=25)
+        self.assertEqual(summarize(rows, 0, progress=True)["samples"], 2)
+        rows[4]["latency_ms"]["slow"]["p95"] = 3500
+        with self.assertRaisesRegex(ValueError, "slow latency in window 2"):
+            summarize(rows, 0, progress=True)
+
+    def test_final_fault_needs_idle_time_before_next_start(self):
+        # Only one batch within the window. Its reported latency has
+        # to leave 100 ms before the first start in the following window.
+        rows = fixture()[:5]
+        rows[0].update(duration_s=16)
+        rows[4].update(seconds=10, window_seconds=7)
+        rows.append(dict(fixture()[4], seconds=13, window_seconds=3, accepted=16,
+                         expected_failures=8, deadlines=3, resets=3))
+        rows[4]["latency_ms"]["slow"].update(p50=4900, p95=4900)
+        self.assertEqual(summarize(rows, 0, progress=True)["samples"], 3)
+        rows[4]["latency_ms"]["slow"].update(p50=4950, p95=4950)
+        with self.assertRaisesRegex(ValueError, "slow latency in window 2"):
+            summarize(rows, 0, progress=True)
+
     def test_linux_usage_includes_pipes_and_listener(self):
         for field, value in (("open_fds", 7), ("rss_bytes", 2048001)):
             rows = fixture()

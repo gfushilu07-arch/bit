@@ -119,7 +119,11 @@ python3 bench/countd/check_soak_report.py
 
 `max_wave_gap_window` 包含相邻的 `previous`、`observed`、`next` 三项。序号 `sample` 从 1 开始，`seconds` 和 `utc` 对应窗口结束。`accepted` 取累计接入量之差，首窗扣除预热的四次接入。连接、句柄和内存分忙闲两次读取。缺少邻窗时对应项为空，尚无正间隔时整项为空。排空行不记录最大间隔，也不参与定位。实际间隔可能跨越窗口边界，现有记录只能确认接入量恢复，无法确定延迟的精确起止与原因。
 
-运行 `python3 bench/countd/check_soak_report.py -k wave_gap_window` 可复验上表的负载变化及边界。[Linux 复验脚本](../../bench/countd/check_soak_failures.py)另用独立进程延迟发压，记录真实批次启动时间。Ubuntu 22.04 WSL 复用 `0275ef39` 服务实测相邻间隔为 8.115 秒和 3.110 秒，停机输出 `STOP 40 16`，重启输出 `STOP 1 0`。短测仅验证峰值定位和恢复路径。
+运行 `python3 bench/countd/check_soak_report.py -k wave_gap_window` 可复验上表的负载变化及边界。[Linux 复验脚本](../../bench/countd/check_soak_failures.py)另用独立进程延迟发压。首批请求完成后、首次读取空闲资源前暂停 5 秒，第二批启动时才量到这次间隔。复验脚本在采样器调用 `wave` 时保存刚读到的单调时钟起点，独立计算相邻差值，按四位小数核对报告，避免将回调调度时间混入间隔。Ubuntu 22.04 WSL 复用 `0275ef39` 服务实测相邻间隔为 8.115 秒和 3.110 秒，停机输出 `STOP 40 16`，重启输出 `STOP 1 0`。短测仅验证峰值定位和恢复路径。
+
+复审 `b1552bff` 时，合成日志每批最多间隔 5 秒，第二窗慢请求 P95 填成 22 秒仍能通过。采样器等待整批请求完成才发起下一批，因此普通批次受本窗累计峰值限制。每窗末批注入两种故障，剩下普通和慢请求各一个，之后还须空闲 100 毫秒。末批到下一批的间隔记在下一采样窗口，缺少该窗口时只能用配置上限。排空行也沿用配置上限。时序、延迟和分阶段检查共用同一组间隔上界。
+
+按[分位数的向上取整规则](https://github.com/HdrHistogram/HdrHistogram/blob/HdrHistogram-2.2.2/src/main/java/org/HdrHistogram/AbstractHistogram.java#L1321-L1330)，同类请求达到 2 个时至少有两个值不低于 P50，达到 20 个时至少有两个值不低于 P95。两者中至少一个来自普通批次，因此该分位数不能借用下一窗口才出现的峰值。分阶段记录有连接号，可直接按批次判断。运行 `python3 bench/countd/check_soak_report.py -k latency -k fault -k future_peak` 复验合法跨窗延迟、错误峰值和舍入边界。
 
 ### 逐小时比较负载与资源
 

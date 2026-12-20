@@ -1,5 +1,6 @@
 """Check the countd sampler's diagnostic paths with isolated processes."""
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 import json
 from pathlib import Path
 import platform
@@ -9,10 +10,32 @@ import unittest
 from unittest.mock import Mock, patch
 
 import soak
+from check_soak_failures import check_first_request, check_gap
 from soak_report import summarize
 
 
 class SoakTrace(unittest.TestCase):
+    def test_finite_service_requires_reply_eof_and_stop(self):
+        for reply, output in ((b"", b"STOP 1 0\n"), (bytes(5), b"STOP 1 0\n"),
+                              (bytes(4), b"STOP 1 1\n")):
+            sock = Mock()
+            sock.makefile.return_value = BytesIO(reply)
+            proc = Mock(stdout=BytesIO(output), **{"wait.return_value": 0})
+            with self.subTest(reply=reply, output=output), self.assertRaises(RuntimeError):
+                check_first_request(sock, proc)
+
+    def test_delayed_wave_must_match_reported_gap(self):
+        starts = [1, 9.11504, 12.22504]
+        for gap in (8.115, 8.2):
+            peak = dict(previous=dict(waves=1), observed=dict(sample=2, waves=1, max_wave_gap_s=gap),
+                        next=dict(max_wave_gap_s=gap))
+            report = dict(max_wave_gap_s=gap, max_wave_gap_window=peak)
+            if gap == 8.115:
+                check_gap(report, starts)
+            else:
+                with self.assertRaises(AssertionError):
+                    check_gap(report, starts)
+
     def test_failure_before_accept(self):
         evidence = {}
         with TemporaryDirectory() as work, ThreadPoolExecutor(4) as pool:

@@ -146,6 +146,6 @@ python3 bench/countd/check_soak_failures.py --reuse-build "$original_dir" \
   --source-revision "$original_revision" --output "$PWD/build/countd-soak-failures"
 ```
 
-`late-client` 让预热后的首个慢客户端延迟 3.5 秒发送，检查采样器清理前服务仍在运行。`finite-service` 让服务完成一次请求并退出，再尝试第二次连接，检查清理前后都保留退出码 0。两个子目录都应留下以 `error` 结尾的日志。
+`late-client` 让预热后的首个慢客户端延迟 3.5 秒发送，检查采样器清理前服务仍在运行。`finite-service` 核对空请求返回四个零字节、EOF 和 `STOP 1 0`，等服务退出后再尝试第二次连接，检查清理前后都保留退出码 0。两个子目录都应留下以 `error` 结尾的日志。
 
-`delayed-wave` 完成首批请求后暂停发压 5 秒，运行 22 秒短测。脚本独立计时，核对第二个采样窗口首次记录峰值、下一次启动间隔缩短、服务正常停机和重启。脚本退出 0 表示三个场景均通过。可在输出目录中查看 `delayed-wave/samples.jsonl`，用 `soak_report.py` 的 `--short` 模式复核。
+`delayed-wave` 完成首批请求后暂停发压 5 秒，运行 22 秒短测。脚本根据真实批次起点重算间隔，核对第二个采样窗口首次记录的峰值、下一次启动间隔缩短、服务正常停机和重启。脚本退出 0 表示三个场景均通过。可在输出目录中查看 `delayed-wave/samples.jsonl`，用 `soak_report.py` 的 `--short` 模式复核。

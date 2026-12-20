@@ -6,6 +6,7 @@ import signal
 import socket
 import sys
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import soak
@@ -29,6 +30,20 @@ def report(args, target, *, failed):
     return result
 
 
+def check_first_request(sock, proc):
+    # A clean process exit alone does not prove the empty request succeeded.
+    # Keep stderr open for the next admission attempt.
+    sock.shutdown(socket.SHUT_WR)
+    with sock.makefile("rb") as stream:
+        reply = stream.read(5)
+    if reply != bytes(4):
+        raise RuntimeError(f"expected zero count and EOF, got {reply!r}")
+    code = proc.wait(timeout=10)
+    output = proc.stdout.read()
+    if code != 0 or output.splitlines() != [b"STOP 1 0"]:
+        raise RuntimeError(f"unexpected first stop: {code}, {output!r}")
+
+
 def replay(args, delayed):
     case = "late-client" if delayed else "finite-service"
     target = args.output / case
@@ -47,8 +62,7 @@ def replay(args, delayed):
         # Reap before attempting connection 2 to avoid a race between EOF
         # on the acceptance pipe and a process exit visible to poll().
         first = admitted(stack, proc, address, traces[:1])
-        first[0].shutdown(socket.SHUT_WR)
-        proc.wait(timeout=10)
+        check_first_request(first[0], proc)
         return first + admitted(stack, proc, address, traces[1:])
 
     with ExitStack() as patches:
@@ -80,23 +94,7 @@ def replay(args, delayed):
     print(case, lane["failed_stage"], observed)
 
 
-def replay_gap(args):
-    target = args.output / "delayed-wave"
-    starts = []
-    wave = soak.wave
-
-    def delayed(pool, proc, address, accepted, *rest):
-        if accepted:  # Exclude the warm-up.
-            starts.append(time.monotonic())
-        result = wave(pool, proc, address, accepted, *rest)
-        if len(starts) == 1:
-            # All four clients have finished. Pause only the load generator.
-            time.sleep(5)
-        return result
-
-    with patch.object(sys, "argv", command(args, target, 22)), patch.object(soak, "wave", delayed):
-        soak.main()
-    result = report(args, target, failed=False)
+def check_gap(result, starts):
     peak = result["max_wave_gap_window"]
     if not peak or not peak["previous"] or not peak["next"] or peak["observed"]["sample"] != 2:
         raise AssertionError(("load gap was not located", peak))
@@ -104,10 +102,44 @@ def replay_gap(args):
     # cannot by itself show whether subsequent waves recovered.
     long_gap = starts[1] - starts[0]
     following = starts[2] - starts[1]
-    if not (long_gap >= 5 and following < long_gap and result["max_wave_gap_s"] >= 5
+    if not (long_gap >= 5 and following < long_gap
+            and round(long_gap, 4) == result["max_wave_gap_s"] == peak["observed"]["max_wave_gap_s"]
             and peak["previous"]["waves"] == peak["observed"]["waves"] == 1
             and peak["next"]["max_wave_gap_s"] == peak["observed"]["max_wave_gap_s"]):
         raise AssertionError((starts, peak))
+    return long_gap, following
+
+
+def replay_gap(args):
+    target = args.output / "delayed-wave"
+    starts = []
+    wave = soak.wave
+    latest = None
+
+    def monotonic():
+        nonlocal latest
+        latest = time.monotonic()
+        return latest
+
+    def delayed(pool, proc, address, accepted, *rest):
+        if accepted:
+            # measure's last monotonic() before wave is the batch start.
+            # Sampling anew here would include arbitrary scheduling delays.
+            starts.append(latest)
+        result = wave(pool, proc, address, accepted, *rest)
+        if len(starts) == 1:
+            # All four clients have finished. Pause only the load generator.
+            time.sleep(5)
+        return result
+
+    clock = SimpleNamespace(monotonic=monotonic, monotonic_ns=time.monotonic_ns, sleep=time.sleep)
+    with ExitStack() as patches:
+        patches.enter_context(patch.object(sys, "argv", command(args, target, 22)))
+        patches.enter_context(patch.object(soak, "wave", delayed))
+        patches.enter_context(patch.object(soak, "time", clock))
+        soak.main()
+    result = report(args, target, failed=False)
+    long_gap, following = check_gap(result, starts)
     print(target.name, round(long_gap, 3), round(following, 3), result["stop"], result["restart"])
 
 
