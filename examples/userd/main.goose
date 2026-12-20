@@ -81,7 +81,23 @@ async fn exchange(peer: linear net::Socket, slot: i64, expires: task::Instant) {
             match await net::write_all(peer, wire[..n]) {
                 Written => {
                     events::finish(slot, true);
-                    if !keep || events::failed || work::failed_id != 0 { await net::shutdown_write(peer); return; }
+                    if !keep || events::failed || work::failed_id != 0 {
+                        let shutdown = await net::shutdown_write(peer);
+                        if code == 413 && shutdown == 0 {
+                            // A rejected upload can still be arriving. Closing immediately
+                            // can reset the connection before the client reads the 413.
+                            async scope discard until time::after_ms(250) {
+                                var left = 2 * userapi::max_body;
+                                while left > 0 {
+                                    match await net::read_some(peer, min(left, 4096)) {
+                                        Data data => { left -= data.len; },
+                                        _ => { return; },
+                                    }
+                                }
+                            }
+                        }
+                        return;
+                    }
                 },
                 _ => { return; },
             }

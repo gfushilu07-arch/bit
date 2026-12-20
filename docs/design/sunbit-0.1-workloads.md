@@ -20,6 +20,15 @@
 
 ### 可写服务与独立客户端
 
+2026-12-20 · [SUNB-121](https://multica.ai/sunbit/issues/01a29329-6790-791c-9020-db854c847ee7) · 本地复验分两条路径，已验收候选仍为 `snapshot-949caaa`。
+
+| 验证对象 | 工程和工具链 | 通过条件 |
+| --- | --- | --- |
+| [当前服务](../../test/user_service.py) | 当前 `userd`、依赖和故障探针。JIT 和原生分别运行 `-O0`、`-O2` | 已发布的回复只结算一次，未领取的旧请求不重放。事务内失去写线程时，第二单保持 `NotStarted`，服务异常退出且不打印 STOP。退出后可立即取得独占锁，数据库通过完整性检查。另复验超限上传的 413 和有界关闭 |
+| [工具链回退](../../test/release_rest.py) | 固定 `snapshot-949caaa` 原工程、八个依赖和全部锁。旧版、对照版、旧版使用各自的空缓存，离线构建原生 `-O2` | 同一临时库中新建用户 23，更新到版本 2，过期版本写入返回 409，回退后仍读到 `after` 和版本 2。每次停止后检查数据库和原文件。只读 `logstore` 及 `logstored` 另用冻结副本 |
+
+两条路径均在 macOS arm64、macOS x64（Rosetta）、Windows x64 和 Linux x64（Ubuntu 22.04，WSL 2）实测。macOS 使用本地 `b95739fd` 编译器和本轮重新打包的示例。Windows 和 Linux 使用已校验的本地 `421544c0` 工具链和本轮示例副本。两份本地构建的编译器与标准库源码一致，运行时均为 `fc8df77b0efe`。本次只在 macOS 重打归档，未触发托管发行。[复验步骤](../testing.md#running-the-suite)
+
 2026-12-16 · [SUNB-96](https://multica.ai/sunbit/issues/01a27d37-bedb-7687-907f-e3dde250eb42) · [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb)。首次随包验收通过的版本为 [`snapshot-949caaa`](sunbit-v1-review.md#snapshot-949caaa-四平台验收)。四个平台均从原锁重建服务和客户端，并用 D07 原有的 CLI 和 HTTP 服务复核同一数据库。升级前、升级后、回退后两种查询都返回 2，锁与数据库副本逐字节不变。
 
 此前四平台本地构建使用 `421544c0` 的应用源码，关闭预选包，随包加入本轮的复验脚本。macOS 两种架构另用 `4687e068` 验证了全部预选包。

@@ -10,8 +10,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from unittest.mock import patch
 import zipfile
 
+import release_rest
 from release_applications import check_missing_tls
 from projtest_cli import check_report_json
 from release_inventory import LogstoreInputs, REGISTRY_FILES, check_io_library, inventory, io_objects
@@ -23,6 +25,7 @@ from release_rest import check_rest, check_workpool, identities, runtime_id
 from release_target import RELEASE_TARGETS
 from release_vendor import HANDOFF, unpack
 from stdlib_contract import changes, fingerprint, public_rows
+from user_contract import PROJECTS as USER_PROJECTS
 
 
 def check_manifest(root):
@@ -473,6 +476,30 @@ def check_rest_identity(work):
             raise
     else:
         raise AssertionError("REST rollback accepted a missing baseline service")
+    # D07 has no userd. Every newer baseline must supply its own locks,
+    # even when the candidate has all its own locks.
+    old = work / "old/bit"
+    current = work / "candidate/bit"
+    args = (current, old, work / "rollback", {}, "linux-x64", None)
+    for tool in (old, current):
+        for name in USER_PROJECTS:
+            if tool == old and name == "userd":
+                continue
+            directory = tool.parent / "examples" / name
+            directory.mkdir(parents=True)
+            (directory / "bit.lock").touch()
+    with patch.object(release_rest, "original_service") as readonly:
+        release_rest.check_rest_rollback(*args, previous_version="snapshot-bf7427e")
+        readonly.assert_called_once_with(*args)
+        for version in ("snapshot-949caaa", "snapshot-next"):
+            try:
+                release_rest.check_rest_rollback(current, old, work / version, {}, "linux-x64", None,
+                                                 previous_version=version)
+            except ValueError as error:
+                if "missing userd/bit.lock" not in str(error):
+                    raise
+            else:
+                raise AssertionError(f"{version} silently skipped writable rollback")
     for primary, alternate in ((reported.replace(abi, "wrong"), compat),
                                (reported.replace("build snapshot-test", "build other"), compat),
                                (reported, compat.replace(abi, "wrong"))):

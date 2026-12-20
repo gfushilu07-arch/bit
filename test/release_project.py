@@ -263,6 +263,7 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
         raise ValueError(f"expected Sunbit {version}, got {identity}")
     print(identity, flush=True)
     previous_bit = None
+    previous_version = None
     if previous_archive:
         from release_preview import previous_package
         previous_version, old = previous_package(previous_archive, work / "rollback-toolchain", target)
@@ -295,7 +296,7 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     if require_rest:
         from release_rest import check_rest
         check_rest(bit, previous_bit, work / "rest", env, target, version, identity, run,
-                   workpool_copy=workpool_copy)
+                   workpool_copy=workpool_copy, previous_version=previous_version)
     if require_registry:
         drill = package / "test/registry_release.py"
         if not drill.is_file():

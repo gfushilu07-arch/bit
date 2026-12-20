@@ -118,10 +118,42 @@ The [target check](../test/release_rest.py) recomputes the runtime ID from
 the checkout, verifies both compiler names and builds the original locked
 projects offline. It runs the packaged Git drill in isolated Python mode,
 including write conflicts, cancellation before and after commit, restart and
-shutdown. The three-stage check uses the previous release's original projects
+shutdown. The read-only check uses the previous release's original projects
 and a fresh copy of the same SQLite database at each stage. Both queries
 must return 2 and the input files and database bytes must remain unchanged.
 Omit `--require-rest` on both commands for SUNB-95 and older candidates.
+
+For [SUNB-121](https://multica.ai/sunbit/issues/01a29329-6790-791c-9020-db854c847ee7),
+pass `--require-rest --previous-archive "$PREVIOUS"` with the pinned
+`snapshot-949caaa` archive for the target. The writable check builds that
+archive's original `userd` and eight dependencies offline with separate
+caches. All three builds use the same source files, locks and temporary
+database. The old compiler's service creates user 23 at version 1. The
+candidate reads and updates that row, then rejects a stale update with 409.
+The old compiler's service must read the updated name and version 2.
+An independent SQLite client compares each HTTP result with the stored
+row. After each STOP it opens the existing file without creating it,
+starts an [exclusive transaction](https://www.sqlite.org/lang_transaction.html#deferred_immediate_and_exclusive_transactions)
+without waiting and requires [integrity_check](https://www.sqlite.org/pragma.html#pragma_integrity_check)
+to return only `ok`. The pinned `snapshot-bf7427e` baseline predates `userd`
+and exercises the read-only projects alone.
+
+Run the fault probes separately against the **current** examples. Set
+`PKG` to the extracted package directory. Use `bit.exe` on Windows.
+
+```sh
+python3 -B test/user_service.py --exe "$PKG/bit" --examples "$PKG/examples"
+python3 -B test/release_rollback.py
+```
+
+The first command checks JIT and native at `-O0` and `-O2`. It covers worker
+exit before receiving work, after publishing a reply and inside a write
+transaction, both before and after the caller times out. The cancellation
+probe gates the first worker on the next queued request. Leave the normal
+request deadline in place so a replacement worker can finish its own write.
+The HTTP checks require a complete 413 response on repeated 4097-byte uploads
+and a bounded shutdown when a client sends only the headers. The second
+command checks the rollback selection and rejects a missing original lock.
 
 For [SUNB-120](https://multica.ai/sunbit/issues/01a29329-4f41-77f1-9f22-81fad5ebdc02),
 keep the project job's [sparse checkout](https://github.com/actions/checkout/blob/v4/README.md#fetch-only-a-single-file)

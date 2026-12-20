@@ -9,6 +9,7 @@ import shutil
 import socket
 import sqlite3
 import tempfile
+import time
 
 from countd_stop import child, line
 from user_sessions import make_probe, check_sessions
@@ -126,7 +127,10 @@ def published_before_exit(cmd, db, env):
 
 def cancelled_before_receive(cmd, db, env):
     log = db.with_suffix(".jsonl")
-    args = [*cmd, db, "--label", "cancel", "--request-ms", "700", "--trace", "--log", log, "3"]
+    # The first worker waits for QUEUE 2, so request 1 must expire even with
+    # the normal deadline. A shorter global timeout also cuts off the fresh
+    # worker's first SQLite write on a slow host.
+    args = [*cmd, db, "--label", "cancel", "--trace", "--log", log, "3"]
     with child(args, db.parent, env, STOP_EVENT) as proc:
         port = int(line(proc.stdout).split()[1])
         # The abandoned job still occupies its lane. Queuing the next request
@@ -138,7 +142,12 @@ def cancelled_before_receive(cmd, db, env):
         else:
             raise AssertionError(reply)
         for key in (94, 95):
-            reply = issue(port, "POST", "/users", encode(dict(id=key, name="fresh")))
+            try:
+                reply = issue(port, "POST", "/users", encode(dict(id=key, name="fresh")))
+            except (ConnectionError, TimeoutError) as exc:
+                # child() may terminate a live process during cleanup.
+                events = log.read_bytes() if log.exists() else b""
+                raise AssertionError(f"user {key} failed, exit before cleanup={proc.poll()}, log={events!r}") from exc
             assert reply == (201, encode(dict(id=key, name="fresh", version=1))), reply
         out, err = proc.communicate(timeout=15)
         assert proc.returncode == 0 and out.startswith(b"STOP 3 3 3 3 1 "), (out, err)
@@ -302,6 +311,26 @@ def reuse(cmd, db, env):
             assert con.execute("SELECT id FROM users WHERE id=17").fetchall() == []
 
 
+def rejected_upload(cmd, db, env):
+    # Exercise the race between a complete upload and an early rejection.
+    upload = next(c for c in cases() if c.status == 413)
+    attempts = 16
+    with service(cmd, db, env, attempts + 1, trace=True) as (proc, port):
+        replay(port, db, [upload] * attempts)
+        # A client may also wait after sending only the oversized length.
+        # Keep its write side open until STOP to catch an unbounded drain.
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as peer:
+            deadline = time.monotonic() + 3
+            peer.sendall((f"POST /users HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                          "Content-Type: application/json\r\nContent-Length: 4097\r\n\r\n").encode())
+            response = http.client.HTTPResponse(peer)
+            response.begin()
+            assert (response.status, response.read()) == (413, b'{"error":"too_large"}')
+            assert response.getheader("Connection") == "close" and peer.recv(1) == b""
+            proc.wait(timeout=max(0, deadline - time.monotonic()))
+            assert time.monotonic() < deadline, "413 shutdown exceeded the drain budget"
+
+
 def persistent(cmd, db, env):
     # The process accepts exactly six connections. A hidden reconnect,
     # processing an ambiguous suffix, or failure to reclaim a slot fails it.
@@ -379,6 +408,7 @@ def exercise(cmd, work, env):
             replay(port, db, part)
     contention(cmd, db, env)
     reuse(cmd, db, env)
+    rejected_upload(cmd, work / "rejected.db", env)
     persistent(cmd, db, env)
     check_stop(cmd, db, env)
     exercise_ops(cmd, work, env)

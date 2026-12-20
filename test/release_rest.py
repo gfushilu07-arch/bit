@@ -1,4 +1,4 @@
-"""Check the installed REST applications and D07 read-only database round trip."""
+"""Check installed REST applications and read-only and writable database rollbacks."""
 from contextlib import closing
 import json
 from pathlib import Path
@@ -101,6 +101,50 @@ def original_service(bit, previous, work, env, target, run):
         print(f"{stage}: original logstore and logstored count 2, unchanged locks and database", flush=True)
 
 
+def writable_service(bit, previous, work, env, target, run):
+    """Change only the compiler. Keep the original locked sources and one writable database."""
+    from user_contract import Case, PROJECTS, encode, replay
+    from user_service import service
+
+    projects = work / "original"
+    files = copy_inputs(previous.parent / "examples", projects, PROJECTS)
+    db = work / "users.sqlite"
+    native = standalone_environment()
+    before = (23, "before", 1)
+    after = (23, "after", 2)
+    first = encode(dict(id=23, name="before", version=1))
+    second = encode(dict(id=23, name="after", version=2))
+    create = Case("POST", "/users", encode(dict(id=23, name="before")), 201, "Created", first, before)
+    read = Case("GET", "/users/23", b"", 200, "Ok", first, before)
+    update = Case("PUT", "/users/23", encode(dict(name="after", version=1)), 200, "Ok", second, after)
+    stale = Case("PUT", "/users/23", encode(dict(name="stale", version=1)), 409, "Conflict",
+                 b'{"error":"version_conflict"}', after)
+    verify = Case("GET", "/users/23", b"", 200, "Ok", second, after)
+    for stage, tool, requests in (("baseline", previous, [create]), ("upgrade", bit, [read, update, stale]),
+                                  ("rollback", previous, [verify])):
+        dest = work / stage
+        dest.mkdir()
+        server = build(tool, projects / "userd", dest, isolated(env, dest), target, run)
+        with service([server], db, native, len(requests)) as (_, port):
+            replay(port, db, requests)
+        # Reopen after STOP. A missing file must not be silently recreated.
+        with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=rw", uri=True, timeout=0)) as con:
+            con.execute("BEGIN EXCLUSIVE")
+            rows = con.execute("SELECT id,name,version FROM users ORDER BY id").fetchall()
+            if rows != [requests[-1].row] or con.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError(f"{stage}: invalid userd database after shutdown: {rows}")
+        unchanged(files)
+        print(f"{stage}: original userd, HTTP {[c.status for c in requests]}, persisted {rows}", flush=True)
+
+
+def check_rest_rollback(bit, previous, work, env, target, run, *, previous_version):
+    original_service(bit, previous, work, env, target, run)
+    # previous_package verifies the pinned archive before this point. D07
+    # predates userd. A missing source in any newer archive is an error.
+    if previous_version != "snapshot-bf7427e":
+        writable_service(bit, previous, work / "writable", env, target, run)
+
+
 def check_workpool(bit, project, env, run, *, workpool_copy):
     required = {"tests/pool_test.goose"}
     if workpool_copy:
@@ -116,7 +160,8 @@ def check_workpool(bit, project, env, run, *, workpool_copy):
         print(f"workpool {backend}: {', '.join(tests)} passed", flush=True)
 
 
-def check_rest(bit, previous, work, env, target, version, identity, run, *, workpool_copy=True):
+def check_rest(bit, previous, work, env, target, version, identity, run, *, workpool_copy=True,
+               previous_version=None):
     if not __debug__:
         raise RuntimeError("REST checks require Python assertions")
     if previous and not (previous.parent / "examples/logstored/bit.lock").is_file():
@@ -155,4 +200,4 @@ def check_rest(bit, previous, work, env, target, version, identity, run, *, work
     result = run([sys.executable, "-I", "-B", "-u", drill, "--exe", bit, "--target", target], work, env, timeout=600)
     print(result.stdout.decode().strip(), flush=True)
     if previous:
-        original_service(bit, previous, work, env, target, run)
+        check_rest_rollback(bit, previous, work, env, target, run, previous_version=previous_version)
