@@ -38,6 +38,28 @@ def fixture():
     return [deepcopy(row) for row in rows]
 
 
+def full_fixture():
+    rows = fixture()
+    rows[0].update(duration_s=FULL_RUN, sample_s=60, wave_s=5)
+    header, end = rows[:4], rows[-3:]
+    sample = rows[4]
+    sample["latency_ms"]["normal"]["count"] = 34
+    sample["latency_ms"]["slow"]["count"] = 12
+    for n in range(1, FULL_RUN // 60):
+        header.append(dict(sample, seconds=60*n+3, window_seconds=60,
+                           accepted=8+48*n, expected_failures=4+2*n,
+                           resets=n+1, deadlines=n+1, max_wave_gap_s=5))
+    last = header[-1]
+    # Eleven non-fault waves fill the last 57 s before the final drain.
+    end[0].update(seconds=FULL_RUN, accepted=last["accepted"] + 44,
+                  expected_failures=last["expected_failures"],
+                  latency_ms=dict(normal=dict(count=33, p50=1, p95=2),
+                                  slow=dict(count=11, p50=50, p95=51)))
+    end[1].update(elapsed_seconds=FULL_RUN,
+                  stdout=f'STOP {end[0]["accepted"]+4} {last["expected_failures"]+4}')
+    return header + end
+
+
 def encode(rows):
     return b"".join(json.dumps(row).encode() + b"\n" for row in rows)
 
@@ -152,31 +174,14 @@ class SoakReport(unittest.TestCase):
             summarize(old[:1] + rows[1:], 0)
 
     def test_full_duration_still_needs_restart(self):
-        rows = fixture()
-        rows[0].update(duration_s=FULL_RUN, sample_s=60, wave_s=5)
-        header, end = rows[:4], rows[-3:]
-        sample = rows[4]
-        sample["latency_ms"]["normal"]["count"] = 34
-        sample["latency_ms"]["slow"]["count"] = 12
-        for n in range(1, FULL_RUN // 60):
-            header.append(dict(sample, seconds=60*n+3, window_seconds=60,
-                               accepted=8+48*n, expected_failures=4+2*n,
-                               resets=n+1, deadlines=n+1, max_wave_gap_s=5))
-        last = header[-1]
-        # Eleven non-fault waves fill the last 57 s before the final drain.
-        end[0].update(seconds=FULL_RUN, accepted=last["accepted"] + 44,
-                      expected_failures=last["expected_failures"],
-                      latency_ms=dict(normal=dict(count=33, p50=1, p95=2),
-                                      slow=dict(count=11, p50=50, p95=51)))
-        end[1].update(elapsed_seconds=FULL_RUN,
-                      stdout=f'STOP {end[0]["accepted"]+4} {last["expected_failures"]+4}')
-        self.assertTrue(summarize(header + end, FULL_RUN)["completed_48h"])
-        self.assertFalse(summarize(header + end[:-1], 0, progress=True)["completed_48h"])
+        rows = full_fixture()
+        self.assertTrue(summarize(rows, FULL_RUN)["completed_48h"])
+        self.assertFalse(summarize(rows[:-1], 0, progress=True)["completed_48h"])
         with self.assertRaises(ValueError):
-            summarize(header + end[:-1], FULL_RUN)
+            summarize(rows[:-1], FULL_RUN)
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "full.jsonl"
-            path.write_bytes(encode(header + end))
+            path.write_bytes(encode(rows))
             result = inspect_log(path, hourly=True)
             self.assertTrue(result["completed_48h"])
             hours = result["hourly"]["hours"]
@@ -188,6 +193,99 @@ class SoakReport(unittest.TestCase):
             for k in result["latency"]:
                 self.assertEqual(sum(h["latency"][k]["requests"] for h in hours),
                                  result["latency"][k]["requests"])
+
+    def test_full_duration_requires_consistent_measurements(self):
+        for field, value in (("wave_s", 60), ("sample_s", 30), ("duration_s", 1)):
+            rows = full_fixture()
+            rows[0][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                summarize(rows, FULL_RUN)
+        rows = full_fixture()
+        rows[3].update(seconds=2.949, window_seconds=2.949)
+        rows[4]["window_seconds"] = 60.051
+        with self.subTest(field="deadline"), self.assertRaisesRegex(ValueError, "window duration"):
+            summarize(rows, FULL_RUN)
+        for i, kind, field in ((1, "idle", "open_fds"), (3, "busy", "rss_bytes")):
+            rows = full_fixture()
+            rows[i][kind][field] = 0
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                summarize(rows, FULL_RUN)
+        rows = full_fixture()
+        rows[3]["latency_ms"]["normal"].update(p50=1e8, p95=1e8)
+        with self.subTest(field="latency"), self.assertRaises(ValueError):
+            summarize(rows, FULL_RUN)
+        rows = full_fixture()
+        rows[-2]["elapsed_seconds"] = FULL_RUN + .00091
+        with self.subTest(field="elapsed_seconds"), self.assertRaisesRegex(ValueError, "measured duration"):
+            summarize(rows, FULL_RUN)
+
+    def test_injection_must_have_time_to_finish(self):
+        rows = fixture()
+        rows[4].update(seconds=7.950, window_seconds=4.950)
+        self.assertEqual(summarize(rows, 0)["samples"], 2)
+        rows[4].update(seconds=7.949, window_seconds=4.949)
+        with self.assertRaisesRegex(ValueError, "schedule in window 2"):
+            summarize(rows, 0)
+
+    def test_wave_density_within_and_across_windows(self):
+        rows = full_fixture()[:6]
+        # Move one ordinary wave from the second to the third window.
+        # The total fits, but twelve ordinary waves and a fault cannot
+        # finish in the third window at five-second spacing.
+        rows[4]["accepted"] -= 4
+        for row, waves in zip(rows[4:], (11, 13)):
+            row.update(max_wave_gap_s=6, latency_ms=deepcopy(row["latency_ms"]))
+            row["latency_ms"]["normal"]["count"] = 3 * waves - 2
+            row["latency_ms"]["slow"]["count"] = waves
+        self.assertEqual(summarize(rows[:5], 0, progress=True)["samples"], 2)
+        with self.subTest(density="window"), self.assertRaises(ValueError):
+            summarize(rows, 0, progress=True)
+
+        # Each window alone has room for 12 waves, but 60 gaps at
+        # 5.001 s put the sixth fault at 300.060 s at the earliest.
+        rows = full_fixture()[:9]
+        rows[0]["wave_s"] = 5.001
+        for row in rows[4:]:
+            row["max_wave_gap_s"] = 5.001
+        self.assertEqual(summarize(rows[:8], 0, progress=True)["samples"], 5)
+        with self.subTest(density="cumulative"), self.assertRaises(ValueError):
+            summarize(rows, 0, progress=True)
+
+    def test_drained_wave_spacing_and_short_final_sleep(self):
+        rows = fixture()
+        rows[0].update(duration_s=6, wave_s=4, sample_s=8)
+        # The fault starts at zero, the next wave at four seconds.
+        # The sampler sleeps only until the six-second target.
+        rows[5].update(seconds=6, expected_failures=4, latency_ms=deepcopy(rows[4]["latency_ms"]))
+        rows[5]["latency_ms"]["normal"]["count"] = 3
+        rows[6].update(elapsed_seconds=6, stdout="STOP 16 8")
+        del rows[4]
+        self.assertEqual(summarize(rows, 0)["state"], "complete")
+        # The last ordinary wave cannot finish before its slow client.
+        rows[0]["wave_s"] = 5.96
+        with self.subTest(reason="slow client"), self.assertRaises(ValueError):
+            summarize(rows, 0)
+        # A further ordinary wave would start at or after the next fault.
+        rows[0].update(duration_s=10, wave_s=4.2)
+        rows[4].update(seconds=10, accepted=16)
+        rows[4]["latency_ms"]["normal"]["count"] = 6
+        rows[4]["latency_ms"]["slow"]["count"] = 2
+        rows[5].update(elapsed_seconds=10, stdout="STOP 20 8")
+        with self.subTest(reason="overdue fault"), self.assertRaises(ValueError):
+            summarize(rows, 0)
+
+    def test_delayed_fault_can_catch_up_on_absolute_schedule(self):
+        rows = fixture()
+        rows[0]["duration_s"] = 13
+        # First fault runs past the 5 s deadline. The next two start
+        # immediately at 7 and 10 s, with no ordinary wave in between.
+        rows[3].update(seconds=7, window_seconds=7)
+        rows[4].update(seconds=10, window_seconds=3, max_wave_gap_s=7)
+        rows[5].update(seconds=13, accepted=16, expected_failures=8)
+        rows[6].update(elapsed_seconds=13, stdout="STOP 20 12")
+        rows.insert(5, dict(rows[4], seconds=13, accepted=16, expected_failures=8,
+                            resets=3, deadlines=3))
+        self.assertEqual(summarize(rows, 0)["samples"], 3)
 
     def test_hourly_boundaries_and_resource_recovery(self):
         rows = fixture()
@@ -242,10 +340,24 @@ class SoakReport(unittest.TestCase):
         rows[-2].update(elapsed_seconds=FULL_RUN, stdout="STOP 12 8")
         with self.assertRaisesRegex(ValueError, "too few waves"):
             summarize(rows[:4] + rows[-3:], FULL_RUN)
+        # A single batch is feasible for a custom interval of two days,
+        # but cannot meet the continuous workload even in diagnostic modes.
+        custom = [dict(rows[0], wave_s=FULL_RUN)] + rows[1:4] + rows[-3:]
+        with self.assertRaisesRegex(ValueError, "48-hour workload"):
+            summarize(custom, FULL_RUN)
+        for progress in (False, True):
+            self.assertFalse(summarize(custom, 0, progress=progress)["completed_48h"])
         # The same gap inside the sampling period must fail before drain.
         rows[4].update(seconds=FULL_RUN, window_seconds=FULL_RUN - 3)
-        with self.assertRaisesRegex(ValueError, "too few waves"):
+        with self.assertRaisesRegex(ValueError, "schedule in window 2"):
             summarize(rows[:5], 0, progress=True)
+
+    def test_short_run_can_use_a_custom_wave_interval(self):
+        rows = fixture()
+        rows[0].update(duration_s=80, sample_s=40, wave_s=40)
+        rows[4].update(seconds=43, window_seconds=40, max_wave_gap_s=40)
+        rows[5]["seconds"] = rows[6]["elapsed_seconds"] = 80
+        self.assertFalse(summarize(rows, 0)["completed_48h"])
 
     def test_sparse_windows_cannot_borrow_a_wave_at_every_boundary(self):
         rows = fixture()
@@ -273,6 +385,26 @@ class SoakReport(unittest.TestCase):
         rows[4]["max_wave_gap_s"] = 4.9999
         with self.assertRaisesRegex(ValueError, "too few waves"):
             summarize(rows[:5], 0, progress=True)
+
+    def test_maximum_gap_can_round_up_at_the_limit(self):
+        rows = fixture()
+        rows[0].update(duration_s=34, wave_s=7.500015, sample_s=30)
+        # A legal 30.000059 s gap rounds above the 30.000060 s limit.
+        rows[4].update(seconds=33, window_seconds=30, max_wave_gap_s=30.0001)
+        rows[5]["seconds"] = rows[6]["elapsed_seconds"] = 34
+        self.assertEqual(summarize(rows, 0)["max_wave_gap_s"], 30.0001)
+        rows[4]["max_wave_gap_s"] = 30.0002
+        with self.assertRaisesRegex(ValueError, "maximum wave gap"):
+            summarize(rows, 0)
+
+    def test_increased_maximum_gap_must_fit_the_window(self):
+        # The first gap runs from the end of warm-up to the first start.
+        # A later maximum must also leave room for the final fault.
+        for index, gap in ((3, 1), (4, 6)):
+            rows = fixture()
+            rows[index]["max_wave_gap_s"] = gap
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, "schedule"):
+                summarize(rows, 0)
 
     def test_shutdown_boundaries(self):
         rows = fixture()

@@ -59,7 +59,17 @@ python3 bench/countd/check_soak_report.py
 
 [k6 1.3.0](https://github.com/grafana/k6/blob/v1.3.0/lib/executor/constant_arrival_rate.go#L297-L320) 单独统计未执行的迭代，[Prometheus 3.5.0](https://github.com/prometheus/prometheus/blob/v3.5.0/promql/functions.go#L63-L172) 可在区间边界外推变化量。验收只检查记录中的请求能否覆盖计时，不估算缺失请求。用 `python3 bench/countd/check_soak_report.py` 复验稀疏流量和舍入边界，36 份历史快照共 6390 个采样窗口的报告结果保持一致。
 
-**正式验收运行 `python3 bench/countd/soak_report.py samples.jsonl`，不附加模式参数。** 这要求计时至少 48 小时、完成原定时长、停机和重启。`--short` 只取消 48 小时的最低时长要求，仍会核对原定时长、流量和完整收尾。测试中的合成时间只用于回归校验。
+**正式验收运行 `python3 bench/countd/soak_report.py samples.jsonl`，不附加模式参数。** [SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) 采用[实测配置](../../bench/countd/README.md#48-小时连续运行)作为比较基准。目标时长至少 48 小时，设定的批次间隔至多 5 秒，故障采样周期至多 60 秒。允许更高频率。仍须实际达到目标时长，完成在途停机和重启。自定义间隔可用 `--short` 复核整个试验，或用 `--progress` 查看进度。低于上述负载频率的记录不会得到 `completed_48h=true`。
+
+在 `3ede035a` 对应的旧报告器上，把两个间隔都改为 48 小时，预热后仅一批请求就能通过正式验收。另一个反例保留每分钟十二批的接入数，但把故障周期改成 30 秒，旧报告仍会接受漏掉一半故障的记录。只比较总时长和最大间隔无法区分这些情况。
+
+[报告器](../../bench/countd/soak_report.py)按[采样器 `04cd2f6a`](../../bench/countd/soak.py) 的单调时钟和循环条件逐窗推算每个末批最早、最晚可能发起的时刻。这里的 `04cd2f6a` 是文件 SHA-256 的前八位。
+
+- 上一窗口结束前不能启动新批次，连续批次起点至少相隔设定的间隔。累计最大间隔变大时，本窗口还要容得下这次延迟。间隔上限也按日志的四位小数比较。
+- 每个普通批次都要在下一次故障到期前开始。故障批次可以晚到，下一次仍按原时间表计算。故障批次至少需要 2.85 秒等待取消和 100 毫秒空闲。排空可能没有请求，有请求时仍要给最后的慢客户端留出 50 毫秒。末批之后的休眠可以截短。
+- 文件描述符和 RSS 必须与[实时采样接口](../../scripts/toolchain.py)一样为正。窗口分位数不能超过窗口时长，慢客户端耗时不能小于 50 毫秒。排空时刻须等于停机记录的原始计时按三位小数舍入的结果。报表只验证这些必要条件，聚合记录无法证明每个请求的具体时刻。
+
+用 `python3 bench/countd/check_soak_report.py` 复验。合成记录只验证报告器，Linux 实测仍需独立保留原始 JSONL、固定构建、采样器和完整收尾。
 
 设计参考 [k6 1.0.0 的逐条 JSON 输出](https://github.com/grafana/k6/blob/v1.0.0/internal/output/json/json.go)、[Prometheus procfs 0.16.1 的进程读取](https://github.com/prometheus/procfs/blob/v0.16.1/proc.go)和 [Python 3.14 的计时接口](https://github.com/python/cpython/blob/v3.14.0/Doc/library/time.rst)。Linux 采样器负责获取进程资源。进度与最终报告复用同一套记录校验，仅依赖 Python 标准库，可在其他系统分析快照。短测用于复验故障路径，持续运行期间的资源变化另行核实。[Grafana 长测指南](https://grafana.com/docs/k6/latest/testing-guides/test-types/soak-testing/) · [开环与闭环负载研究](https://static.usenix.org/events/nsdi06/tech/full_papers/schroeder/schroeder_html/index.html)
 

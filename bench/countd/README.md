@@ -82,7 +82,9 @@ python3 bench/countd/soak_report.py build/countd-48h/samples.jsonl
 
 每个采样窗口记录成功请求数、普通和慢客户端各自的 P50/P95、累计故障注入次数、并发与空闲两次的文件描述符数和 RSS。活跃连接数只统计被测进程实际持有、处于 ESTABLISHED 状态且属于本次监听端口的 IPv4 TCP 套接字。延迟从创建客户端连接前开始计算，包含等待四个连接就绪的时间。报告给出各窗口 P95 的中位数、最慢窗口及其 UTC；故障连接单独计数。对照首次就绪、预热后、首尾小时的空闲中位数及最终停机前的状态，原始窗口保留时间顺序。[现有采样器](../../scripts/toolchain.py) · [Linux procfs](https://www.kernel.org/doc/html/latest/filesystems/proc.html) · [k6 长时测量说明](https://grafana.com/docs/k6/latest/testing-guides/test-types/soak-testing/)
 
-在新目录加上 `--seconds 15 --wave-seconds 1 --sample-seconds 5` 可以快速复验连接计数、故障路径、资源采样、停机和重启。用 `soak_report.py LOG --short` 核对短测自身的持续时间。正式结果检查要求完整 48 小时及停机、重启记录，缺少其中任何一项都会报错。遇到异常，保留输出目录中的二进制、最后一个完整窗口及带时间的错误记录；用同一构建运行短测即可复验同组故障。
+在新目录加上 `--seconds 15 --wave-seconds 1 --sample-seconds 5` 可以快速复验连接计数、故障路径、资源采样、停机和重启。用 `soak_report.py LOG --short` 核对短测或自定义频率的完整记录。遇到异常，保留输出目录中的二进制、最后一个完整窗口及带时间的错误记录，用同一构建运行短测复验同组故障。
+
+正式验收要求设定的批次间隔不超过 5 秒、采样周期不超过 60 秒、测量目标至少 48 小时，并实际达到目标、停机和重启。设定频率与实际间隔分别核对，允许调度延迟。自定义的低频记录可以完成诊断，但不会标为 `completed_48h`。详见[时序和判定依据](../../docs/design/countd-bounded-concurrency.md#如何核对正在采样的服务)。
 
 ### 在 Linux 或 WSL 上保留长测记录
 
