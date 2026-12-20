@@ -128,7 +128,14 @@ jobs:
           export XDG_STATE_HOME="$PWD/build/soak-state"
           python bench/countd/soak.py --exe build/bit --source-revision "${{ github.sha }}" \
             --seconds 15 --wave-seconds 1 --sample-seconds 5 --run-id ci-smoke
-          python bench/countd/soak_report.py --run-id ci-smoke --short
+          verify=(--run-id ci-smoke --short --verify-bit build/bit
+                  --verify-project examples/countd --verify-sampler bench/countd/soak.py)
+          python bench/countd/soak_report.py "${verify[@]}" --verify-app "$XDG_STATE_HOME/sunbit/countd/ci-smoke/countd"
+          status=0
+          python bench/countd/soak_report.py "${verify[@]}" --verify-app examples/countd/main.goose \
+            2>build/countd-mismatch.err || status=$?
+          test "$status" -eq 2
+          grep -F 'app SHA-256 mismatch' build/countd-mismatch.err
           python bench/countd/check_soak_failures.py --reuse-build "$XDG_STATE_HOME/sunbit/countd/ci-smoke" \
             --source-revision "${{ github.sha }}" --output build/countd-soak-failures
 

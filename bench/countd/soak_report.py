@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timedelta
 import gzip
+import hashlib
 from itertools import groupby
 import json
 from math import ceil, isfinite
@@ -22,6 +23,12 @@ START = ["build", "ready", "warm"]
 TAIL = ("drained", "stop", "restart")
 RESOURCES = ("open_fds", "rss_bytes")
 CLIENTS = ("normal", "slow")
+PROJECT_FILES = ("main.goose", "bit.project", "bit.lock")
+BUILD_FIELDS = (
+    "utc", "run_id", "revision", "platform", "machine", "python", "native_compiler", "optimization",
+    "bit_sha256", "app_sha256", "inputs", "sampler_sha256", "prebuilt", "runner_sha256",
+    "built_utc", "build_platform", "build_sampler_sha256", "clients", "duration_s", "wave_s", "sample_s",
+)
 
 
 def run_directory(name):
@@ -71,8 +78,11 @@ def check_build(build):
             or not all(isinstance(build.get(k), str) and build[k].strip() for k in ("platform", "machine"))):
         raise ValueError("missing or invalid build information")
     inputs = build.get("inputs")
-    if not isinstance(inputs, dict) or inputs.keys() != {"main.goose", "bit.project", "bit.lock"}:
+    if not isinstance(inputs, dict) or inputs.keys() != set(PROJECT_FILES):
         raise ValueError("expected the three countd input digests")
+    for key in ("native_compiler", "python", "run_id"):
+        if key in build and (not isinstance(build[key], str) or not build[key].strip()):
+            raise ValueError(f"invalid build field {key}")
     digests = [build.get(k) for k in ("bit_sha256", "app_sha256", "sampler_sha256")]
     prebuilt = build.get("prebuilt", False)
     reuse_fields = {"runner_sha256", "build_platform", "built_utc", "build_sampler_sha256"}
@@ -92,6 +102,41 @@ def check_build(build):
     if not all(isinstance(d, str) and re.fullmatch(r"[0-9a-f]{64}", d)
                for d in [*digests, *inputs.values()]):
         raise ValueError("missing or invalid build digest")
+
+
+def build_summary(build):
+    """Expose only the sampler's recorded fields, separate from local checks."""
+    check_build(build)
+    return {key: build[key] for key in BUILD_FIELDS if key in build}
+
+
+def verify_files(build, *, app, bit, sampler, runner, project):
+    """Read only explicitly selected files. Never resolve paths from a log."""
+    verified = {}
+
+    def verify(name, path, expected):
+        if expected is None:
+            raise ValueError(f"no recorded digest for {name}")
+        if not path.is_file():
+            raise ValueError(f"expected a regular file for {name}: {path}")
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+        actual = digest.hexdigest()
+        if actual != expected:
+            raise ValueError(f"{name} SHA-256 mismatch: expected {expected}, got {actual}")
+        verified[name] = actual
+
+    for name, path in (("app", app), ("bit", bit), ("sampler", sampler), ("runner", runner)):
+        if path is not None:
+            verify(name, path, build.get(name + "_sha256"))
+    if project is not None:
+        if not build:
+            raise ValueError("no recorded build for project verification")
+        for name in PROJECT_FILES:
+            verify("inputs/" + name, project / name, build["inputs"][name])
+    return verified
 
 
 def check_usage(usage, established):
@@ -340,12 +385,13 @@ def summarize(records, minimum_seconds, *, progress=False):
     if not samples:
         # An exception before the first wave can be the only line on disk.
         return dict(state="error", error=failure, completed_48h=False, samples=0,
+                    build=build_summary(records[0]) if records[0]["event"] == "build" else {},
                     revision=records[0].get("revision"), pid=records[1].get("pid") if len(records) > 2 else None,
                     stop=None, restart=None)
     build, ready, warm = records[:3]
     drained, stop, restart = (tail.get(k) for k in TAIL)
     lanes = build["clients"]
-    check_build(build)
+    identity = build_summary(build)
     if not counter(ready["pid"]) or not ready["pid"]:
         raise ValueError("invalid service PID")
     profile = warm["accepted"], warm["expected_failures"], lanes
@@ -424,7 +470,7 @@ def summarize(records, minimum_seconds, *, progress=False):
     end_utc = windows[-1]["utc"]
     wall_span = (datetime.fromisoformat(end_utc) - datetime.fromisoformat(warm["utc"])).total_seconds()
     state = ("sampling", "drained", "stopped", "complete")[len(tail)]
-    return dict(state="error" if failure else state, error=failure,
+    return dict(state="error" if failure else state, error=failure, build=identity,
                 completed_48h=bool(restart) and full_profile and elapsed >= FULL_RUN,
                 revision=build["revision"], pid=ready["pid"], start_utc=warm["utc"],
                 measured_through_utc=end_utc, stop_utc=stop["utc"] if stop else None,
@@ -459,7 +505,29 @@ def finite_float(token):
     return value
 
 
-def inspect_log(path, *, progress=False, short=False, previous=None, hourly=False, run_id=None):
+def check_original(build, path, decoder):
+    """Compare fixed inputs with the first build, not its workload or results."""
+    if not build.get("prebuilt"):
+        raise ValueError("--original-build requires a reused build")
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rb") as stream:
+        original = decoder.decode(stream.readline().decode("utf-8"))
+    if not isinstance(original, dict) or original.get("event") != "build" or original.get("prebuilt"):
+        raise ValueError("expected the original build record")
+    check_build(original)
+    timestamp(original)
+    for key in ("revision", "optimization", "machine", "inputs", "app_sha256", "bit_sha256", "native_compiler"):
+        if original.get(key) != build.get(key):
+            raise ValueError(f"original build disagrees on {key}")
+    for key, value in (("utc", build["built_utc"]), ("platform", build["build_platform"]),
+                       ("sampler_sha256", build.get("build_sampler_sha256", build["sampler_sha256"]))):
+        if original[key] != value:
+            raise ValueError(f"original build disagrees on {key}")
+
+
+def inspect_log(path, *, progress=False, short=False, previous=None, hourly=False, run_id=None,
+                verify_app=None, verify_bit=None, verify_sampler=None, verify_runner=None, verify_project=None,
+                original_build=None):
     active = None
     if run_id is not None:
         data, active = read_live_log(path)
@@ -495,11 +563,10 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
     if progress and active is not None and [row["event"] for row in rows] == START[:len(rows)]:
         # The first sample follows the startup and warm-up requests. Never
         # accept these rows alone for a short test or a full measurement.
-        if rows:
-            check_build(rows[0])
-            for row in rows:
-                timestamp(row)
-        report = dict(state="starting", samples=0, completed_48h=False)
+        for row in rows:
+            timestamp(row)
+        report = dict(state="starting", samples=0, completed_48h=False,
+                      build=build_summary(rows[0]) if rows else {})
     else:
         report = summarize(rows, 0 if short or progress else FULL_RUN, progress=progress)
     if active is not None:
@@ -510,6 +577,11 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
         elif not active and report["state"] not in ("complete", "error"):
             report["last_state"] = report["state"]
             report["state"] = "interrupted"
+    if original_build is not None:
+        check_original(report["build"], original_build, decoder)
+        report["original_build_matched"] = True
+    report["verified_files"] = verify_files(report["build"], app=verify_app, bit=verify_bit,
+                                            sampler=verify_sampler, runner=verify_runner, project=verify_project)
     report["partial_line"] = partial
     if hourly:
         windows = (r for r in rows if r["event"] in ("sample", "drained"))
@@ -526,12 +598,23 @@ def main():
     mode.add_argument("--short", action="store_true", help="validate the recorded smoke-test duration")
     mode.add_argument("--progress", action="store_true", help="inspect a snapshot without certifying a 48-hour run")
     ap.add_argument("--previous", type=Path, help="require an exact prefix match with an earlier snapshot")
+    ap.add_argument("--original-build", type=Path, metavar="LOG",
+                    help="match a reused build against the first line of the original measurement log")
     ap.add_argument("--hourly", action="store_true", help="include hourly load, resource peaks and median trends")
+    files = ap.add_argument_group("compare local files with the recorded SHA-256 digests")
+    files.add_argument("--verify-app", type=Path, metavar="FILE", help="countd binary")
+    files.add_argument("--verify-bit", type=Path, metavar="FILE", help="bit used to compile countd")
+    files.add_argument("--verify-sampler", type=Path, metavar="FILE", help="script recorded as sampler_sha256")
+    files.add_argument("--verify-runner", type=Path, metavar="FILE", help="driver recorded for a reused build")
+    files.add_argument("--verify-project", type=Path, metavar="DIR", help="directory with the three countd inputs")
     args = ap.parse_args()
     try:
         path = run_directory(args.run_id) / "samples.jsonl" if args.run_id is not None else args.log
         result = inspect_log(path, progress=args.progress, short=args.short, previous=args.previous,
-                             hourly=args.hourly, run_id=args.run_id)
+                             hourly=args.hourly, run_id=args.run_id, verify_app=args.verify_app,
+                             verify_bit=args.verify_bit, verify_sampler=args.verify_sampler,
+                             verify_runner=args.verify_runner, verify_project=args.verify_project,
+                             original_build=args.original_build)
     except (OSError, EOFError, KeyError, ValueError, TypeError, OverflowError) as exc:
         ap.error(f"{args.log or args.run_id}: {exc}")
     print(json.dumps(result, indent=2, allow_nan=False))

@@ -101,6 +101,18 @@ python3 bench/countd/soak_report.py --run-id trial-01 --progress --hourly
 
 采样器正常退出后，在原机运行 `python3 bench/countd/soak_report.py --run-id trial-01 --hourly` 验收。WSL 退出或主机重启后，保留原目录，用新名称从零计时。
 
+### 核对本轮构建和文件
+
+报告的 `build` 来自日志首行，包含修订、平台、架构、并发度、测量配置和文件摘要。命名测量还包含 `build.run_id`。只看日志时 `verified_files` 是空对象。下面的命令适用于上面用 `build/bit` 首次构建的例子，请在仓库根目录运行。
+
+```sh
+python3 bench/countd/soak_report.py build/countd-48h/samples.jsonl --progress \
+  --verify-app build/countd-48h/countd --verify-bit build/bit \
+  --verify-sampler bench/countd/soak.py --verify-project examples/countd
+```
+
+各项可独立使用。只传手头有原件的选项，`verified_files` 只列本次从文件读取并确认匹配的 SHA-256。`--verify-project` 一次核对 `main.goose`、`bit.project`、`bit.lock`。文件缺失、缺少对应摘要或内容不符时，命令退出码为 2。可与 `--hourly`、`--previous` 和 gzip 快照组合使用。移交时保留对应版本的工具链和采样脚本，直接使用后来重建的文件可能得到不同摘要。
+
 ### 用同一份服务二进制重新计时
 
 在 Linux 上，将 `original_dir` 指向可信的首次构建目录，里面要有 `countd` 和首行记录了构建信息的 `samples.jsonl`。将 `original_revision` 设为当时的完整 Git 提交号，`new_dir` 设为尚未创建的目录。保持 `examples/countd` 的源码、清单和锁与原构建一致。
@@ -112,6 +124,16 @@ python3 bench/countd/soak.py --reuse-build "$original_dir" --source-revision "$o
 `--reuse-build` 与 `--exe` 二选一。采样器核对修订、三个输入文件的摘要、Linux 架构及复制后的服务摘要，拒绝把复测目录当成首次构建。新日志的 `build_sampler_sha256` 标识原构建使用的采样器，`sampler_sha256` 标识本次采样器。每轮单独预热和计时，保留旧日志。
 
 另开终端用 `python3 bench/countd/soak_report.py "$new_dir/samples.jsonl" --progress --hourly` 查看进度。结束后去掉 `--progress` 执行正式验收。若运行中断，先读原始日志末条 `error` 的 `clients` 和 `cleanup`，再对照成功窗口的 [分阶段耗时](../../docs/design/countd-bounded-concurrency.md#分阶段耗时与异常退出)。运行 `python3 bench/countd/check_soak_trace.py` 可独立检查故障记录和构建复用。
+
+复测时可同时核对首次构建记录和本轮服务文件。
+
+```sh
+python3 bench/countd/soak_report.py "$new_dir/samples.jsonl" --progress \
+  --original-build "$original_dir/samples.jsonl" --verify-app "$new_dir/countd" \
+  --verify-sampler bench/countd/soak.py --verify-project examples/countd
+```
+
+`original_build_matched=true` 表示两条构建记录的固定字段相符。首次测量的时长、请求和退出结果均不计入本轮。旧外部复测脚本可另用 `--verify-runner` 核对。详见[构建记录与原件](../../docs/design/countd-bounded-concurrency.md#构建记录与原件)。
 
 在 Linux 上，可用首次构建的产物复验两种退出顺序。短测的首次构建也可用于此命令。输出目录须为新目录。
 

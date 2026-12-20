@@ -37,7 +37,7 @@ python3 bench/countd/soak_report.py samples.jsonl --progress --previous earlier.
 python3 bench/countd/check_soak_report.py
 ```
 
-`--previous` 按解压后的原始字节比较前缀。旧快照若有残行，或两次采样的构建、进程、窗口数据有任何变化，比较会失败。报告检查构建记录中的修订号和各项摘要格式。复验二进制身份时仍要对照原件计算摘要。每行 JSON 必须使用唯一的字段名和有限数值，避免同名字段覆盖失败退出码。[CPython 3.14 解码器](https://github.com/python/cpython/blob/v3.14.0/Lib/json/decoder.py) 提供了逐对象检查键值对的接口。
+`--previous` 按解压后的原始字节比较同一轮测量的前缀。旧快照若有残行，或两次采样的构建、进程、窗口数据有任何变化，比较会失败。跨轮复用与[核对原件](#构建记录与原件)单独处理。每行 JSON 必须使用唯一的字段名和有限数值，避免同名字段覆盖失败退出码。[CPython 3.14 解码器](https://github.com/python/cpython/blob/v3.14.0/Lib/json/decoder.py) 提供了逐对象检查键值对的接口。
 
 进度统计从首个完整采样窗口开始。写入中的末行若尚未完成，进度模式会暂时跳过并标注 `partial_line`。终止记录后不得追加残行。即使构建失败、首个窗口尚未完成，或末行缺少换行符，完整的异常记录也会保留并以状态码 1 返回。校验失败返回 2，成功返回 0。
 
@@ -77,6 +77,20 @@ python3 bench/countd/check_soak_report.py
 用 `python3 bench/countd/check_soak_report.py` 复验。合成记录只验证报告器，Linux 实测仍需独立保留原始 JSONL、固定构建、采样器和完整收尾。
 
 设计参考 [k6 1.0.0 的逐条 JSON 输出](https://github.com/grafana/k6/blob/v1.0.0/internal/output/json/json.go)、[Prometheus procfs 0.16.1 的进程读取](https://github.com/prometheus/procfs/blob/v0.16.1/proc.go)和 [Python 3.14 的计时接口](https://github.com/python/cpython/blob/v3.14.0/Doc/library/time.rst)。Linux 采样器负责获取进程资源。进度与最终报告复用同一套记录校验，仅依赖 Python 标准库，可在其他系统分析快照。短测用于复验故障路径，持续运行期间的资源变化另行核实。[Grafana 长测指南](https://grafana.com/docs/k6/latest/testing-guides/test-types/soak-testing/) · [开环与闭环负载研究](https://static.usenix.org/events/nsdi06/tech/full_papers/schroeder/schroeder_html/index.html)
+
+### 构建记录与原件
+
+[SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) · 在 `da826919` 的合成完整记录中同时改变运行编号、平台架构和服务二进制摘要，报告仍逐项相同。为便于离线交接，报告保留原有统计，另列三种证据。
+
+| 字段 | 可确认的内容 |
+| --- | --- |
+| `build` | 日志首行记录的构建、运行平台、工具和测量配置。没有构建行时为空对象 |
+| `original_build_matched` | 显式传入 `--original-build` 时才出现。比对首次构建的修订、架构、优化、编译器、服务与输入摘要，并核对原构建时间、平台和采样脚本摘要 |
+| `verified_files` | 只列本次实际读取的匹配文件。两个日志记录相符仍不能代替文件核对 |
+
+复测可以更换宿主和采样周期。`--original-build` 只读取首次日志的第一行，拒绝用另一份复测充当首次构建。旧的外部驱动在 `runner_sha256` 中记录自身，`sampler_sha256` 仍指首次采样器。当前 `--reuse-build` 用 `build_sampler_sha256` 保留首次摘要，`runner_sha256` 和 `sampler_sha256` 指向同一份本轮脚本。`--verify-runner` 和 `--verify-sampler` 各自严格匹配同名字段。
+
+[SLSA 1.1 的构建来源模型](https://slsa.dev/spec/v1.1/provenance)区分产物和构建输入。[pip 25.3](https://github.com/pypa/pip/blob/25.3/src/pip/_internal/utils/hashes.py#L62-L99) 分块读取并核对摘要，[download-artifact v6](https://github.com/actions/download-artifact/blob/v6/src/download-artifact.ts#L154-L184) 将预期摘要交给下载端核对。这里沿用 Python 标准库，只读取命令行指定的原件和固定的三个工程文件，不执行被测程序。文件不一致返回 2，便于 Linux CI 直接拦截。摘要比对以可信日志为前提，不能证明日志来源或运行时加载了哪些文件。[复验命令](../../bench/countd/README.md#核对本轮构建和文件)
 
 ### 持久目录和中断识别
 

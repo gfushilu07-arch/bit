@@ -1,6 +1,8 @@
 """Verify the progress and acceptance paths without opening sockets or sleeping."""
+from contextlib import ExitStack
 from copy import deepcopy
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -282,6 +284,123 @@ class SoakReport(unittest.TestCase):
             summarize(rows[:1] + old[1:], 0)
         with self.assertRaises(ValueError):
             summarize(old[:1] + rows[1:], 0)
+
+    def test_verify_build_files_and_compressed_prefix(self):
+        with TemporaryDirectory(prefix="countd evidence ") as tmp, ExitStack() as cleanup:
+            root = Path(tmp)
+            rows = fixture()
+            build = rows[0]
+            build.update(prebuilt=True, built_utc=build["utc"], build_platform="Linux",
+                         native_compiler="cc", python="3.11", run_id="trial-01", unrelated="omit")
+            project = root / "project sources"
+            project.mkdir()
+            files = {name: root / (name + " copy") for name in ("app", "bit", "sampler", "runner")}
+            files.update({"inputs/" + name: project / name for name in build["inputs"]})
+            expected = {}
+            for key, path in files.items():
+                data = key.encode() + b"\0\xff\r\n"
+                path.write_bytes(data)
+                expected[key] = hashlib.sha256(data).hexdigest()
+                if key.startswith("inputs/"):
+                    build["inputs"][path.name] = expected[key]
+                else:
+                    build[key + "_sha256"] = expected[key]
+            log, prefix = root / "current log.gz", root / "early log.gz"
+            log.write_bytes(gzip.compress(encode(rows)))
+            prefix.write_bytes(gzip.compress(encode(rows[:4])))
+            original = {p: p.read_bytes() for p in (*files.values(), log, prefix)}
+            for p in original:
+                p.chmod(0o444)
+                cleanup.callback(p.chmod, 0o644)
+            args = [sys.executable, Path(__file__).with_name("soak_report.py"), log,
+                    "--short", "--previous", prefix]
+            command = subprocess.run([*args, "--verify-app", files["app"]], capture_output=True, timeout=10)
+            self.assertEqual(command.returncode, 0, command.stderr)
+            self.assertEqual(json.loads(command.stdout)["verified_files"], {"app": expected["app"]})
+            result = inspect_log(log, short=True, previous=prefix)
+            self.assertEqual(result["verified_files"], {})
+            self.assertEqual(result["build"], {k: v for k, v in build.items() if k not in ("event", "unrelated")})
+            for name in ("app", "bit", "sampler", "runner", "project"):
+                source = project if name == "project" else files[name]
+                args.extend(["--verify-" + name, source])
+                checked = inspect_log(log, short=True, previous=prefix, **{"verify_" + name: source})
+                keys = [k for k in expected if k.startswith("inputs/")] if name == "project" else [name]
+                self.assertEqual(checked["verified_files"], {k: expected[k] for k in keys})
+            command = subprocess.run(args, capture_output=True, timeout=10)
+            self.assertEqual(command.returncode, 0, command.stderr)
+            report = json.loads(command.stdout)
+            self.assertEqual(report["verified_files"], expected)
+            self.assertEqual(report["build"], result["build"])
+            self.assertNotIn(json.dumps(str(root))[1:-1], command.stdout.decode())
+            for name, other in (("app", "bit"), ("sampler", "runner"), ("runner", "sampler")):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                    inspect_log(log, short=True, previous=prefix, **{"verify_" + name: files[other]})
+            args[args.index("--verify-bit") + 1] = files["app"]
+            bad = subprocess.run(args, capture_output=True, timeout=10)
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn(b"SHA-256 mismatch", bad.stderr)
+            self.assertFalse(bad.stdout)
+            with self.assertRaises((ValueError, OSError)):
+                inspect_log(log, short=True, previous=prefix, verify_bit=root / "missing")
+            with self.assertRaises((ValueError, OSError)):
+                inspect_log(log, short=True, previous=root / "missing.gz", verify_app=files["app"])
+            changed = root / "different prefix.gz"
+            changed.write_bytes(gzip.compress(encode([dict(build, machine="other")])))
+            with self.assertRaises(ValueError):
+                inspect_log(log, short=True, previous=changed, verify_app=files["app"])
+            incomplete = root / "different project"
+            incomplete.mkdir()
+            with self.assertRaises((ValueError, OSError)):
+                inspect_log(log, short=True, verify_project=incomplete)
+            for name in build["inputs"]:
+                (incomplete / name).write_bytes((project / name).read_bytes())
+            (incomplete / "bit.lock").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                inspect_log(log, short=True, verify_project=incomplete)
+            for p, data in original.items():
+                self.assertEqual(p.read_bytes(), data)
+
+    def test_missing_build_or_runner_cannot_be_verified(self):
+        with TemporaryDirectory() as tmp:
+            log, runner = Path(tmp) / "samples.jsonl", Path(tmp) / "runner"
+            runner.write_bytes(b"runner")
+            rows = fixture()
+            rows[0]["sampler_sha256"] = hashlib.sha256(runner.read_bytes()).hexdigest()
+            log.write_bytes(encode(rows))
+            self.assertNotIn("runner_sha256", inspect_log(log, short=True)["build"])
+            with self.assertRaises(ValueError):
+                inspect_log(log, short=True, verify_runner=runner)
+            log.write_bytes(encode([dict(event="error", utc=rows[0]["utc"], detail="build failed")]))
+            with self.assertRaises(ValueError):
+                inspect_log(log, progress=True, verify_sampler=runner)
+
+    def test_reuse_must_match_the_original_build_record(self):
+        with TemporaryDirectory() as tmp:
+            source, replay = Path(tmp) / "original.gz", Path(tmp) / "replay.jsonl"
+            original = dict(fixture()[0], native_compiler="gcc", duration_s=25)
+            source.write_bytes(gzip.compress(encode([original]) + b'{"event":"sample"'))
+            for external in (False, True):
+                rows = fixture() if external else traced_fixture()
+                rows[0].update(prebuilt=True, native_compiler="gcc", built_utc=original["utc"],
+                               build_platform=original["platform"], platform="Linux-new", runner_sha256="f"*64)
+                if not external:
+                    rows[0].update(build_sampler_sha256=original["sampler_sha256"], sampler_sha256="f"*64)
+                replay.write_bytes(encode(rows))
+                result = inspect_log(replay, short=True, original_build=source)
+                self.assertTrue(result["original_build_matched"])
+                self.assertEqual(result["verified_files"], {})
+                self.assertNotIn("original_build_matched", inspect_log(replay, short=True))
+                for key, value in (("bit_sha256", "0"*64), ("machine", "arm64"), ("sampler_sha256", "1"*64),
+                                   ("utc", rows[1]["utc"]), ("native_compiler", "different")):
+                    with self.subTest(external=external, field=key), self.assertRaisesRegex(ValueError, key):
+                        source.write_bytes(gzip.compress(encode([dict(original, **{key: value})])))
+                        inspect_log(replay, short=True, original_build=source)
+                source.write_bytes(gzip.compress(encode([original])))
+                with self.assertRaises(ValueError):
+                    inspect_log(replay, short=True, original_build=replay)
+            replay.write_bytes(encode(fixture()))
+            with self.assertRaises(ValueError):
+                inspect_log(replay, short=True, original_build=source)
 
     def test_full_duration_still_needs_restart(self):
         rows = full_fixture()
