@@ -16,7 +16,7 @@ from logstored_service import run
 from lsp_protocol import Client, uri_of
 from release_target import standalone_environment, check_release_target, RELEASE_TARGETS
 from user_client import check_pair, concurrent
-from user_service import exercise
+from user_service import check_replacement, exercise, replacement_probe
 from user_sessions import check_sessions, make_probe
 from user_contract import FLAGS
 
@@ -213,6 +213,7 @@ def check(bit, examples, root, target=None):
     check_pair(native("userd"), native("userctl"), apps["probe"], root / "native")
     concurrent(native("userd"), native("userctl"), root)
     check_pair(jit("userd"), jit("userctl"), apps["probe"], root / "jit")
+    check_replacement(bit, replacement_probe(root), envs["userd"], "-O2")
     check_sessions(bit, make_probe(root), envs["userd"], "-O2")
     exercise([apps["userd"]], root / "operations", standalone_environment())
     assert all(p.read_bytes() == data for p, data in saved.items())

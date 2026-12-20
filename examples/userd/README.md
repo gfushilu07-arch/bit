@@ -43,6 +43,16 @@ python3 test/user_service.py --exe build/bit
 
 [协议测试](../../test/user_contract.py)固定预期 HTTP 字节和数据库变化。[存储测试](../../test/user_store.py)用独立事务制造争写和提交错误。[服务测试](../../test/user_service.py)用真实回环 HTTP 跨进程重启、持锁阻塞、检查健康和过载，再主动放弃读取写入结果并复查数据库。三者都使用临时目录。另见[短连接测量](../../bench/userd/README.md)。
 
+### 数据库线程异常退出
+
+[SUNB-118](https://multica.ai/sunbit/issues/01a29293-815b-7844-bc72-0acfbe8e72a0) 修复了替代线程执行旧命令的问题。在 `b8ef46bc` 的临时副本中让首个写线程在取件前中止，创建 91 号用户返回 504，再创建 92 号用户时连接断开，数据库中却出现了 91 号用户。进程内的类型队列在工作线程退出后仍然存在。
+
+现在执行器观察到退出后，先检查已入队的回复，再结清票据。若没有回复，返回 504 和 `outcome_unknown`，日志记录 `Effect.Unknown`。执行器用[工作池的类型化回收接口](../workpool/README.md#异常退出和替换)移除未读取的请求和停止标记，随后才允许新线程接单。读写线程分别清理，均不自动重放旧请求。应用仍须查询写入结果，线程退出前已经提交的事务可能有效。
+
+停机时，`--db-stats` 只包含正常交回统计的末代线程。若有线程中止，服务回收两条通道，日志可写时以 `worker_failed` 结束，退出码为 1，不输出成功标记 `STOP`。工作线程在持有原生资源时中止可能绕过回调清理，服务不能据此确认连接已关闭或事务已回滚。
+
+复验用 `test/user_service.py`。测试在隔离副本中替换首代线程，验证写入 91 未生效、92 只写一次、读取恢复和停机事件。另一组在提交并发布回复后、通知进度前退出，验证客户端仍收到 201。运行 `python3 -I test/user_packages.py --exe build/bit` 可用离线 Git 包重复验证。更新时一起升级 `userd` 和 `workpool`，路径依赖的锁和数据库结构不变。回退时先停服并核对结果未知的请求，恢复成套源码和锁。旧版仍有重放风险。
+
 ## 配置与观察
 
 [SUNB-107](https://multica.ai/sunbit/issues/SUNB-107) · 使用自己可控的临时目录。先准备 UTF-8 JSON 对象（最多 16 KiB），例如保存为 demo.json。
@@ -62,6 +72,6 @@ python3 test/user_service.py --exe build/bit
 - `GET /health` 检查 HTTP 服务是否存活。`GET /ready` 在有数据库任务排队时返回 503，不发起 SQL 探测。
 - 参考 [tower-http 0.6.6 的请求编号](https://github.com/tower-rs/tower-http/blob/tower-http-0.6.6/tower-http/src/request_id.rs)，每个进程从 1 生成新的 `X-Request-Id`，忽略客户端同名字段。按日志文件和 id 关联事件。
 - `request` 记录 UTC 时间、标签、路由模板、状态码（尚未生成时为 0）、单调耗时与排队纳秒数、交付结果和数据库状态。日志不收集请求正文、原始路径或凭据。请勿在标签中放入私密信息。
-- `Effect.Pending` 表示工作尚未返回。超时或停止后，用同一 id 的 `settled` 核实最终提交或回滚。未知状态需重新查询。信号停机时 `stopping` 报告执行和等待数，最后的 `drained` 在两个工作线程退出后记录。
+- `Effect.Pending` 表示工作尚未返回。超时或停止后，用同一 id 的 `settled` 核实最终提交或回滚。未知状态需重新查询。信号停机时 `stopping` 报告执行和等待数，两个工作线程正常退出后记录 `drained`。异常退出见[数据库线程异常退出](#数据库线程异常退出)。
 
 运行上文的服务测试可复验这些行为，包括并发、写锁、提交后超时、日志被替换和停止通知。故障屏障只插入临时副本。

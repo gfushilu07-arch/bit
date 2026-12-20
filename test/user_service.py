@@ -13,7 +13,7 @@ import tempfile
 from countd_stop import child, line
 from user_sessions import make_probe, check_sessions
 from user_stop import check_stop
-from user_ops import exercise_ops
+from user_ops import exercise_ops, read_events
 from logstored_service import run, STOP_EVENT
 from release_target import standalone_environment
 from user_contract import EXAMPLES, FLAGS, PROJECTS, cases, encode, replay
@@ -41,6 +41,97 @@ def issue(port, method, path, body=None):
         return response.status, response.read()
     finally:
         conn.close()
+
+
+FIRST_GENERATION = r'''
+thread_fn fail_first(lane: i64) {
+    let argv = args();
+    if lane == 0 && argv[2] == "--label" && argv[3] == "published" {
+        // Exit after the queue write but before the progress notification.
+        // The connection is closed before aborting this contained thread.
+        let m = workpool::receive<Writer, Request>();
+        let reply, status = userstore::execute(argv[1], m.data.command);
+        assert(status.code == 0 && reply.result == userapi::Result.Created);
+        let result = Response { reply: reply, effect: userstore::Effect.Committed };
+        assert(qput(workpool::Response<Writer, Response> { tag: Writer {}, ticket: m.ticket, data: result }));
+        abort("after publish");
+    }
+    abort("before receive");
+}
+'''
+
+
+def replacement_probe(root):
+    # Replace only the initial workers. Keep the restart path, service entry
+    # point and package lock intact. No failure switches in the shipped app.
+    probe = root / "replacement-probe"
+    shutil.copytree(root / "userd", probe)
+    worker = probe / "work.goose"
+    text = worker.read_text(encoding="utf-8")
+    start = "thread_spawn_contained(worker, i)"
+    assert text.count(start) == 1
+    worker.write_text(text.replace(start, "thread_spawn_contained(fail_first, i)") + FIRST_GENERATION,
+                      encoding="utf-8")
+    return probe
+
+
+def published_before_exit(cmd, db, env):
+    # Leave the failed reader idle through shutdown. The service must drain
+    # the writer and report the missing worker instead of claiming success.
+    log = db.with_suffix(".jsonl")
+    args = [*cmd, db, "--label", "published", "--log", log, "--db-stats", "2"]
+    with child(args, db.parent, env, STOP_EVENT) as proc:
+        port = int(line(proc.stdout).split()[1])
+        for key in (93, 94):
+            body = encode(dict(id=key, name="fresh"))
+            saved = encode(dict(id=key, name="fresh", version=1))
+            assert issue(port, "POST", "/users", body) == (201, saved)
+        out, err = proc.communicate(timeout=15)
+        assert proc.returncode == 1 and not out, (out, err)
+        assert err.splitlines() == [b"DB 0 1 1 1 0 1", b"userd: database worker failed to drain"], err
+    events = read_events(log)
+    assert [e["event"] for e in events] == ["ready", "request", "request", "worker_failed"], events
+    assert events[-1]["running"] == events[-1]["waiting"] == 0
+    assert [(e["id"], e["database"]) for e in events[1:-1]] == [
+        (1, "Effect.Committed"), (2, "Effect.Committed")], events
+    with closing(sqlite3.connect(db, timeout=0)) as con:
+        con.execute("BEGIN EXCLUSIVE")
+        assert con.execute("SELECT id,version FROM users ORDER BY id").fetchall() == [(93, 1), (94, 1)]
+
+
+def check_replacement(bit, probe, env, opt):
+    app = probe.parent / ("replacement" + opt + bit.suffix)
+    project = ["--project", probe / "bit.project", *FLAGS]
+    lock = probe / "bit.lock"
+    original = lock.read_bytes()
+    run([bit, "build", opt, *project, "-o", app], probe, env, building=True)
+    for mode, cmd, settings in (("native", [app], standalone_environment()),
+                                ("jit", [bit, "run", opt, *project, "--"], env)):
+        db = probe / (mode + opt + ".db")
+        log = db.with_suffix(".jsonl")
+        unknown = 504, b'{"error":"outcome_unknown"}'
+        saved = encode(dict(id=92, name="fresh", version=1))
+        with child([*cmd, db, "--log", log, "--db-stats", "4"], probe, settings, STOP_EVENT) as proc:
+            port = int(line(proc.stdout).split()[1])
+            assert issue(port, "POST", "/users", encode(dict(id=91, name="old"))) == unknown
+            assert issue(port, "POST", "/users", encode(dict(id=92, name="fresh"))) == (201, saved)
+            assert issue(port, "GET", "/users/91") == unknown
+            assert issue(port, "GET", "/users/92") == (200, saved)
+            out, err = proc.communicate(timeout=15)
+            assert proc.returncode == 0 and out.startswith(b"STOP 4 4 4 4 0 "), (out, err)
+            assert sorted(err.splitlines()) == [b"DB 0 1 1 1 0 1", b"DB 1 1 1 1 0 1"], err
+        with closing(sqlite3.connect(db, timeout=0)) as con:
+            con.execute("BEGIN EXCLUSIVE")
+            assert con.execute("SELECT id,name,version FROM users").fetchall() == [(92, "fresh", 1)]
+            assert con.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        events = read_events(log)
+        assert events[0]["event"] == "ready" and events[-1]["event"] == "drained", events
+        assert [(e["id"], e["status"], e["database"]) for e in events[1:-1]] == [
+            (1, 504, "Effect.Unknown"), (2, 201, "Effect.Committed"),
+            (3, 504, "Effect.Unknown"), (4, 200, "Effect.Read")], events
+        published_before_exit(cmd, probe / (mode + opt + "-published.db"), settings)
+        assert lock.read_bytes() == original
+        print(mode, opt, "writer and reader replaced without replaying orphaned requests", flush=True)
 
 
 def contention(cmd, db, env):
@@ -203,7 +294,9 @@ def check(bit, examples, root):
     run([bit, "lock", "--offline"], project, env)
     run([bit, "check", *FLAGS], project, env)
     probe = make_probe(root)
+    replacement = replacement_probe(root)
     for opt in ("-O0", "-O2"):
+        check_replacement(bit, replacement, env, opt)
         check_sessions(bit, probe, env, opt)
         exe = root / ("userd" + opt + bit.suffix)
         run([bit, "build", opt, *FLAGS, "-o", exe], project, env, building=True)

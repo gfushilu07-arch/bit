@@ -137,6 +137,12 @@ fn read<Tag>(tag: Tag, t: workpool::Ticket, cursor: i64) -> Response {
     assert(workpool::same(m.ticket, t));
     return m.data;
 }
+// Queue identity survives a worker. Only after its last reply is settled
+// may we discard an unread command or stop marker and reuse the lane.
+fn join_lane(lane: i64) -> bool {
+    if lane == 0 { return workpool::join_mailbox<Writer, Request>(pools[lane], 0); }
+    return workpool::join_mailbox<Reader, Request>(pools[lane], 0);
+}
 fn collect(lane: i64, t: workpool::Ticket, cursor: i64) {
     // Multiple observers may wake on the same progress edge.
     if !workpool::same(t, pools[lane].lanes[0].active) { return; }
@@ -151,9 +157,9 @@ fn collect(lane: i64, t: workpool::Ticket, cursor: i64) {
     if disposition == workpool::Outcome.Discarded { events::settled(t.id, response.effect); }
     else { events::update(t.id, jobs[i].wait_ns, response.effect); }
     reaped += 1;
-    if cursor == 0 {
-        workpool::join(pools[lane], 0);
-        if !pools[lane].closing { workpool::attach(pools[lane], 0, thread_spawn_contained(worker, lane)); }
+    if cursor == 0 && !pools[lane].closing {
+        join_lane(lane);
+        workpool::attach(pools[lane], 0, thread_spawn_contained(worker, lane));
     }
     pump(lane);
 }
@@ -204,20 +210,28 @@ fn drain() {
         workpool::close(pools[lane]);
         send(lane, workpool::Ticket {}, Request {});
     }
+    var finished: i64 = 0;
     for lane in capacity {
         let w = pools[lane].lanes[0];
         thread_wait(w.thread);
         if w.active.id != 0 { collect(lane, w.active, 0); }
-        else { assert(workpool::join(pools[lane], 0)); }
+        if join_lane(lane) { finished += 1; }
         assert(workpool::drained(pools[lane]));
     }
     assert(started == reaped);
-    for lane in capacity {
+    // An aborted worker has no final connection report. Reap both lanes
+    // before reporting failure, without waiting for a report that cannot arrive.
+    for i in finished {
         let n, got = qpoll<Totals>();
         assert(got && n.borrowed == n.returned && n.opened == n.closed && n.errors == 0);
         if stats {
             write_stderr(str("DB ", n.lane, " ", n.opened, " ", n.borrowed, " ", n.returned,
                              " ", n.discarded, " ", n.closed, "\n"));
         }
+    }
+    if finished != capacity {
+        events::lifecycle("worker_failed", started - reaped, waiting());
+        write_stderr("userd: database worker failed to drain\n");
+        events::failed = true;
     }
 }
