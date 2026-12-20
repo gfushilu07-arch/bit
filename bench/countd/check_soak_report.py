@@ -617,6 +617,30 @@ class SoakReport(unittest.TestCase):
                               longest_rise=dict(from_hour=1, to_hour=3, delta=400)))
         self.assertIsNone(report["trends"]["busy"]["rss_bytes"]["longest_rise"])
 
+    def test_hourly_baselines_compare_matching_phases_in_last_full_hour(self):
+        rows = full_fixture()[:64]  # 60 samples in hour 1, one in hour 2.
+        rows[1]["idle"]["rss_bytes"] = 2048000 - 1024
+        rows[2]["idle"]["rss_bytes"] = 2048000 + 2048
+        rows[2]["busy"].update(rss_bytes=2052096 + 8192, open_fds=17)
+        rows[-1]["idle"] = dict(rows[-1]["idle"], rss_bytes=4096000)
+        rows[-1]["busy"] = dict(rows[-1]["busy"], rss_bytes=4096000)
+        with TemporaryDirectory() as tmp:
+            log = Path(tmp) / "progress.jsonl"
+            log.write_bytes(encode(rows))
+            result = inspect_log(log, progress=True, hourly=True)
+        self.assertEqual(result["resources"]["rss_bytes"]["warm_busy"], 2052096 + 8192)
+        trends = result["hourly"]["trends"]
+        idle = trends["idle"]["rss_bytes"]
+        self.assertIsNone(idle["delta"])  # Only one complete hour.
+        self.assertEqual(idle["last_median"], 2048000)
+        self.assertEqual(idle["delta_from_ready"], 1024)
+        self.assertEqual(idle["delta_from_warm"], -2048)
+        busy = trends["busy"]["rss_bytes"]
+        self.assertEqual(busy["last_median"], 2052096)
+        self.assertEqual(busy["delta_from_warm"], -8192)
+        self.assertNotIn("delta_from_ready", busy)
+        self.assertEqual(trends["busy"]["open_fds"]["delta_from_warm"], -1)
+
     def test_hourly_gaps_and_drain_only(self):
         r = fixture()
         drain_latency = deepcopy(r[4]["latency_ms"])
@@ -687,6 +711,46 @@ class SoakReport(unittest.TestCase):
         end[1].update(elapsed_seconds=FULL_RUN, stdout="STOP 11532 5766")
         with self.assertRaisesRegex(ValueError, "too few waves"):
             summarize(rows[:4] + windows + end, FULL_RUN)
+
+    def test_wave_gap_window_first_peak_and_neighbors(self):
+        rows = fixture()
+        rows[0].update(duration_s=185, wave_s=5, sample_s=60)
+        samples = rows[:4]
+        # Between 60 and 120 s, one 26.6736 s gap and six 5.5544 s
+        # gaps allow seven waves. The following window recovers to twelve.
+        for n, waves, gap in ((2, 12, 5), (3, 7, 26.6736), (4, 12, 26.6736)):
+            samples.append(dict(rows[4], utc=f"2026-12-10T12:0{n-1}:03+00:00",
+                                seconds=60*(n-1)+3, window_seconds=60, max_wave_gap_s=gap,
+                                accepted=samples[-1]["accepted"] + 4*waves,
+                                resets=n, deadlines=n, expected_failures=2+2*n,
+                                idle=dict(rows[4]["idle"], rss_bytes=2048000+n*1024),
+                                busy=dict(rows[4]["busy"], open_fds=14+n),
+                                latency_ms=dict(normal=dict(count=3*waves-2, p50=1, p95=n),
+                                                slow=dict(count=waves, p50=51, p95=50+n))))
+        report = summarize(samples, 0, progress=True)
+        self.assertEqual(report["max_wave_gap_s"], 26.6736)
+        window = report["max_wave_gap_window"]
+        for key, n, count, gap in (("previous", 2, 48, 5), ("observed", 3, 28, 26.6736),
+                                   ("next", 4, 48, 26.6736)):
+            row = samples[n+2]
+            self.assertEqual(window[key], dict(sample=n, utc=row["utc"], seconds=row["seconds"],
+                                               window_seconds=60, max_wave_gap_s=gap, accepted=count,
+                                               waves=count//4, normal_p95_ms=n, slow_p95_ms=50+n,
+                                               idle=row["idle"], busy=row["busy"]))
+
+    def test_wave_gap_window_boundaries(self):
+        rows = fixture()
+        self.assertIsNone(summarize(rows[:4], 0, progress=True)["max_wave_gap_window"])
+        rows[3].update(seconds=3.001, window_seconds=3.001, max_wave_gap_s=.001)
+        first = summarize(rows[:4], 0, progress=True)["max_wave_gap_window"]
+        self.assertIsNone(first["previous"])
+        self.assertIsNone(first["next"])
+        self.assertEqual(first["observed"]["accepted"], 4)
+        rows[4].update(seconds=8.001)
+        last = summarize(rows, 0)["max_wave_gap_window"]
+        self.assertEqual(last["previous"], first["observed"])
+        self.assertEqual(last["observed"]["sample"], 2)
+        self.assertIsNone(last["next"])  # The drained row is not a sample.
 
     def test_reported_wave_gap_bounds_the_fault_schedule(self):
         # The second fault wave has to start at or after the 5 s deadline.

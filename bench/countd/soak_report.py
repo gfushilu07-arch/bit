@@ -182,7 +182,7 @@ def resource_summary(field, ready, warm, samples, drained, elapsed):
     busy = [r["busy"][field] for r in samples]
     first = [r["idle"][field] for r in samples if r["seconds"] <= 3600]
     last = [r["idle"][field] for r in samples if r["seconds"] > elapsed - 3600]
-    return dict(ready=ready["idle"][field], warm=warm["idle"][field],
+    return dict(ready=ready["idle"][field], warm=warm["idle"][field], warm_busy=warm["busy"][field],
                 latest=idle[-1], final=drained["idle"][field] if drained else None,
                 idle_min=min(idle), idle_max=max(idle), active_min=min(busy), active_max=max(busy),
                 first_hour_idle_median=median(first) if first else None,
@@ -206,6 +206,27 @@ def latency_summary(windows):
 
 def gap_limit(build):
     return max(30, 4 * build["wave_s"])
+
+
+def gap_window(samples, worst_gap):
+    """Locate the first *observation* of a cumulative peak, not its start time."""
+    if not worst_gap:
+        return None
+    peak = next(i for i, row in enumerate(samples) if row["max_wave_gap_s"] == worst_gap)
+
+    def describe(i):
+        if not 0 <= i < len(samples):
+            return None
+        row = samples[i]
+        accepted = row["accepted"] - (samples[i - 1]["accepted"] if i else LANES)
+        latency = row["latency_ms"]
+        usage = {phase: {key: row[phase][key] for key in ("established", *RESOURCES)}
+                 for phase in ("idle", "busy")}
+        return dict(sample=i + 1, utc=row["utc"], seconds=row["seconds"], window_seconds=row["window_seconds"],
+                    max_wave_gap_s=row["max_wave_gap_s"], accepted=accepted, waves=accepted // LANES,
+                    normal_p95_ms=latency["normal"]["p95"], slow_p95_ms=latency["slow"]["p95"], **usage)
+
+    return dict(previous=describe(peak - 1), observed=describe(peak), next=describe(peak + 1))
 
 
 def check_latency(row, previous, limit, index):
@@ -274,7 +295,7 @@ def collect_phases(peaks, row, before, request_limit=None):
                 raise ValueError(f"phase peaks disagree with {kind} {key} at {row['seconds']} s")
 
 
-def median_trend(points):
+def median_trend(points, *, warm=None, ready=None):
     """Compare full hours only. A missing hour or a plateau breaks a rise."""
     if not points:
         return None
@@ -290,12 +311,18 @@ def median_trend(points):
     if best_end > best_start:
         first, last = points[best_start], points[best_end]
         rise = dict(from_hour=first[0], to_hour=last[0], delta=last[1] - first[1])
-    return dict(hours=len(points), first_hour=points[0][0], last_hour=points[-1][0],
-                delta=points[-1][1] - points[0][1] if len(points) > 1 else None,
-                longest_rise=rise)
+    last_median = points[-1][1]
+    trend = dict(hours=len(points), first_hour=points[0][0], last_hour=points[-1][0],
+                 delta=last_median - points[0][1] if len(points) > 1 else None,
+                 longest_rise=rise)
+    if warm is not None:
+        trend.update(last_median=last_median, delta_from_warm=last_median - warm)
+    if ready is not None:
+        trend["delta_from_ready"] = last_median - ready
+    return trend
 
 
-def hourly_summary(windows, elapsed):
+def hourly_summary(windows, elapsed, resources=None):
     # The sampler reports aggregates, so assign each *whole* window to
     # its monotonic end time. Do not interpolate counts or percentiles.
     hours = []
@@ -325,7 +352,13 @@ def hourly_summary(windows, elapsed):
                     series.append((hour, value))
         hours.append(item)
         previous_hour = hour
-    trends = {phase: {k: median_trend(v) for k, v in fields.items()} for phase, fields in points.items()}
+    # Compare like phases. Only idle has a reading before warm-up.
+    trends = {"idle": {}, "busy": {}}
+    for field in RESOURCES:
+        baseline = resources[field] if resources else {}
+        trends["idle"][field] = median_trend(points["idle"][field], warm=baseline.get("warm"),
+                                             ready=baseline.get("ready"))
+        trends["busy"][field] = median_trend(points["busy"][field], warm=baseline.get("warm_busy"))
     return dict(hours=hours, trends=trends)
 
 
@@ -483,6 +516,7 @@ def summarize(records, minimum_seconds, *, progress=False):
                 utc_span_seconds=wall_span, utc_minus_monotonic_seconds=round(wall_span - elapsed, 3),
                 samples=len(samples), accepted_before_stop=accepted, expected_failures_before_stop=failed,
                 resets=len(samples), deadlines=len(samples), max_wave_gap_s=worst_gap,
+                max_wave_gap_window=gap_window(samples, worst_gap),
                 stop=stop["stdout"] if stop else None, restart=restart["stdout"] if restart else None,
                 resources=resources, latency=latency_summary(windows), **phases)
 
@@ -603,7 +637,7 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
     report["partial_line"] = partial
     if hourly:
         windows = (r for r in rows if r["event"] in ("sample", "drained"))
-        report["hourly"] = hourly_summary(windows, report.get("elapsed_seconds", 0))
+        report["hourly"] = hourly_summary(windows, report.get("elapsed_seconds", 0), report.get("resources"))
     return report
 
 

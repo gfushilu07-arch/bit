@@ -78,7 +78,9 @@ python3 bench/countd/soak_report.py build/countd-48h/samples.jsonl
 
 运行中可用 `python3 bench/countd/soak_report.py build/countd-48h/samples.jsonl --progress` 只读查看进度。用 `--previous` 比对早先的快照，详见[日志和退出码](../../docs/design/countd-bounded-concurrency.md#如何核对正在采样的服务)。报告校验可在其他平台独立运行，执行 `python3 bench/countd/check_soak_report.py` 无需启动服务。
 
-加上 [`--hourly`](../../docs/design/countd-bounded-concurrency.md#逐小时比较负载与资源) 可对照每小时的接入量、故障数、空闲和忙碌时的文件描述符数与 RSS。用 `hourly.trends` 查看完整小时之间的变化及最长连续上升区间。最后不足一小时的数据仍列在 `hourly.hours` 中。
+查看 [`max_wave_gap_window`](../../docs/design/countd-bounded-concurrency.md#定位最大批次间隔) 可以定位首次记录最大间隔的采样窗口。`observed` 给出窗口序号、结束时间、本窗口接入量、批数、P95 和资源。`previous` 和 `next` 方便判断前后负载变化。累计最大值持平时，只有首次观测的窗口会被选中。
+
+加上 [`--hourly`](../../docs/design/countd-bounded-concurrency.md#逐小时比较负载与资源) 可对照每小时的接入量、故障数、空闲和忙碌时的文件描述符数与 RSS。`hourly.trends` 展示完整小时之间的变化及最长连续上升区间。`delta_from_warm` 比较最后一个有样本的完整小时与相同状态下的预热基线，空闲时还有相对就绪值的 `delta_from_ready`。最后不足一小时的数据仍列在 `hourly.hours` 中。
 
 每个采样窗口记录成功请求数、普通和慢客户端各自的 P50/P95、累计故障注入次数、并发与空闲两次的文件描述符数和 RSS。活跃连接数只统计被测进程实际持有、处于 ESTABLISHED 状态且属于本次监听端口的 IPv4 TCP 套接字。延迟从创建客户端连接前开始计算，包含等待四个连接就绪的时间。报告给出各窗口 P95 的中位数、最慢窗口及其 UTC；故障连接单独计数。对照首次就绪、预热后、首尾小时的空闲中位数及最终停机前的状态，原始窗口保留时间顺序。[现有采样器](../../scripts/toolchain.py) · [Linux procfs](https://www.kernel.org/doc/html/latest/filesystems/proc.html) · [k6 长时测量说明](https://grafana.com/docs/k6/latest/testing-guides/test-types/soak-testing/)
 
@@ -123,7 +125,7 @@ python3 bench/countd/soak_report.py build/countd-48h/samples.jsonl --progress \
 python3 bench/countd/soak.py --reuse-build "$original_dir" --source-revision "$original_revision" --output "$new_dir"
 ```
 
-`--reuse-build` 与 `--exe` 二选一。采样器核对修订、三个输入文件的摘要、Linux 架构及复制后的服务摘要，拒绝把复测目录当成首次构建。新日志的 `build_sampler_sha256` 标识原构建使用的采样器，`sampler_sha256` 标识本次采样器。每轮单独预热和计时，保留旧日志。
+`--reuse-build` 与 `--exe` 二选一。采样器核对修订、三个输入文件的摘要、Linux 架构及复制前后的服务摘要，拒绝把复测目录当成首次构建。新日志的 `build_sampler_sha256` 标识原构建使用的采样器，`sampler_sha256` 标识本次采样器。每轮单独预热和计时，保留旧日志。
 
 另开终端用 `python3 bench/countd/soak_report.py "$new_dir/samples.jsonl" --progress --hourly` 查看进度。结束后去掉 `--progress` 执行正式验收。若运行中断，先读原始日志末条 `error` 的 `clients` 和 `cleanup`，再对照成功窗口的 [分阶段耗时](../../docs/design/countd-bounded-concurrency.md#分阶段耗时与异常退出)。运行 `python3 bench/countd/check_soak_trace.py` 可独立检查故障记录和构建复用。
 
@@ -137,11 +139,13 @@ python3 bench/countd/soak_report.py "$new_dir/samples.jsonl" --progress \
 
 `original_build_matched=true` 表示两条构建记录的固定字段相符。复用或核对原件时，首次构建须记录 Linux 平台、原生编译器和四路并发。首次测量的时长、请求和退出结果均不计入本轮。旧外部复测脚本可另用 `--verify-runner` 核对。详见[构建记录与原件](../../docs/design/countd-bounded-concurrency.md#构建记录与原件)。
 
-在 Linux 上，可用首次构建的产物复验两种退出顺序。短测的首次构建也可用于此命令。输出目录须为新目录。
+在 Linux 上，可用首次构建的产物复验两种退出顺序和一次发压延迟。短测的首次构建也可用于此命令。输出目录须为新目录。
 
 ```sh
 python3 bench/countd/check_soak_failures.py --reuse-build "$original_dir" \
   --source-revision "$original_revision" --output "$PWD/build/countd-soak-failures"
 ```
 
-`late-client` 让预热后的首个慢客户端延迟 3.5 秒发送，检查采样器清理前服务仍在运行。`finite-service` 让服务完成一次请求并退出，再尝试第二次连接，检查清理前后都保留退出码 0。两个子目录都应留下以 `error` 结尾的日志。复验脚本退出 0 表示两种故障均按预期被识别。
+`late-client` 让预热后的首个慢客户端延迟 3.5 秒发送，检查采样器清理前服务仍在运行。`finite-service` 让服务完成一次请求并退出，再尝试第二次连接，检查清理前后都保留退出码 0。两个子目录都应留下以 `error` 结尾的日志。
+
+`delayed-wave` 完成首批请求后暂停发压 5 秒，运行 22 秒短测。脚本独立计时，核对第二个采样窗口首次记录峰值、下一次启动间隔缩短、服务正常停机和重启。脚本退出 0 表示三个场景均通过。可在输出目录中查看 `delayed-wave/samples.jsonl`，用 `soak_report.py` 的 `--short` 模式复核。

@@ -1,4 +1,4 @@
-"""Replay two real Linux service failures against a trusted countd smoke build."""
+"""Replay two failures and a recoverable load delay against a Linux countd build."""
 import argparse
 from contextlib import ExitStack
 from pathlib import Path
@@ -12,11 +12,26 @@ import soak
 from soak_report import inspect_log
 
 
+def command(args, target, seconds):
+    return ["soak.py", "--reuse-build", str(args.reuse_build), "--source-revision", args.source_revision,
+            "--output", str(target), "--seconds", str(seconds), "--wave-seconds", "1", "--sample-seconds", "5"]
+
+
+def report(args, target, *, failed):
+    result = inspect_log(target / "samples.jsonl", progress=failed, short=not failed, hourly=True,
+                         original_build=args.reuse_build / "samples.jsonl", verify_app=target / "countd",
+                         verify_sampler=Path(soak.__file__), verify_project=soak.PROJECT)
+    expected = {"app", "sampler"} | {"inputs/" + name for name in soak.PROJECT_FILES}
+    if not result["original_build_matched"] or result["verified_files"].keys() != expected:
+        raise AssertionError(f"{target.name} lost build provenance")
+    if result["state"] != ("error" if failed else "complete") or result["completed_48h"]:
+        raise AssertionError(f"{target.name} reported an unexpected outcome")
+    return result
+
+
 def replay(args, delayed):
     case = "late-client" if delayed else "finite-service"
     target = args.output / case
-    argv = ["soak.py", "--reuse-build", str(args.reuse_build), "--source-revision", args.source_revision,
-            "--output", str(target), "--seconds", "15", "--wave-seconds", "1", "--sample-seconds", "5"]
     exchange, admitted, child = soak.exchange, soak.admitted, soak.child
 
     def late(sock, trace, proc):
@@ -37,7 +52,7 @@ def replay(args, delayed):
         return first + admitted(stack, proc, address, traces[1:])
 
     with ExitStack() as patches:
-        patches.enter_context(patch.object(sys, "argv", argv))
+        patches.enter_context(patch.object(sys, "argv", command(args, target, 15)))
         if delayed:
             patches.enter_context(patch.object(soak, "exchange", late))
         else:
@@ -50,14 +65,7 @@ def replay(args, delayed):
         else:
             raise AssertionError(f"{case} unexpectedly succeeded")
 
-    result = inspect_log(target / "samples.jsonl", progress=True, hourly=True,
-                         original_build=args.reuse_build / "samples.jsonl", verify_app=target / "countd",
-                         verify_sampler=Path(soak.__file__), verify_project=soak.PROJECT)
-    if not result["original_build_matched"] or len(result["verified_files"]) != 5:
-        raise AssertionError(f"{case} lost build provenance")
-    if result["state"] != "error" or result["completed_48h"]:
-        raise AssertionError(f"{case} reported as a valid run")
-    error = result["error"]
+    error = report(args, target, failed=True)["error"]
     cleanup = error["cleanup"]
     lane = error["clients"][1]
     if not (lane["failed_ns"] <= error["wave_failed_ns"] <= cleanup["before_ns"] <= cleanup["after_ns"]):
@@ -72,6 +80,37 @@ def replay(args, delayed):
     print(case, lane["failed_stage"], observed)
 
 
+def replay_gap(args):
+    target = args.output / "delayed-wave"
+    starts = []
+    wave = soak.wave
+
+    def delayed(pool, proc, address, accepted, *rest):
+        if accepted:  # Exclude the warm-up.
+            starts.append(time.monotonic())
+        result = wave(pool, proc, address, accepted, *rest)
+        if len(starts) == 1:
+            # All four clients have finished. Pause only the load generator.
+            time.sleep(5)
+        return result
+
+    with patch.object(sys, "argv", command(args, target, 22)), patch.object(soak, "wave", delayed):
+        soak.main()
+    result = report(args, target, failed=False)
+    peak = result["max_wave_gap_window"]
+    if not peak or not peak["previous"] or not peak["next"] or peak["observed"]["sample"] != 2:
+        raise AssertionError(("load gap was not located", peak))
+    # Check actual starts independently. An unchanged cumulative maximum
+    # cannot by itself show whether subsequent waves recovered.
+    long_gap = starts[1] - starts[0]
+    following = starts[2] - starts[1]
+    if not (long_gap >= 5 and following < long_gap and result["max_wave_gap_s"] >= 5
+            and peak["previous"]["waves"] == peak["observed"]["waves"] == 1
+            and peak["next"]["max_wave_gap_s"] == peak["observed"]["max_wave_gap_s"]):
+        raise AssertionError((starts, peak))
+    print(target.name, round(long_gap, 3), round(following, 3), result["stop"], result["restart"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reuse-build", required=True, type=Path)
@@ -83,6 +122,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     for delayed in (True, False):
         replay(args, delayed)
+    replay_gap(args)
 
 
 if __name__ == "__main__":
