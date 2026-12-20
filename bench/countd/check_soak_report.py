@@ -27,7 +27,7 @@ def fixture():
         dict(event="sample", seconds=3, window_seconds=3, accepted=8, expected_failures=4,
              resets=1, deadlines=1, idle=idle, busy=busy, max_wave_gap_s=0, latency_ms=latency),
         dict(event="sample", seconds=8, window_seconds=5, accepted=12, expected_failures=6,
-             resets=2, deadlines=2, idle=idle, busy=busy, max_wave_gap_s=3, latency_ms=latency),
+             resets=2, deadlines=2, idle=idle, busy=busy, max_wave_gap_s=5, latency_ms=latency),
         dict(event="drained", seconds=10, accepted=12, expected_failures=6, idle=idle, latency_ms={}),
         dict(event="stop", pid=12, elapsed_seconds=10, stdout="STOP 16 10", exit_code=0),
         dict(event="restart", pid=13, stdout="STOP 1 0", exit_code=0),
@@ -244,6 +244,33 @@ class SoakReport(unittest.TestCase):
             summarize(rows[:4] + rows[-3:], FULL_RUN)
         # The same gap inside the sampling period must fail before drain.
         rows[4].update(seconds=FULL_RUN, window_seconds=FULL_RUN - 3)
+        with self.assertRaisesRegex(ValueError, "too few waves"):
+            summarize(rows[:5], 0, progress=True)
+
+    def test_sparse_windows_cannot_borrow_a_wave_at_every_boundary(self):
+        rows = fixture()
+        rows[0].update(duration_s=FULL_RUN, sample_s=60, wave_s=5)
+        # One wave per minute can pass an isolated (1 + 1) * 30 s check.
+        # The complete run cannot have a maximum gap of just 30 seconds.
+        windows = [dict(rows[4], seconds=60*n+3, window_seconds=60,
+                        accepted=8+4*n, expected_failures=4+2*n, resets=n+1,
+                        deadlines=n+1, max_wave_gap_s=30) for n in range(1, FULL_RUN // 60)]
+        end = rows[-3:]
+        end[0].update(seconds=FULL_RUN, accepted=windows[-1]["accepted"] + 4,
+                      expected_failures=windows[-1]["expected_failures"],
+                      latency_ms=dict(normal=dict(count=3, p50=1, p95=2),
+                                      slow=dict(count=1, p50=50, p95=51)))
+        end[1].update(elapsed_seconds=FULL_RUN, stdout="STOP 11532 5766")
+        with self.assertRaisesRegex(ValueError, "too few waves"):
+            summarize(rows[:4] + windows + end, FULL_RUN)
+
+    def test_reported_wave_gap_bounds_the_fault_schedule(self):
+        # The second fault wave has to start at or after the 5 s deadline.
+        # A 4-decimal gap may be rounded down, but not by a whole tick.
+        rows = fixture()
+        rows[0]["sample_s"] = 5.00004
+        self.assertEqual(summarize(rows, 0)["state"], "complete")
+        rows[4]["max_wave_gap_s"] = 4.9999
         with self.assertRaisesRegex(ValueError, "too few waves"):
             summarize(rows[:5], 0, progress=True)
 

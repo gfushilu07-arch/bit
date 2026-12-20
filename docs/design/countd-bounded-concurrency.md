@@ -55,6 +55,10 @@ python3 bench/countd/check_soak_report.py
 
 报告还会按每批四个连接核对窗口内的接入数。采样器对相邻两批的启动间隔和最后一批到结束的间隔设有上限，取 30 秒与设定发起间隔的四倍中较大的值。若某段时间内的批次数即使按这个上限推算也不足以覆盖该时段，报告会拒绝这份记录。这样能发现只在开头几秒有请求、随后把结束时间改成 48 小时的日志。这个检查无法从汇总数据还原每个请求的发起时间。
 
+2026-12-20 · [SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) 验证了另一种缺口。每分钟只有一批、最大间隔却声称为 30 秒的合成日志，原先能在每个窗口重复借用一次边界余量，最终通过 48 小时校验。现在从预热结束起，按新增批数和截至该窗口记录的最大间隔，逐窗推算最后一批最晚可能开始的时间。它不能晚于窗口结束，也必须能到达本次故障的预定时间。间隔和结束时刻分别保留四位和三位小数，各允许半个最小单位的舍入误差。排空行没有最大间隔字段，沿用采样器上限。
+
+[k6 1.3.0](https://github.com/grafana/k6/blob/v1.3.0/lib/executor/constant_arrival_rate.go#L297-L320) 单独统计未执行的迭代，[Prometheus 3.5.0](https://github.com/prometheus/prometheus/blob/v3.5.0/promql/functions.go#L63-L172) 可在区间边界外推变化量。验收只检查记录中的请求能否覆盖计时，不估算缺失请求。用 `python3 bench/countd/check_soak_report.py` 复验稀疏流量和舍入边界，36 份历史快照共 6390 个采样窗口的报告结果保持一致。
+
 **正式验收运行 `python3 bench/countd/soak_report.py samples.jsonl`，不附加模式参数。** 这要求计时至少 48 小时、完成原定时长、停机和重启。`--short` 只取消 48 小时的最低时长要求，仍会核对原定时长、流量和完整收尾。测试中的合成时间只用于回归校验。
 
 设计参考 [k6 1.0.0 的逐条 JSON 输出](https://github.com/grafana/k6/blob/v1.0.0/internal/output/json/json.go)、[Prometheus procfs 0.16.1 的进程读取](https://github.com/prometheus/procfs/blob/v0.16.1/proc.go)和 [Python 3.14 的计时接口](https://github.com/python/cpython/blob/v3.14.0/Doc/library/time.rst)。Linux 采样器负责获取进程资源。进度与最终报告复用同一套记录校验，仅依赖 Python 标准库，可在其他系统分析快照。短测用于复验故障路径，持续运行期间的资源变化另行核实。[Grafana 长测指南](https://grafana.com/docs/k6/latest/testing-guides/test-types/soak-testing/) · [开环与闭环负载研究](https://static.usenix.org/events/nsdi06/tech/full_papers/schroeder/schroeder_html/index.html)
@@ -66,6 +70,7 @@ python3 bench/countd/check_soak_report.py
 - [XDG 0.8](https://specifications.freedesktop.org/basedir-spec/0.8/) 将跨启动保留的状态放在用户状态目录。参照 [Prometheus 3.5 的数据目录锁](https://github.com/prometheus/prometheus/blob/v3.5.0/tsdb/tsdbutil/dir_locker.go)和 [Cargo 0.91 的文件锁](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/util/flock.rs)，[命名长测](../../bench/countd/README.md#在-linux-或-wsl-上保留长测记录)独占新目录并锁住原始日志，沿用每条记录写入后的 `fsync`。不引入数据库或后台服务。
 - 采样器持有 [Linux 独占文件锁](https://man7.org/linux/man-pages/man2/flock.2.html)。同机进度查询非阻塞地尝试共享锁，冲突时记录 `writer_active=true`。这只能证明查询时锁被占用。还需比较连续快照的前缀、单调计时和接入数来判断负载是否推进。文件锁随文件描述符关闭而释放，避免将旧 PID 误认成原进程。该约定只用于本机原目录，网络文件系统或复制出的日志应使用快照模式。
 - [tmux](https://github.com/tmux/tmux/wiki/Getting-Started) 能让终端分离，[WSL 的实例生命周期](https://devblogs.microsoft.com/commandline/systemd-support-is-now-available-in-wsl/)还受宿主控制。第四轮分离后只留下一个完整窗口，复查时锁已释放。即使外层脚本写下 0，缺少停机和重启记录也不能通过。原机查询报告 `interrupted`，原始字节复制到另一台机器仍可校验。后续在 Windows 前台保留 WSL 命令。
+- 第五轮在第 297 个窗口后中断，保留了 17767.602 秒、14204 次接入的原始记录，原因未确定。第六轮在同一台 Ubuntu 22.04 WSL 上用 [systemd 249 的临时用户服务](https://github.com/systemd/systemd/blob/v249/man/systemd-run.xml) 运行原采样器，日志直接写入状态目录，前台 `wsl.exe` 用 `systemd-run --user --wait --collect` 等待。服务和 SSH 的输出管道分离，宿主休眠、关机或 WSL 退出仍可能中断测量。
 
 正式验收沿用 48 小时、原构建身份、逐窗口负载、在途停机与重启的全部要求。中断后换新名称和新目录，旧日志不续写，时长不相加。
 

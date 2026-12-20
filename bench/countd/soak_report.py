@@ -254,7 +254,7 @@ def summarize(records, minimum_seconds, *, progress=False):
     check_usage(warm["busy"], lanes)
     check_usage(warm["idle"], 0)
     accepted, failed = lanes, 2
-    row_time = worst_gap = 0
+    row_time = worst_gap = latest_start = 0
     gap_limit = max(30, 4 * build["wave_s"])
     windows = samples + ([drained] if drained else [])
     for index, row in enumerate(windows, 1):
@@ -272,11 +272,6 @@ def summarize(records, minimum_seconds, *, progress=False):
         if fault and ((index == 1 and delta != lanes)
                       or current + .001 < (index - 1) * build["sample_s"]):
             raise ValueError(f"fault injection outside schedule in window {index}")
-        # The sampler bounds the gap between wave starts and the final
-        # drain. Allow one extra interval for a wave crossing a boundary
-        # and 1 ms for the two rounded timestamps.
-        if current - row_time > (delta // lanes + 1) * gap_limit + .001:
-            raise ValueError(f"too few waves to cover window {index}")
         check_usage(row["idle"], 0)
         failures = 2 if fault else 0
         if not isinstance(row["latency_ms"], dict):
@@ -296,6 +291,15 @@ def summarize(records, minimum_seconds, *, progress=False):
                     or not number(row["max_wave_gap_s"], worst_gap) or row["max_wave_gap_s"] > gap_limit):
                 raise ValueError(f"fault counts or wave spacing disagree in window {index}")
             worst_gap = row["max_wave_gap_s"]
+        # Carry the latest possible wave start across windows. A sample
+        # ends after its fault wave started, and cannot bank earlier traffic
+        # to cover a later gap. Only the drain lacks a recorded maximum.
+        # Gaps and window ends are rounded to 4 and 3 decimal places.
+        gap = min(gap_limit, worst_gap + .00005) if fault else gap_limit
+        latest_start = min(current + .0005, latest_start + (delta // lanes) * gap)
+        if (current > latest_start + gap_limit + .0005
+                or (fault and latest_start + .000001 < (index - 1) * build["sample_s"])):
+            raise ValueError(f"too few waves to cover window {index}")
         accepted += delta
         failed += failures
         if failed != row["expected_failures"]:
