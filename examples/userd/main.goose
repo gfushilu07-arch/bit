@@ -71,7 +71,8 @@ async fn exchange(peer: linear net::Socket, slot: i64, expires: task::Instant) {
             let parsed = r.state == http1server::State.Done;
             let code = if parsed { userapi::status(reply.result) } else { http1server::error_status(r.state) };
             events::entries[slot].status = code;
-            let keep = parsed && !r.head.close && index + 1 < settings::config.requests && route::local(http1server::host(r.head), port);
+            let keep = work::failed_id == 0 && parsed && !r.head.close && index + 1 < settings::config.requests &&
+                       route::local(http1server::host(r.head), port);
             var body: u8[..1024] = [];
             body.append(userapi::body(reply));
             let wire, ok = http1server::json_response(code, body, datetime::now(), decision.allow, keep, id);
@@ -80,7 +81,7 @@ async fn exchange(peer: linear net::Socket, slot: i64, expires: task::Instant) {
             match await net::write_all(peer, wire[..n]) {
                 Written => {
                     events::finish(slot, true);
-                    if !keep || events::failed { await net::shutdown_write(peer); return; }
+                    if !keep || events::failed || work::failed_id != 0 { await net::shutdown_write(peer); return; }
                 },
                 _ => { return; },
             }
@@ -102,7 +103,7 @@ async fn handle(peer: linear net::Socket) {
         }
     }
     if active[slot] > 0 { await work::retire(active[slot]); }
-    if events::failed { task::fail(-1); }
+    if events::failed || active[slot] == work::failed_id { task::fail(-1); }
 }
 
 async fn serve(limit: i64) -> i64 {

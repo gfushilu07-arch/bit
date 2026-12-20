@@ -44,8 +44,22 @@ def issue(port, method, path, body=None):
 
 
 FIRST_GENERATION = r'''
+struct Queued {}
+fn await_queue() {
+    let gate, ok = qget<Queued>(10000);
+    assert(ok);
+}
 thread_fn fail_first(lane: i64) {
     let argv = args();
+    if argv[2] == "--label" && argv[3] == "transaction" {
+        if lane == 0 { run(Writer {}, lane); } else { run(Reader {}, lane); }
+        return;
+    }
+    if argv[2] == "--label" && argv[3] == "cancel" {
+        if lane == 0 { await_queue(); abort("before receive"); }
+        run(Reader {}, lane);
+        return;
+    }
     if lane == 0 && argv[2] == "--label" && argv[3] == "published" {
         // Exit after the queue write but before the progress notification.
         // The connection is closed before aborting this contained thread.
@@ -60,16 +74,27 @@ thread_fn fail_first(lane: i64) {
 }
 '''
 
+BEFORE_COMMIT = r'''
+                    if argv[2] == "--label" && argv[3] == "transaction" && m.ticket.id == 1 {
+                        write_stderr("IN TRANSACTION\n");
+                        await_queue();
+                        abort("before commit");
+                    }
+                    revoked(m.ticket)'''
+
 
 def replacement_probe(root):
-    # Replace only the initial workers. Keep the restart path, service entry
-    # point and package lock intact. No failure switches in the shipped app.
+    # Gate the first failure on the second request entering the real FIFO.
+    # Keep the restart path, service entry point and package lock intact.
     probe = root / "replacement-probe"
     shutil.copytree(root / "userd", probe)
     worker = probe / "work.goose"
     text = worker.read_text(encoding="utf-8")
     start = "thread_spawn_contained(worker, i)"
-    assert text.count(start) == 1
+    queued = r'write_stderr(str("QUEUE ", id, "\n"));'
+    assert text.count(start) == text.count(queued) == text.count("revoked(m.ticket)") == 1
+    text = text.replace(queued, queued + " assert(qput(Queued {}));")
+    text = text.replace("revoked(m.ticket)", BEFORE_COMMIT)
     worker.write_text(text.replace(start, "thread_spawn_contained(fail_first, i)") + FIRST_GENERATION,
                       encoding="utf-8")
     return probe
@@ -97,6 +122,93 @@ def published_before_exit(cmd, db, env):
     with closing(sqlite3.connect(db, timeout=0)) as con:
         con.execute("BEGIN EXCLUSIVE")
         assert con.execute("SELECT id,version FROM users ORDER BY id").fetchall() == [(93, 1), (94, 1)]
+
+
+def cancelled_before_receive(cmd, db, env):
+    log = db.with_suffix(".jsonl")
+    args = [*cmd, db, "--label", "cancel", "--request-ms", "700", "--trace", "--log", log, "3"]
+    with child(args, db.parent, env, STOP_EVENT) as proc:
+        port = int(line(proc.stdout).split()[1])
+        # The abandoned job still occupies its lane. Queuing the next request
+        # releases the failed worker, so its replacement must skip the old job.
+        try:
+            reply = issue(port, "POST", "/users", encode(dict(id=93, name="old")))
+        except (http.client.RemoteDisconnected, ConnectionResetError):
+            pass
+        else:
+            raise AssertionError(reply)
+        for key in (94, 95):
+            reply = issue(port, "POST", "/users", encode(dict(id=key, name="fresh")))
+            assert reply == (201, encode(dict(id=key, name="fresh", version=1))), reply
+        out, err = proc.communicate(timeout=15)
+        assert proc.returncode == 0 and out.startswith(b"STOP 3 3 3 3 1 "), (out, err)
+        assert err.splitlines() == [b"START 1", b"QUEUE 2", b"START 2", b"START 3"], err
+    events = read_events(log)
+    assert events[1]["result"] == "timeout" and events[-1]["event"] == "drained", events
+    assert [(e["event"], e["id"], e["database"]) for e in events[1:-1]] == [
+        ("request", 1, "Effect.Pending"), ("settled", 1, "Effect.Unknown"),
+        ("request", 2, "Effect.Committed"), ("request", 3, "Effect.Committed")], events
+    with closing(sqlite3.connect(db, timeout=0)) as con:
+        assert con.execute("SELECT id FROM users ORDER BY id").fetchall() == [(94,), (95,)]
+
+
+def aborted_transaction(cmd, db, env, *, timed_out):
+    log = db.with_suffix(".jsonl")
+    # No connection limit. The service must stop on its own after losing a
+    # worker inside a transaction, even with another write waiting.
+    args = [*cmd, db, "--label", "transaction", "--trace", "--log", log, "--db-stats"]
+    if timed_out:
+        args += ["--request-ms", "1000"]
+    with child(args, db.parent, env, STOP_EVENT) as proc:
+        port = int(line(proc.stdout).split()[1])
+        with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=10)) as first:
+            first.request("POST", "/users", encode(dict(id=96, name="pending")),
+                          {"Content-Type": "application/json", "Connection": "close"})
+            # The worker can enter the transaction before the executor logs START.
+            markers = {line(proc.stderr), line(proc.stderr)}
+            assert markers == {b"START 1", b"IN TRANSACTION"}, markers
+            with closing(sqlite3.connect(db, timeout=0)) as con:
+                try:
+                    con.execute("BEGIN IMMEDIATE")
+                except sqlite3.OperationalError as exc:
+                    assert "locked" in str(exc), exc
+                else:
+                    raise AssertionError("expected a live SQLite writer before the abort")
+            if timed_out:
+                # Only retire() is left to observe failure for request 1.
+                try:
+                    response = first.getresponse()
+                except (http.client.RemoteDisconnected, ConnectionResetError):
+                    pass
+                else:
+                    raise AssertionError(response.status)
+            try:
+                queued = issue(port, "POST", "/users", encode(dict(id=97, name="waiting")))
+            except (http.client.RemoteDisconnected, ConnectionResetError):
+                pass
+            else:
+                assert queued == (503, b'{"error":"busy"}'), queued
+            if not timed_out:
+                response = first.getresponse()
+                assert (response.status, response.read()) == (504, b'{"error":"outcome_unknown"}')
+        assert line(proc.stderr) == b"QUEUE 2"
+        out, err = proc.communicate(timeout=10)
+        assert proc.returncode == 1 and not out, (out, err)
+        assert err.splitlines() == [b"DB 1 0 0 0 0 0", b"userd: database worker failed to drain"], err
+    events = read_events(log)
+    assert [e["database"] for e in events if e.get("id") == 2] == ["Effect.NotStarted"], events
+    original = [e for e in events if e.get("id") == 1]
+    if timed_out:
+        assert original[0]["result"] == "timeout", events
+        assert [(e["event"], e["database"]) for e in original] == [
+            ("request", "Effect.Pending"), ("settled", "Effect.Unknown")], events
+    else:
+        assert [(e["status"], e["database"]) for e in original] == [(504, "Effect.Unknown")], events
+    assert events[-1]["event"] == "worker_failed" and events[-1]["running"] == events[-1]["waiting"] == 0, events
+    with closing(sqlite3.connect(db, timeout=0)) as con:
+        con.execute("BEGIN EXCLUSIVE")
+        assert not con.execute("SELECT id FROM users").fetchall()
+        assert con.execute("PRAGMA integrity_check").fetchone() == ("ok",)
 
 
 def check_replacement(bit, probe, env, opt):
@@ -130,6 +242,9 @@ def check_replacement(bit, probe, env, opt):
             (1, 504, "Effect.Unknown"), (2, 201, "Effect.Committed"),
             (3, 504, "Effect.Unknown"), (4, 200, "Effect.Read")], events
         published_before_exit(cmd, probe / (mode + opt + "-published.db"), settings)
+        cancelled_before_receive(cmd, probe / (mode + opt + "-cancel.db"), settings)
+        aborted_transaction(cmd, probe / (mode + opt + "-transaction.db"), settings, timed_out=False)
+        aborted_transaction(cmd, probe / (mode + opt + "-expired.db"), settings, timed_out=True)
         assert lock.read_bytes() == original
         print(mode, opt, "writer and reader replaced without replaying orphaned requests", flush=True)
 
