@@ -50,7 +50,11 @@ def replay(args, delayed):
         else:
             raise AssertionError(f"{case} unexpectedly succeeded")
 
-    result = inspect_log(target / "samples.jsonl", progress=True, hourly=True)
+    result = inspect_log(target / "samples.jsonl", progress=True, hourly=True,
+                         original_build=args.reuse_build / "samples.jsonl", verify_app=target / "countd",
+                         verify_sampler=Path(soak.__file__), verify_project=soak.PROJECT)
+    if not result["original_build_matched"] or len(result["verified_files"]) != 5:
+        raise AssertionError(f"{case} lost build provenance")
     if result["state"] != "error" or result["completed_48h"]:
         raise AssertionError(f"{case} reported as a valid run")
     error = result["error"]

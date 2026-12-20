@@ -11,8 +11,10 @@ from pathlib import Path
 import re
 from statistics import median
 import sys
+import zlib
 
 FULL_RUN = 48 * 3600
+LANES = 4
 # Bounds from soak.exchange and soak.measure, in monotonic seconds.
 IDLE_TIME = .1
 FAULT_TIME = 2.85 + IDLE_TIME
@@ -70,6 +72,8 @@ def timestamp(row, field="utc"):
 
 
 def check_build(build):
+    if not counter(build.get("clients")) or build["clients"] != LANES:
+        raise ValueError("expected a four-client measurement")
     if (not counter(build["duration_s"]) or not build["duration_s"]
             or not number(build["wave_s"], .1)
             or not number(build["sample_s"], max(4, build["wave_s"]))):
@@ -390,12 +394,12 @@ def summarize(records, minimum_seconds, *, progress=False):
                     stop=None, restart=None)
     build, ready, warm = records[:3]
     drained, stop, restart = (tail.get(k) for k in TAIL)
-    lanes = build["clients"]
     identity = build_summary(build)
+    lanes = build["clients"]
     if not counter(ready["pid"]) or not ready["pid"]:
         raise ValueError("invalid service PID")
-    profile = warm["accepted"], warm["expected_failures"], lanes
-    if not all(map(counter, profile)) or profile != (4, 2, 4):
+    profile = warm["accepted"], warm["expected_failures"]
+    if not all(map(counter, profile)) or profile != (lanes, 2):
         raise ValueError("unexpected warm-up profile")
     check_usage(ready["idle"], 0)
     check_usage(warm["busy"], lanes)
@@ -505,19 +509,35 @@ def finite_float(token):
     return value
 
 
-def check_original(build, path, decoder):
-    """Compare fixed inputs with the first build, not its workload or results."""
-    if not build.get("prebuilt"):
-        raise ValueError("--original-build requires a reused build")
+DECODER = json.JSONDecoder(object_pairs_hook=unique_fields, parse_constant=finite_float,
+                           parse_float=finite_float)
+
+
+def read_original_build(path):
+    """Apply the same first-build requirements before reuse and offline comparison."""
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rb") as stream:
-        original = decoder.decode(stream.readline().decode("utf-8"))
+        original = DECODER.decode(stream.readline().decode("utf-8"))
+        if path.suffix == ".gz":
+            # Reach the gzip trailer to check CRC and length. Ignore later events.
+            while stream.read(1024 * 1024):
+                pass
     if not isinstance(original, dict) or original.get("event") != "build" or original.get("prebuilt"):
         raise ValueError("expected the original build record")
     check_build(original)
     timestamp(original)
+    if "native_compiler" not in original or not original["platform"].startswith("Linux-"):
+        raise ValueError("expected the original Linux build and native compiler")
+    return original
+
+
+def check_original(build, path):
+    """Compare fixed inputs with the first build, not its workload or results."""
+    if not build.get("prebuilt"):
+        raise ValueError("--original-build requires a reused build")
+    original = read_original_build(path)
     for key in ("revision", "optimization", "machine", "inputs", "app_sha256", "bit_sha256", "native_compiler"):
-        if original.get(key) != build.get(key):
+        if original[key] != build.get(key):
             raise ValueError(f"original build disagrees on {key}")
     for key, value in (("utc", build["built_utc"]), ("platform", build["build_platform"]),
                        ("sampler_sha256", build.get("build_sampler_sha256", build["sampler_sha256"]))):
@@ -543,11 +563,9 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
     # line, including explicit error records, even while the writer is active.
     partial = False
     rows = []
-    decoder = json.JSONDecoder(object_pairs_hook=unique_fields, parse_constant=finite_float,
-                               parse_float=finite_float)
     for line_no, line in enumerate(data.splitlines(keepends=True), 1):
         try:
-            row = decoder.decode(line.decode("utf-8"))
+            row = DECODER.decode(line.decode("utf-8"))
         except ValueError as exc:
             if (progress and not line.endswith(b"\n") and rows
                     and rows[-1].get("event") not in ("error", "restart")
@@ -578,7 +596,7 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
             report["last_state"] = report["state"]
             report["state"] = "interrupted"
     if original_build is not None:
-        check_original(report["build"], original_build, decoder)
+        check_original(report["build"], original_build)
         report["original_build_matched"] = True
     report["verified_files"] = verify_files(report["build"], app=verify_app, bit=verify_bit,
                                             sampler=verify_sampler, runner=verify_runner, project=verify_project)
@@ -589,24 +607,33 @@ def inspect_log(path, *, progress=False, short=False, previous=None, hourly=Fals
     return report
 
 
+class Once(argparse.Action):
+    """Never silently discard an earlier evidence source."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            raise argparse.ArgumentError(self, "specify only once")
+        setattr(namespace, self.dest, values)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     source = ap.add_mutually_exclusive_group(required=True)
     source.add_argument("log", nargs="?", type=Path)
-    source.add_argument("--run-id", help="inspect a persistent run on the sampler host")
+    source.add_argument("--run-id", action=Once, help="inspect a persistent run on the sampler host")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--short", action="store_true", help="validate the recorded smoke-test duration")
     mode.add_argument("--progress", action="store_true", help="inspect a snapshot without certifying a 48-hour run")
-    ap.add_argument("--previous", type=Path, help="require an exact prefix match with an earlier snapshot")
-    ap.add_argument("--original-build", type=Path, metavar="LOG",
+    ap.add_argument("--previous", action=Once, type=Path, help="require an exact prefix match with an earlier snapshot")
+    ap.add_argument("--original-build", action=Once, type=Path, metavar="LOG",
                     help="match a reused build against the first line of the original measurement log")
     ap.add_argument("--hourly", action="store_true", help="include hourly load, resource peaks and median trends")
     files = ap.add_argument_group("compare local files with the recorded SHA-256 digests")
-    files.add_argument("--verify-app", type=Path, metavar="FILE", help="countd binary")
-    files.add_argument("--verify-bit", type=Path, metavar="FILE", help="bit used to compile countd")
-    files.add_argument("--verify-sampler", type=Path, metavar="FILE", help="script recorded as sampler_sha256")
-    files.add_argument("--verify-runner", type=Path, metavar="FILE", help="driver recorded for a reused build")
-    files.add_argument("--verify-project", type=Path, metavar="DIR", help="directory with the three countd inputs")
+    files.add_argument("--verify-app", action=Once, type=Path, metavar="FILE", help="countd binary")
+    files.add_argument("--verify-bit", action=Once, type=Path, metavar="FILE", help="bit used to compile countd")
+    files.add_argument("--verify-sampler", action=Once, type=Path, metavar="FILE", help="script recorded as sampler_sha256")
+    files.add_argument("--verify-runner", action=Once, type=Path, metavar="FILE", help="driver recorded for a reused build")
+    files.add_argument("--verify-project", action=Once, type=Path, metavar="DIR", help="directory with the three countd inputs")
     args = ap.parse_args()
     try:
         path = run_directory(args.run_id) / "samples.jsonl" if args.run_id is not None else args.log
@@ -615,7 +642,7 @@ def main():
                              verify_bit=args.verify_bit, verify_sampler=args.verify_sampler,
                              verify_runner=args.verify_runner, verify_project=args.verify_project,
                              original_build=args.original_build)
-    except (OSError, EOFError, KeyError, ValueError, TypeError, OverflowError) as exc:
+    except (OSError, EOFError, KeyError, ValueError, TypeError, OverflowError, zlib.error) as exc:
         ap.error(f"{args.log or args.run_id}: {exc}")
     print(json.dumps(result, indent=2, allow_nan=False))
     return 1 if result["state"] in ("error", "interrupted") else 0

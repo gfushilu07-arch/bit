@@ -21,7 +21,7 @@ def fixture():
     latency = dict(normal=dict(count=1, p50=2, p95=2), slow=dict(count=1, p50=51, p95=51))
     rows = [
         dict(event="build", revision="a" * 40, clients=4, duration_s=10, sample_s=5, wave_s=1,
-             platform="Linux", machine="x86_64", optimization="-O2",
+             platform="Linux-test", machine="x86_64", optimization="-O2",
              app_sha256="b"*64, sampler_sha256="c"*64, bit_sha256="d"*64,
              inputs={name: "e"*64 for name in ("main.goose", "bit.project", "bit.lock")}),
         dict(event="ready", pid=12, idle=idle),
@@ -78,6 +78,16 @@ def traced_fixture():
         row["phase_peaks"]["slow"]["between_writes"]["ms"] += 50
     rows[5]["phase_peaks"] = {}
     return rows
+
+
+def replay_fixture(external=False):
+    original = dict(fixture()[0], native_compiler="gcc", duration_s=25)
+    rows = fixture() if external else traced_fixture()
+    rows[0].update(prebuilt=True, native_compiler="gcc", built_utc=original["utc"],
+                   build_platform=original["platform"], platform="Linux-new", runner_sha256="f"*64)
+    if not external:
+        rows[0].update(build_sampler_sha256=original["sampler_sha256"], sampler_sha256="f"*64)
+    return original, rows
 
 
 def traced_waves(count):
@@ -269,7 +279,7 @@ class SoakReport(unittest.TestCase):
 
     def test_build_reuse_metadata(self):
         old = fixture()
-        old[0].update(prebuilt=True, runner_sha256="f"*64, built_utc=old[0]["utc"], build_platform="Linux")
+        old[0].update(prebuilt=True, runner_sha256="f"*64, built_utc=old[0]["utc"], build_platform="Linux-test")
         self.assertEqual(summarize(old, 0)["state"], "complete")
         rows = traced_fixture()
         rows[0] = dict(old[0], build_sampler_sha256=old[0]["sampler_sha256"],
@@ -290,7 +300,7 @@ class SoakReport(unittest.TestCase):
             root = Path(tmp)
             rows = fixture()
             build = rows[0]
-            build.update(prebuilt=True, built_utc=build["utc"], build_platform="Linux",
+            build.update(prebuilt=True, built_utc=build["utc"], build_platform="Linux-test",
                          native_compiler="cc", python="3.11", run_id="trial-01", unrelated="omit")
             project = root / "project sources"
             project.mkdir()
@@ -374,22 +384,74 @@ class SoakReport(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect_log(log, progress=True, verify_sampler=runner)
 
+    def test_cli_rejects_duplicate_evidence_options(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            original, rows = replay_fixture()
+            app, source, log = root / "app", root / "original", root / "log"
+            app.write_bytes(b"countd")
+            original["app_sha256"] = rows[0]["app_sha256"] = hashlib.sha256(app.read_bytes()).hexdigest()
+            source.write_bytes(encode([original]))
+            log.write_bytes(encode(rows))
+            for option, valid in (("--previous", log), ("--original-build", source), ("--verify-app", app),
+                                  ("--verify-bit", app), ("--verify-sampler", app), ("--verify-runner", app),
+                                  ("--verify-project", root), ("--run-id", "trial")):
+                with self.subTest(option=option):
+                    args = [] if option == "--run-id" else [log]
+                    result = subprocess.run([sys.executable, Path(__file__).with_name("soak_report.py"),
+                                             *args, "--short", option, "missing", option, valid],
+                                            env=dict(os.environ, XDG_STATE_HOME=str(root)),
+                                            capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(b"only once", result.stderr)
+                    self.assertFalse(result.stdout)
+
+    def test_cli_rejects_corrupt_gzip_inputs(self):
+        with TemporaryDirectory() as tmp:
+            log, broken = Path(tmp) / "log", Path(tmp) / "broken.gz"
+            original, rows = replay_fixture()
+            log.write_bytes(encode(rows))
+            data = bytearray(gzip.compress(encode([original])))
+            data[10] |= 6  # Reserved DEFLATE block type after the gzip header.
+            broken.write_bytes(data)
+            for args in ([broken], [log, "--previous", broken], [log, "--original-build", broken]):
+                with self.subTest(args=args):
+                    result = subprocess.run([sys.executable, Path(__file__).with_name("soak_report.py"),
+                                             "--short", *args], capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertNotIn(b"Traceback", result.stderr)
+                    self.assertFalse(result.stdout)
+
+    def test_original_build_requires_sampler_metadata(self):
+        with TemporaryDirectory() as tmp:
+            source, replay = Path(tmp) / "original", Path(tmp) / "replay"
+            for key in ("native_compiler", "platform", "clients"):
+                original, rows = replay_fixture()
+                if key == "native_compiler":
+                    del original[key], rows[0][key]
+                elif key == "platform":
+                    original[key] = rows[0]["build_platform"] = "Darwin-24"
+                else:
+                    original[key] = 3
+                source.write_bytes(encode([original]))
+                replay.write_bytes(encode(rows))
+                with self.subTest(field=key), self.assertRaises(ValueError):
+                    inspect_log(replay, short=True, original_build=source)
+
     def test_reuse_must_match_the_original_build_record(self):
         with TemporaryDirectory() as tmp:
             source, replay = Path(tmp) / "original.gz", Path(tmp) / "replay.jsonl"
-            original = dict(fixture()[0], native_compiler="gcc", duration_s=25)
-            source.write_bytes(gzip.compress(encode([original]) + b'{"event":"sample"'))
             for external in (False, True):
-                rows = fixture() if external else traced_fixture()
-                rows[0].update(prebuilt=True, native_compiler="gcc", built_utc=original["utc"],
-                               build_platform=original["platform"], platform="Linux-new", runner_sha256="f"*64)
-                if not external:
-                    rows[0].update(build_sampler_sha256=original["sampler_sha256"], sampler_sha256="f"*64)
+                original, rows = replay_fixture(external)
+                source.write_bytes(gzip.compress(encode([original]) + b'{"event":"sample"'))
                 replay.write_bytes(encode(rows))
                 result = inspect_log(replay, short=True, original_build=source)
                 self.assertTrue(result["original_build_matched"])
                 self.assertEqual(result["verified_files"], {})
                 self.assertNotIn("original_build_matched", inspect_log(replay, short=True))
+                source.write_bytes(gzip.compress(encode([original]) + b" " * 16384)[:-4])
+                with self.assertRaises(EOFError):
+                    inspect_log(replay, short=True, original_build=source)
                 for key, value in (("bit_sha256", "0"*64), ("machine", "arm64"), ("sampler_sha256", "1"*64),
                                    ("utc", rows[1]["utc"]), ("native_compiler", "different")):
                     with self.subTest(external=external, field=key), self.assertRaisesRegex(ValueError, key):

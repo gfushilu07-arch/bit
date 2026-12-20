@@ -88,7 +88,9 @@ python3 bench/countd/check_soak_report.py
 | `original_build_matched` | 显式传入 `--original-build` 时才出现。比对首次构建的修订、架构、优化、编译器、服务与输入摘要，并核对原构建时间、平台和采样脚本摘要 |
 | `verified_files` | 只列本次实际读取的匹配文件。两个日志记录相符仍不能代替文件核对 |
 
-复测可以更换宿主和采样周期。`--original-build` 只读取首次日志的第一行，拒绝用另一份复测充当首次构建。旧的外部驱动在 `runner_sha256` 中记录自身，`sampler_sha256` 仍指首次采样器。当前 `--reuse-build` 用 `build_sampler_sha256` 保留首次摘要，`runner_sha256` 和 `sampler_sha256` 指向同一份本轮脚本。`--verify-runner` 和 `--verify-sampler` 各自严格匹配同名字段。
+复测可以更换宿主和采样周期。采样器和报告器共用首次构建的解码和校验逻辑，要求四路并发、Linux 平台和原生编译器记录，拒绝另一份复测或双方都缺少编译器的记录。复用时再与本机架构比对，并在复制服务前后核对摘要。离线核对只比较记录中的架构，因此可以在 macOS 上验证 Linux 证据。
+
+`--original-build` 只解析首行 JSON。对压缩原件继续分块读到文件末尾，让 [CPython 3.10.12 的 gzip 读取器](https://github.com/python/cpython/blob/v3.10.12/Lib/gzip.py#L475-L520) 检查校验和与长度。即使首次测量的末条事件未写完，完整压缩包中的首建记录仍可使用。旧的外部驱动在 `runner_sha256` 中记录自身，`sampler_sha256` 仍指首次采样器。当前 `--reuse-build` 用 `build_sampler_sha256` 保留首次摘要，`runner_sha256` 和 `sampler_sha256` 指向同一份本轮脚本。`--verify-runner` 和 `--verify-sampler` 各自严格匹配同名字段。
 
 [SLSA 1.1 的构建来源模型](https://slsa.dev/spec/v1.1/provenance)区分产物和构建输入。[pip 25.3](https://github.com/pypa/pip/blob/25.3/src/pip/_internal/utils/hashes.py#L62-L99) 分块读取并核对摘要，[download-artifact v6](https://github.com/actions/download-artifact/blob/v6/src/download-artifact.ts#L154-L184) 将预期摘要交给下载端核对。这里沿用 Python 标准库，只读取命令行指定的原件和固定的三个工程文件，不执行被测程序。文件不一致返回 2，便于 Linux CI 直接拦截。摘要比对以可信日志为前提，不能证明日志来源或运行时加载了哪些文件。[复验命令](../../bench/countd/README.md#核对本轮构建和文件)
 

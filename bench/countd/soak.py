@@ -19,11 +19,9 @@ import sys
 import time
 
 from latency import percentiles
-from soak_report import check_build, run_directory, timestamp, unique_fields
+from soak_report import LANES, PROJECT_FILES, read_original_build, run_directory
 from steady import PROJECT, child, line, live_process_usage, send, standalone_environment
 from countd_service import request, server
-
-LANES = 4
 
 
 def sha(path):
@@ -245,17 +243,18 @@ def measure(app, work, seconds, interval, sample_period, emit, diagnostics):
 
 def reuse_build(directory, app, revision, hashes):
     """Use only the first build record. Never inherit prior measurements."""
-    with (directory / "samples.jsonl").open("rb") as log:
-        row = json.loads(log.readline(), object_pairs_hook=unique_fields)
-    check_build(row)
-    if row["event"] != "build" or row.get("prebuilt") or row["revision"] != revision:
+    row = read_original_build(directory / "samples.jsonl")
+    if row["revision"] != revision:
         raise ValueError("expected the original build record for the requested revision")
-    if row["inputs"] != hashes or row["machine"] != platform.machine() or not row["platform"].startswith("Linux-"):
+    if row["inputs"] != hashes or row["machine"] != platform.machine():
         raise ValueError("countd sources, lock or target differ from the recorded build")
-    shutil.copy2(directory / "countd", app)
-    if sha(app) != row["app_sha256"]:
+    source = directory / "countd"
+    if sha(source) != row["app_sha256"]:
         raise ValueError("countd binary differs from the recorded build")
-    return dict(prebuilt=True, runner_sha256=sha(Path(__file__)), built_utc=timestamp(row),
+    shutil.copy2(source, app)
+    if sha(app) != row["app_sha256"]:
+        raise ValueError("countd binary changed during copy")
+    return dict(prebuilt=True, runner_sha256=sha(Path(__file__)), built_utc=row["utc"],
                 build_platform=row["platform"], build_sampler_sha256=row["sampler_sha256"],
                 bit_sha256=row["bit_sha256"], native_compiler=row["native_compiler"])
 
@@ -289,7 +288,7 @@ def main():
     app = work / "countd"
     env = dict(os.environ, SUNBIT_HOME=str(work/"cache"), GOOSE_HOME=str(work/"cache"))
     project = PROJECT / "bit.project"
-    hashes = {p: sha(PROJECT / p) for p in ("main.goose", "bit.project", "bit.lock")}
+    hashes = {p: sha(PROJECT / p) for p in PROJECT_FILES}
     with (work / "samples.jsonl").open("x", encoding="utf-8", buffering=1) as log:
         if args.run_id is not None:
             import fcntl

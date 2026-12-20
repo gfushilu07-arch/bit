@@ -111,7 +111,9 @@ python3 bench/countd/soak_report.py build/countd-48h/samples.jsonl --progress \
   --verify-sampler bench/countd/soak.py --verify-project examples/countd
 ```
 
-各项可独立使用。只传手头有原件的选项，`verified_files` 只列本次从文件读取并确认匹配的 SHA-256。`--verify-project` 一次核对 `main.goose`、`bit.project`、`bit.lock`。文件缺失、缺少对应摘要或内容不符时，命令退出码为 2。可与 `--hourly`、`--previous` 和 gzip 快照组合使用。移交时保留对应版本的工具链和采样脚本，直接使用后来重建的文件可能得到不同摘要。
+各项可独立使用。只传手头有原件的选项，`verified_files` 只列本次从文件读取并确认匹配的 SHA-256。`--verify-project` 一次核对 `main.goose`、`bit.project`、`bit.lock`。可与 `--hourly`、`--previous` 和 gzip 快照组合使用。移交时保留对应版本的工具链和采样脚本，直接使用后来重建的文件可能得到不同摘要。
+
+`--run-id`、`--previous`、`--original-build` 和每个 `--verify-*` 选项各限一次。重复指定、文件缺失、gzip 损坏、缺少对应摘要或内容不符时，命令返回 2。
 
 ### 用同一份服务二进制重新计时
 
@@ -133,7 +135,7 @@ python3 bench/countd/soak_report.py "$new_dir/samples.jsonl" --progress \
   --verify-sampler bench/countd/soak.py --verify-project examples/countd
 ```
 
-`original_build_matched=true` 表示两条构建记录的固定字段相符。首次测量的时长、请求和退出结果均不计入本轮。旧外部复测脚本可另用 `--verify-runner` 核对。详见[构建记录与原件](../../docs/design/countd-bounded-concurrency.md#构建记录与原件)。
+`original_build_matched=true` 表示两条构建记录的固定字段相符。复用或核对原件时，首次构建须记录 Linux 平台、原生编译器和四路并发。首次测量的时长、请求和退出结果均不计入本轮。旧外部复测脚本可另用 `--verify-runner` 核对。详见[构建记录与原件](../../docs/design/countd-bounded-concurrency.md#构建记录与原件)。
 
 在 Linux 上，可用首次构建的产物复验两种退出顺序。短测的首次构建也可用于此命令。输出目录须为新目录。
 

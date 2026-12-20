@@ -81,7 +81,7 @@ class SoakTrace(unittest.TestCase):
             row = dict(event="build", revision="e"*40, inputs=inputs, utc="2026-12-10T00:00:00+00:00",
                        machine=platform.machine(), platform="Linux-test", native_compiler="gcc",
                        optimization="-O2", app_sha256=soak.sha(root / "countd"), sampler_sha256="a"*64,
-                       bit_sha256="b"*64, duration_s=172800, sample_s=60, wave_s=5)
+                       bit_sha256="b"*64, clients=4, duration_s=172800, sample_s=60, wave_s=5)
             log = root / "samples.jsonl"
             log.write_text(json.dumps(row) + '\n{"event":"sample","accepted":400}\n')
             dest = root / "copy"
@@ -94,9 +94,21 @@ class SoakTrace(unittest.TestCase):
                 soak.reuse_build(root, dest, "f"*40, inputs)
             with self.assertRaisesRegex(ValueError, "lock"):
                 soak.reuse_build(root, dest, row["revision"], {**inputs, "bit.lock": "d"*64})
+            dest.unlink()
+            for change in (dict(native_compiler=None), dict(utc="bad"), dict(clients=3),
+                           dict(platform="Darwin-24"), dict(extra=float("nan"))):
+                invalid = {**row, **change}
+                if invalid["native_compiler"] is None:
+                    del invalid["native_compiler"]
+                log.write_text(json.dumps(invalid) + "\n")
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    soak.reuse_build(root, dest, row["revision"], inputs)
+                self.assertFalse(dest.exists())
+            log.write_text(json.dumps(row) + "\n")
             (root / "countd").write_bytes(b"different")
             with self.assertRaisesRegex(ValueError, "binary"):
                 soak.reuse_build(root, dest, row["revision"], inputs)
+            self.assertFalse(dest.exists())
 
 
 if __name__ == "__main__":
