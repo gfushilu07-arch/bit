@@ -9,6 +9,32 @@
 
 选择依据见 [Tokio 1.48 阻塞任务](https://github.com/tokio-rs/tokio/blob/tokio-1.48.0/tokio/src/task/blocking.rs)和[协作调度的限制](https://tokio.rs/blog/2020-04-preemption)。运行时仅需[已有进度通知](../../docs/design/sunbit-thread-wait.md)，调度和邮箱由这个包实现。[userd](../userd/work.goose)和[双负载程序](../../bench/workpool/main.goose)是独立消费者。
 
+## 发送变长数据
+
+定长输入和回复沿用 `send` 和 `publish`。若消息包含自己持有的 `u8[]`，用 `send_copy` 和 `publish_copy`。传入已绑定的变量，函数只在构造消息时借用它。调用前先验证长度。邮箱限制条数，应用仍需限制每条的大小。
+
+```goose
+struct Profile { id: i64, name: u8[] }
+struct Writer {}
+fn send_name(t: workpool::Ticket, text: const u8[:]) {
+    assert(text.len <= 128);
+    let input = Profile { id: t.id, name: text };
+    workpool::send_copy(Writer {}, t, input);
+}
+```
+
+这里的 `text` 在本线程复制进 `Profile.name`。工作线程拿到独立副本。不能直接把字段改成借用切片、共享引用或线性资源。用 `bound`、`receive` 和 `result` 指定类型时，变长值可以传入新构造的 `Profile { id: 0, name: "" }`。两端须选用相同的消息类型。完整双向示例见[发送后立即复用存储的测试](tests/owned_test.goose)。
+
+| 事件 | 数据和票据的归属 |
+| --- | --- |
+| 提交被拒 | `submit` 返回零号票。执行器保留输入，不发送。 |
+| 底层队列已满 | `qput` 返回假并释放临时节点，调用方仍拥有原值，可稍后重试。四个发送接口都断言投递成功，只用于已分配的工作和约定的停止标记或回复。 |
+| 接收和回复 | `receive` 取走请求副本。工作线程先入队回复，再通知进度。执行器取 `result` 并核对票据与进度后调用 `complete`。原值可在发送返回后修改。 |
+| 取消 | 待分配的输入由执行器撤销。运行中的任务保留物理位置，迟到的回复仍要取出并以 `Discarded` 结清。取消不能撤回已提交的数据库写入。 |
+| 关闭 | `close` 拒收新任务并取消未完成的票据。用同类型数据随零号票发送停止标记，收完回复或确认线程退出，最后 `join` 并核对 `drained`。 |
+
+升级无需修改原有调用或锁文件。使用新接口的项目回退时，先恢复有界定长字段和对应的收发调用，再恢复旧包。复制成本、同步边界及同机对照见[工作池消息测量](../../docs/design/sunbit-thread-diagnostics.md#工作池消息测量)。
+
 ## 本机测量
 
 在仓库根目录运行。测量脚本使用 POSIX wait4。

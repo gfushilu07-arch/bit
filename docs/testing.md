@@ -466,6 +466,13 @@ parameters and queue operations in CLI text, JSON and standalone LSP diagnostics
 The test compares field locations across files and UTF-8 and UTF-16 positions,
 then runs the [logstore query fixture](../test/runtime/fixtures/logstore_query.goose)
 on JIT and native at `-O0` and `-O2`, including the byte limit and overflow.
+The workpool cases check the call in the generic package and the nested
+declarations in its caller. Run `bit test --project examples/workpool/bit.project
+--locked --offline` for snapshot isolation, backpressure and late replies.
+On macOS and Linux, `python3 -I bench/workpool/messages.py --exe build/bit --verify`
+compares three representations of the same decoded user update in a temporary
+copy of the locked service. Only the native `-O2` runs contribute measurements.
+See [coverage and limits](design/sunbit-thread-diagnostics.md#工作池消息测量).
 
 The direct `test/threads/runtime_threads_lifecycle.c` regression checks allocations,
 mappings and Windows handles across worker churn, including unjoined workers,

@@ -135,3 +135,13 @@ fn join(p: Pool&, lane: i64) -> bool {
 fn drained(p: const Pool&) -> bool {
     return p.closing && p.waiting == 0 && p.running == 0 && p.spawned == p.joined && p.accepted == p.released;
 }
+
+// Borrow a flat variable-size value only while constructing the message.
+// The receiver gets an independent snapshot, even on a later turn.
+fn send_copy<Tag, T>(tag: Tag, ticket: Ticket, data: const T&) {
+    assert(qput(Envelope<Tag, T> { tag: tag, ticket: ticket, data: copy(data) }));
+}
+fn publish_copy<Tag, R>(tag: Tag, ticket: Ticket, data: const R&) {
+    assert(qput(Response<Tag, R> { tag: tag, ticket: ticket, data: copy(data) }));
+    assert(io::notify_progress());
+}

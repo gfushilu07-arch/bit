@@ -1,8 +1,9 @@
-"""Thread and queue copy diagnostics, and logstore's owned query across backends."""
+"""Thread, queue and workpool diagnostics, and logstore's owned query across backends."""
 import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -18,6 +19,29 @@ struct Query { code: i64, /* 中🌱 */ filter: Filter }
 """
 VALUE = 'Query { code: 7, filter: Filter { level: "warn" } }'
 BORROW = "Query.filter.level (const u8[:]) is a borrowed slice"
+
+
+def profile(owned, send):
+    # userd validates a borrowed name before copying it into a bounded value.
+    # Exercise the alternative of owning exactly the decoded bytes.
+    kind = "u8[]" if owned else "const u8[:]"
+    name = "let owned: u8[] = text;" if owned else ""
+    value = "copy(owned)" if owned else "text"
+    return f'''import workpool;
+import userapi;
+struct Writer {{}}
+struct Profile {{ id: i64, version: i64, {MARK}name: {kind} }}
+struct Command {{ action: userapi::Action, {MARK}profile: Profile }}
+struct Request {{ deadline: i64, {MARK}command: Command }}
+fn submit(text: const u8[:]) {{
+    assert(userapi::valid_name(text));
+    {name}
+    let request = Request {{ deadline: 100, command: Command {{ action: userapi::Action.Update,
+        profile: Profile {{ id: 7, version: 1, name: {value} }} }} }};
+    workpool::{send}(Writer {{}}, workpool::Ticket {{ id: 1 }}, request);
+}}
+fn main() {{ submit("A李"); }}
+'''
 
 
 def cases():
@@ -56,14 +80,44 @@ def cases():
     yield node + worker("Node") + main(), "q", "is a relative reference", "link"
     idx = "var pool: i64[>..] = [];\nstruct Pos { /* 中🌱 */ offset: u32 in pool }\n"
     yield idx + main(MARK + "qget<Pos>();"), "qget<Pos>()", "Pos.offset (u32 in pool) is an index", "offset"
+    # Queue copies do not consume their input. Separately check the old
+    # binding of a moved owner, a second release and an escaping local view.
+    resource = "import file;\nfn run(src: linear file::Reader) {\n"
+    yield (resource + "let dst = take src; var buf: u8[>..] = [];\n"
+           f"file::read_into({MARK}src, buf); file::close(take dst);\n}}\n" + main(),
+           "src", "resource src was already moved", "")
+    yield (resource + f"file::close(take src); file::close(take {MARK}src);\n}}\n" + main(),
+           "src", "resource src was already moved", "")
+    escape = "return Profile { name: local[..] }"
+    yield ("struct Profile { name: const u8[:] }\nfn decode() -> Profile {\n"
+           f"var local: u8[>..] = []; {MARK}{escape};\n}}\n" + main(),
+           escape, "returning a reference rooted in local", "")
+    yield ("struct Record { /* 中🌱 */ name: u8[:] }\n"
+           f"thread_fn worker({MARK}record: Record) {{ record.name[0] = 1; }}\n" + main(),
+           "record", "Record.name (u8[:]) is a borrowed slice", "name")
+    # A local take can move the entire owner, but qput copies its argument.
+    owner = "import slice_pool;\nstruct Payload { /* 中🌱 */ data: linear u8[:] }\n"
+    handoff = "qput(take(owner))"
+    yield (owner + main("var bytes = slice_pool<u8> {}; var owner = Payload { data: bytes.take_slice(3) }; "
+                        f"owner.data[0] = 65; {MARK}{handoff};"),
+           handoff, "Payload.data (linear u8[:]) is linear and cannot be copied between threads", "data")
+    # A snapshot may be sent, but even after sending it the local view
+    # cannot itself be sent. Releasing consumes the original linear claim.
+    sent = ("var bytes = slice_pool<u8> {}; let s = bytes.take_slice(3); "
+            "let alias = s[..]; let packet: u8[] = alias; assert(qput(packet)); bytes.release(s); ")
+    yield ("import slice_pool;\n" + main(sent + MARK + "qput(alias);"),
+           "qput(alias)", "is a borrowed slice", "")
+    for use in ("print({}s[0]);", "bytes.release({}s);"):
+        yield ("import slice_pool;\n" + main(sent + use.format(MARK)), "s", "s was consumed", "")
     # Leave the original reproducer open for the final edit to the field.
     yield QUERY + worker("Query") + main(), "q", BORROW, "filter level"
 
 
-def check_range(path, source, token, item, location, encoding):
-    before, _ = source.split(MARK + token, 1)
+def check_range(path, source, token, item, location, encoding, offset=None):
+    start = source.index(MARK + token) + len(MARK) if offset is None else offset
+    before = source[:start]
     line = before.count("\n")
-    prefix = before.rsplit("\n", 1)[-1] + MARK
+    prefix = before.rsplit("\n", 1)[-1]
     col = len(prefix.encode()) + 1
     assert Path(item["file"]).resolve() == path, item
     assert (item["line"], item["col"], item["endLine"], item["endCol"]) == (
@@ -96,6 +150,8 @@ def check_cli(bit, path, source, bad):
 def check_editor(bit, work, checks, encoding):
     path = work / "query.goose"
     uri = uri_of(path)
+    pool = work / "workpool.goose"
+    library = pool.read_text(encoding="utf-8")
     client = Client(bit, work)
     try:
         caps = {"textDocument": {"publishDiagnostics": {"relatedInformation": True}}}
@@ -114,20 +170,35 @@ def check_editor(bit, work, checks, encoding):
                 client.send("textDocument/didChange", {"textDocument": doc,
                             "contentChanges": [{"text": source}]}, request=False)
             client.request("workspace/symbol", {"query": "finish"})
-            published = client.published[uri.lower()]
+            # Generic queue errors belong to the package's qput, while
+            # most of the field declarations belong to the caller.
+            imported = source.startswith("import workpool;")
+            target = pool if imported else path
+            published = client.published[uri_of(target).lower()]
+            if imported:
+                assert not client.published[uri.lower()], client.published
             if item is None:
                 assert not published, published
                 continue
             diag, = published
             assert diag["severity"] == 1 and diag["message"] == item["message"], (diag, item)
-            check_range(path, source, token, item, {"uri": uri, "range": diag["range"]}, encoding)
+            location = {"uri": uri_of(target), "range": diag["range"]}
+            if imported:
+                start = library.index("qput(", library.index(f"fn {token}<"))
+                call = library[start:library.index(");", start)]
+                check_range(pool, library, call, item, location, encoding, start)
+            else:
+                check_range(path, source, token, item, location, encoding)
             notes = [n for n in item.get("related", []) if n["message"].startswith("field '")]
             related = [n for n in diag.get("relatedInformation", []) if n["message"].startswith("field '")]
             assert len(notes) == len(related) == len(fields), (item, diag)
             for name, note, info in zip(fields, notes, related):
                 label = f"field '{name}' declared at "
                 assert note["message"].startswith(label) and info["message"].startswith(label), (note, info)
-                if source.startswith("import model;"):
+                if imported and name == "data":
+                    start = library.index("data:", library.index("struct Envelope<"))
+                    check_range(pool, library, name, note, info["location"], encoding, start)
+                elif source.startswith("import model;"):
                     check_range(work / "model.goose", QUERY, name, note, info["location"], encoding)
                 else:
                     check_range(path, source, name, note, info["location"], encoding)
@@ -171,9 +242,21 @@ def main():
         fixed = checks[-1][0].replace("const u8[:]", "u8[32], length: i64")
         check_cli(bit, path, fixed, False)
         checks.append((fixed, None, None, []))
+        for module in ("workpool", "userapi"):
+            name = module + ".goose"
+            shutil.copyfile(HERE.parent / "examples" / module / name, work / name)
+        for send in ("send", "send_copy"):
+            source = profile(False, send)
+            item = check_cli(bit, path, source, True)
+            field = "workpool::Envelope<Writer, Request>.data.command.profile.name"
+            assert f"{field} (const u8[:]) is a borrowed slice" in item["message"], item
+            checks.append((source, send, item, ["data", "command", "profile", "name"]))
+        fixed = profile(True, "send_copy")
+        check_cli(bit, path, fixed, False)
+        checks.append((fixed, None, None, []))
         for encoding in ("utf-16", "utf-8"):
             check_editor(bit, work, checks, encoding)
-        print(f"{len(checks) - 1} rejected copies and a clean edit passed on CLI, JSON and LSP (UTF-16/UTF-8)")
+        print(f"{len(checks) - 2} rejections and two clean edits passed on CLI, JSON and LSP (UTF-16/UTF-8)")
         check_query(bit, work)
 
 
