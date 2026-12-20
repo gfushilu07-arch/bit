@@ -2297,7 +2297,8 @@ def main():
                 if out is not None and r.check_stdout(name, name, out):
                     r.ok(f"host {name}")
         r.show_task(host_program, "threads", "host_exit", "host_exit.c",
-                    (("host_exit_c", []), ("host_exit_live", ["live"])))
+                    (("host_exit_c", []), ("host_exit_live", ["live"]),
+                     ("host_wrong_thread", ["wrong-thread"])))
         r.show_task(host_program, "codegen", "export", "export_host.c",
                     (("export_host", []), ("export_host_early", ["early"])))
         r.show_task(host_program, "optimizer", "bce_export_entry", "bce_export_entry_host.c",

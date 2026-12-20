@@ -1,0 +1,1 @@
+goose runtime error: exported functions must be called on the thread the program started on (goose_init's)

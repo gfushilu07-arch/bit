@@ -35,7 +35,7 @@ async fn pair(a: tls::Client, b: tls::Client, p: u16, q: u16) -> i32 {
     return -1;
 }
 
-fn check() {
+fn check(reply: u8[>..]&) -> u64, u64 {
     let argv = args();
     let p, ok = parse_uint(argv[1]);
     let q, valid = parse_uint(argv[2]);
@@ -57,17 +57,25 @@ fn check() {
     let pb = tls::progress(b);
     assert(pa.stage == 3 && pa.received == 1 && pa.sent == 5);
     assert(pb.stage == 4 && pb.received == 6 && pb.sent == 6);
-    var reply: u8[>..] = [];
     assert(!tls::response(a, reply) && reply.len == 0);
     assert(tls::response(b, reply) && reply == "second");
     match task::run(tls::request(b, q as u16, 1000)) {
         Completed result => { assert(result.value.code == tls::invalid); },
         _ => { abort("expected used session"); },
     }
+    return a.ticket, b.ticket;
+}
+
+// Exercise the adapter's opaque IDs, never an address into a freed session.
+fn check_stale(ticket: u64) {
+    var byte: u8 = 42;
+    assert(tls::copy_reply(ticket, 0, byte, 1) == tls::invalid && byte == 42);
+    assert(tls::feed(ticket, byte, 1) == tls::invalid);
+    assert(tls::release(ticket) == tls::invalid);
 }
 
 // The peer sends the same six bytes in one or two TLS records.
-fn check_limit(port: const u8[:], limit: i64) {
+fn check_limit(port: const u8[:], limit: i64, cancelled: u64, completed: u64) {
     let number, ok = parse_uint(port);
     assert(ok);
     var roots: u8[>..] = [];
@@ -76,6 +84,9 @@ fn check_limit(port: const u8[:], limit: i64) {
     let c = tls::open("localhost", roots, "limit", limit);
     defer tls::close(c);
     assert(c.error == 0);
+    check_stale(cancelled);
+    check_stale(completed);
+    assert(tls::live_sessions() == 1);
     match task::run(tls::request(c, number as u16, 5000)) {
         Completed r => { assert(r.value.code == tls::too_large); },
         _ => { abort("expected response limit"); },
@@ -88,12 +99,15 @@ fn check_limit(port: const u8[:], limit: i64) {
 }
 
 fn main() {
-    check();
+    var reply: u8[>..] = [];
+    let cancelled, completed = check(reply);
     assert(tls::live_sessions() == 0);
+    assert(reply == "second");
     for i in 3 {
         let limit: i64 = if i == 2 { 0 } else { 4 };
-        check_limit(args()[4 + i], limit);
+        check_limit(args()[4 + i], limit, cancelled, completed);
         assert(tls::live_sessions() == 0);
+        assert(reply == "second");
     }
     print("isolated sessions closed");
 }

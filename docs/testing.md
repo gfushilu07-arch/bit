@@ -475,8 +475,21 @@ allocation and mapping released and the fault handling restored, after
 which a program starts and ends again. The `host_exit` task builds
 `test/threads/host_exit.goose` for its C host, `host_exit.c`, which starts,
 uses and ends the program three times over, each round over fresh globals
-and queues, and once ends it while a worker still runs, which is a runtime
-error. The direct `test/runtime/runtime_trim_memory.c` test
+and queues. Separate runs check two runtime errors. The `live` run ends
+the program while a worker is still running. The `wrong-thread` run calls
+an export from a host-created thread after `goose_init` has returned.
+The latter checks thread affinity independently of the reentry diagnostics
+in `export_callback` and `export_from_worker`.
+
+Run `python3 test/safety_boundaries.py --exe build/bit` for the
+[binding examples](design/sunbit-safety-boundaries.md). This requires a
+native C compiler. The driver builds the callback library in a temporary
+directory and checks both JIT and native builds at `-O0` and `-O2`. The
+two cycles in each process check registration failure, copies across
+updates, cancellation during a callback, draining before release and
+rejection of the old ticket after a new registration.
+
+The direct `test/runtime/runtime_trim_memory.c` test
 checks that releasing unused data-stack memory decommits the pages on
 Windows and drops them from the resident set on Linux and macOS, while
 keeping live partial pages and other stacks. It also checks that discarded
