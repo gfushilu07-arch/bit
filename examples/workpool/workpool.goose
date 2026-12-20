@@ -10,19 +10,32 @@ struct Ticket { pool: i64 = 0, id: i64 = 0, serial: i64 = 0, slot: i64 = -1 }
 struct Envelope<Tag, T> { tag: Tag, ticket: Ticket, data: T }
 struct Response<Tag, T> { tag: Tag, ticket: Ticket, data: T }
 
-fn bound<Tag, T, R>(tag: Tag, input: T, output: R) {
+fn bound<Tag, T, R>(tag: Tag, input: T, output: R) { bound<Tag, T, R>(); }
+fn bound<Tag, T, R>() {
     qlimit<Envelope<Tag, T>>(2); // one request plus a shutdown marker
     qlimit<Response<Tag, R>>(1);
 }
 fn send<Tag, T>(tag: Tag, ticket: Ticket, data: T) {
     assert(qput(Envelope<Tag, T> { tag: tag, ticket: ticket, data: data }));
 }
-fn receive<Tag, T>(tag: Tag, input: T) -> Envelope<Tag, T> { return qget<Envelope<Tag, T>>(); }
+fn receive<Tag, T>(tag: Tag, input: T) -> Envelope<Tag, T> { return receive<Tag, T>(); }
+fn receive<Tag, T>() -> Envelope<Tag, T> { return qget<Envelope<Tag, T>>(); }
 fn publish<Tag, R>(tag: Tag, ticket: Ticket, data: R) {
     assert(qput(Response<Tag, R> { tag: tag, ticket: ticket, data: data }));
     assert(io::notify_progress());
 }
-fn result<Tag, R>(tag: Tag, output: R) -> Response<Tag, R>, bool { return qpoll<Response<Tag, R>>(); }
+fn result<Tag, R>(tag: Tag, output: R) -> Response<Tag, R>, bool { return result<Tag, R>(); }
+fn result<Tag, R>() -> Response<Tag, R>, bool { return qpoll<Response<Tag, R>>(); }
+
+// Borrow a flat variable-size value only while constructing the message.
+// The receiver gets an independent snapshot, even on a later turn.
+fn send_copy<Tag, T>(tag: Tag, ticket: Ticket, data: const T&) {
+    assert(qput(Envelope<Tag, T> { tag: tag, ticket: ticket, data: copy(data) }));
+}
+fn publish_copy<Tag, R>(tag: Tag, ticket: Ticket, data: const R&) {
+    assert(qput(Response<Tag, R> { tag: tag, ticket: ticket, data: copy(data) }));
+    assert(io::notify_progress());
+}
 
 enum State { Empty, Waiting, Running, Abandoned }
 enum Outcome { Delivered, Discarded, Stale }
@@ -136,12 +149,15 @@ fn drained(p: const Pool&) -> bool {
     return p.closing && p.waiting == 0 && p.running == 0 && p.spawned == p.joined && p.accepted == p.released;
 }
 
-// Borrow a flat variable-size value only while constructing the message.
-// The receiver gets an independent snapshot, even on a later turn.
-fn send_copy<Tag, T>(tag: Tag, ticket: Ticket, data: const T&) {
-    assert(qput(Envelope<Tag, T> { tag: tag, ticket: ticket, data: copy(data) }));
-}
-fn publish_copy<Tag, R>(tag: Tag, ticket: Ticket, data: const R&) {
-    assert(qput(Response<Tag, R> { tag: tag, ticket: ticket, data: copy(data) }));
-    assert(io::notify_progress());
+// After draining published replies and settling the active ticket, join the
+// only reader before reusing its queue. Even a normal exit can leave a stop.
+fn join_mailbox<Tag, T>(p: Pool&, lane: i64) -> bool {
+    assert(lane >= 0 && lane < p.workers);
+    if p.lanes[lane].thread < 0 { return true; }
+    let ok = join(p, lane);
+    loop {
+        let pending, found = qpoll<Envelope<Tag, T>>();
+        if !found { return ok; }
+        assert(pending.ticket.id == 0 || pending.ticket.pool == p.key);
+    }
 }

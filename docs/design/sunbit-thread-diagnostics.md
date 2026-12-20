@@ -90,6 +90,12 @@ macOS arm64，`local-421544c0`，运行时 `fc8df77b0efe`，Clang 21 原生 `-O2
 
 [诊断回归](../../test/thread_diagnostics.py)覆盖跨文件位置、修正后清除诊断和旧资源绑定。[工作池行为表](../../examples/workpool/README.md#发送变长数据)说明拒收、取消和关闭。若未来增加移交，成功时必须能排除旧别名，失败要能交还原所有者，关闭和迟到回复也要有唯一回收方。当前消费者能靠独立副本和线程内状态完成操作，不需要新的共享可变对象或 ABI。
 
+### 复审与复验
+
+在 `b8ef46bc` 让线程在第一次取件前中止。执行器结清 1 号票并回收线程后，替代线程收到的仍是 1 号请求，2 号留在队列中。检查回复票号无法撤销工作线程已产生的副作用。参照 [Tokio 1.48 的接收端关闭顺序](https://github.com/tokio-rs/tokio/blob/tokio-1.48.0/tokio/src/sync/mpsc/mod.rs#L28-L45)，区分已发布的回复和不应再执行的输入。Sunbit 的类型队列与进程同寿命。执行器先取最后的回复并结清票据，调用 [join_mailbox](../../examples/workpool/README.md#异常退出和替换) 等到唯一接收方退出，随后丢弃旧输入和停止标记，最后才能复用邮箱。定长和变长输入走同一套回收规则。原 `join` 接口缺少邮箱类型信息，无法独立清理队列。
+
+基准改用显式类型参数指定邮箱，省去构造只用于推断类型的示例值。复测六组消息的尺寸与表中一致。驱动在输出前验证全部项目的锁文件集合、各路径的布局关系和样本的类型与计时范围。[CPython 3.14 的 Popen 上下文退出](https://github.com/python/cpython/blob/v3.14.0/Lib/subprocess.py#L1101-L1135)对键盘中断只短时等待，故驱动在异常和超时时主动终止并回收测量子进程。[驱动测试](../../bench/workpool/check_messages.py)会实际中断等待并检查子进程已经回收。
+
 ### 参照和兼容性
 
 - [Rust 1.90 的 Send 和 Sync](https://github.com/rust-lang/rust/blob/1.90.0/library/core/src/marker.rs#L505-L535)区分值迁移与引用共享。[Arc 的说明](https://github.com/rust-lang/rust/blob/1.90.0/library/alloc/src/sync.rs#L112-L132)和 [Tokio 共享状态教程](https://tokio.rs/tokio/tutorial/shared-state)说明共享寿命与访问同步需要分别处理。Sunbit 这里没有可直接复用的跨线程共享字节所有者。

@@ -19,29 +19,57 @@ MODES = ("fixed", "owned", "image")
 NAMES = ("A李", "x" * 128)
 
 
+def project_locks(root):
+    return {p.relative_to(root): p.read_bytes()
+            for project in PROJECTS for p in (root / project).rglob("bit.lock")}
+
+
+def check_layouts(sizes):
+    if len({reply for _, reply in sizes.values()}) != 1:
+        raise AssertionError("comparison requires a common reply")
+    for mode in MODES:
+        # Only the owned request varies, by exactly the encoded name length.
+        overhead = {sizes[mode, name][0] - (len(name.encode()) if mode == "owned" else 0)
+                    for name in NAMES}
+        if len(overhead) != 1 or min(overhead) <= 0:
+            raise AssertionError(("inconsistent request layout", mode, overhead))
+
+
+def wait_for_stats(proc):
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            pid, status, stats = os.wait4(proc.pid, os.WNOHANG)
+            if pid:
+                proc.returncode = os.waitstatus_to_exitcode(status)
+                if proc.returncode:
+                    raise subprocess.CalledProcessError(proc.returncode, proc.args)
+                return stats
+            if time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(proc.args, 30)
+            time.sleep(0.01)
+    finally:
+        # Popen.__exit__ alone may leave a running child on KeyboardInterrupt.
+        if proc.returncode is None:
+            proc.kill()
+            proc.wait()
+
+
 def measure(cmd, env, mode, name):
     body = json.dumps(dict(name=name, version=1), separators=(",", ":"))
     with tempfile.TemporaryFile() as stdout:
         with subprocess.Popen([*cmd, mode, body], env=env, stdout=stdout) as proc:
-            deadline = time.monotonic() + 30
-            while True:
-                pid, status, stats = os.wait4(proc.pid, os.WNOHANG)
-                if pid:
-                    proc.returncode = os.waitstatus_to_exitcode(status)
-                    if proc.returncode:
-                        raise subprocess.CalledProcessError(proc.returncode, proc.args)
-                    break
-                if time.monotonic() >= deadline:
-                    proc.kill()
-                    raise subprocess.TimeoutExpired(proc.args, 30)
-                time.sleep(0.01)
+            stats = wait_for_stats(proc)
         stdout.seek(0)
         header, raw = stdout.read().splitlines()
     length, request, reply, elapsed = map(int, header.split())
-    samples = sorted(json.loads(raw))
+    samples = json.loads(raw)
+    if not isinstance(samples, list) or not all(type(x) is int for x in samples):
+        raise AssertionError("expected integer latency samples")
     if (length != len(name.encode()) or min(request, reply, elapsed) <= 0 or
-            len(samples) != 4000 or samples[0] < 0 or sum(samples) > elapsed):
+            len(samples) != 4000 or min(samples) < 0 or not 0 < sum(samples) <= elapsed):
         raise AssertionError((header, len(samples)))
+    samples.sort()
     # One in flight. The receiver frees each node before queuing the next.
     return dict(request=request, reply=reply, peak_payload=max(request, reply),
                 queue_copy_bytes=2 * (request + reply),
@@ -62,16 +90,21 @@ def main():
         env.update(SUNBIT_HOME=str(root / "home"), GIT_ALLOW_PROTOCOL="")
         for name in PROJECTS:
             shutil.copytree(EXAMPLES / name, root / name, ignore=shutil.ignore_patterns(".bit.lock.guard"))
-        locks = {p: p.read_bytes() for p in root.rglob("bit.lock")}
+        locks = project_locks(root)
         project = root / "userd" / "bit.project"
         shutil.copyfile(HERE / "messages.goose", project.with_name("main.goose"))
         flags = ["--project", project, *FLAGS]
         app = root / "messages"
         sizes = {}
 
+        def check_locks():
+            if project_locks(root) != locks:
+                raise AssertionError("locked benchmark changed a dependency lock")
+
         def build(opt):
             subprocess.run([bit, "build", *flags, opt, "-o", app], env=env, check=True,
                            stdout=sys.stderr, timeout=180)
+            check_locks()
 
         def run(cmd, mode, name):
             row = measure(cmd, env, mode, name)
@@ -86,18 +119,19 @@ def main():
                 for mode, name in itertools.product(MODES, NAMES):
                     run(cmd, mode, name)
         build("-O2")
+        results = []
         for name in NAMES:
             rows = {mode: [] for mode in MODES}
             for order in itertools.permutations(MODES):
                 for mode in order:
                     rows[mode].append(run([app], mode, name))
-            if len({sizes[mode, name][1] for mode in MODES}) != 1:
-                raise AssertionError("comparison requires a common reply")
             for mode, records in rows.items():
                 metrics = {k: round(statistics.median(r[k] for r in records), 2) for k in records[0]}
-                print(json.dumps(dict(name_bytes=len(name.encode()), mode=mode, **metrics)))
-        if any(p.read_bytes() != data for p, data in locks.items()):
-            raise AssertionError("locked benchmark changed a dependency lock")
+                results.append(dict(name_bytes=len(name.encode()), mode=mode, **metrics))
+        check_layouts(sizes)
+        check_locks()
+        for row in results:
+            print(json.dumps(row))
 
 
 if __name__ == "__main__":

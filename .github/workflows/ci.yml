@@ -117,6 +117,10 @@ jobs:
           python bench/countd/check_soak_report.py
           python bench/countd/check_soak_trace.py
 
+      - name: Verify workpool benchmark accounting and child cleanup
+        if: runner.os != 'Windows'
+        run: python -I bench/workpool/check_messages.py
+
       - name: Exercise the countd soak sampler and stop accounting
         if: runner.os == 'Linux'
         timeout-minutes: 5

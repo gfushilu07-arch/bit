@@ -469,7 +469,11 @@ on JIT and native at `-O0` and `-O2`, including the byte limit and overflow.
 The workpool cases check the call in the generic package and the nested
 declarations in its caller. Run `bit test --project examples/workpool/bit.project
 --locked --offline` for snapshot isolation, backpressure and late replies.
-On macOS and Linux, `python3 -I bench/workpool/messages.py --exe build/bit --verify`
+The restart fixture covers both a failure before dequeue and a reply
+published just before exit. On macOS and Linux,
+`python3 -I bench/workpool/check_messages.py` checks interrupted subprocesses,
+lock changes, invalid samples and inconsistent layouts without timing thresholds.
+`python3 -I bench/workpool/messages.py --exe build/bit --verify`
 compares three representations of the same decoded user update in a temporary
 copy of the locked service. Only the native `-O2` runs contribute measurements.
 See [coverage and limits](design/sunbit-thread-diagnostics.md#工作池消息测量).

@@ -36,17 +36,16 @@ fn request_bytes<T>(v: const T&) -> i64 {
     return bytes_of(messages).len;
 }
 fn prepare(mode: Mode, r: work::Request) -> i64 {
-    let tag = work::Writer {};
     if mode == Mode.Fixed {
-        workpool::bound(tag, r, work::Response {});
+        workpool::bound<work::Writer, work::Request, work::Response>();
         return request_bytes(r);
     }
     if mode == Mode.Owned {
-        workpool::bound(tag, compact(r), work::Response {});
+        workpool::bound<work::Writer, Input, work::Response>();
         let value = compact(r);
         return request_bytes(value);
     }
-    workpool::bound(tag, encode(r), work::Response {});
+    workpool::bound<work::Writer, Image, work::Response>();
     let value = encode(r);
     return request_bytes(value);
 }
@@ -63,19 +62,17 @@ fn send(mode: Mode, t: workpool::Ticket, r: work::Request) {
 }
 fn receive(mode: Mode) -> workpool::Ticket, work::Request {
     if mode == Mode.Fixed {
-        let m = workpool::receive(work::Writer {}, work::Request {});
+        let m = workpool::receive<work::Writer, work::Request>();
         return m.ticket, m.data;
     }
     if mode == Mode.Owned {
-        let m = workpool::receive(work::Writer {}, Input {
-            action: userapi::Action.Health, id: 0, version: 0, deadline: 0, name: "",
-        });
+        let m = workpool::receive<work::Writer, Input>();
         var p = userapi::Profile { id: m.data.id, version: m.data.version };
         p.name.append(m.data.name);
         let cmd = userapi::Command { action: m.data.action, profile: p };
         return m.ticket, work::Request { command: cmd, deadline: m.data.deadline };
     }
-    let m = workpool::receive(work::Writer {}, Image { bytes: "" });
+    let m = workpool::receive<work::Writer, Image>();
     let values, ok = from_bytes<work::Request[]>(m.data.bytes);
     assert(ok && values.len == 1);
     return m.ticket, values[0];
@@ -101,7 +98,7 @@ async fn run(mode: Mode, r: work::Request) {
         assert(workpool::same(t, workpool::dispatch(pool, 0)));
         send(mode, t, r);
         let next = await io::wait_progress(pool.lanes[0].thread, pool.lanes[0].seen);
-        let m, got = workpool::result(work::Writer {}, work::Response {});
+        let m, got = workpool::result<work::Writer, work::Response>();
         assert(got && next > 0 && workpool::same(t, m.ticket));
         assert(workpool::complete(pool, 0, m.ticket, next) == workpool::Outcome.Delivered);
         assert(m.data.effect == userstore::Effect.Committed && m.data.reply.result == userapi::Result.Ok);
