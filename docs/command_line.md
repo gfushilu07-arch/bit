@@ -408,7 +408,10 @@ Expect `42` and one passing test. The [tested application](packages.md#start-an-
 adds `logic.goose` and `tests/logic_test.goose`. It refuses existing target
 files and the corresponding native sidecars `main.build`, `logic.build`
 and `tests/logic_test.build`. An existing `tests` must be a directory,
-with no symlink at that path. Unrelated files are preserved.
+with no symlink at that path. Unrelated files are preserved. Use
+`bit test tests/logic_test.goose` to run just the generated test.
+If a symlink followed by `..` would change the directory selected by
+`--project`, use the resolved path instead.
 
 ### bit doc
 

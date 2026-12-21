@@ -1258,8 +1258,8 @@ Create bit.project, main.goose and bit.lock for an executable project.
 The default directory is the current one. A new directory needs an existing
 parent. Existing files are never overwritten.
 
-  --with-tests          Add logic.goose and tests/logic_test.goose to the
-                        application. Run bit run and bit test to try both.
+  --with-tests          Create an application with logic.goose and a test.
+                        Run bit test tests/logic_test.goose to try it.
   --lib                 Create NAME.goose and tests/NAME_test.goose with
                         a manifest and lock. NAME.build must be absent.
                         Run bit test in the directory.
@@ -1888,15 +1888,22 @@ static int InitProject(int argc, char **argv) {
     if (target.empty()) target = ".";
     filesystem::path dir(u8string(target.begin(), target.end()));
     vector<filesystem::path> created;
-    created.reserve(6);  // Five files and the tests directory.
-    bool created_dir = false;
+    created.reserve(7);  // Five files and up to two directories.
+    string failure;
     try {
         // Keep generated project names portable, including the spelling
         // supplied before resolving any symlinks.
         if (dir.generic_u8string().find(u8'\\') != u8string::npos)
             throw CompileError { "project path contains a literal backslash" };
-        created_dir = filesystem::create_directory(dir);
+        if (filesystem::create_directory(dir)) created.push_back(dir);
         auto root = filesystem::canonical(dir);
+        // --project normalizes ".." before following links. If that would
+        // select a different directory, do not initialize either project.
+        auto absolute = filesystem::absolute(dir);
+        auto normalized = absolute.lexically_normal();
+        error_code ec;
+        if (absolute != normalized && !filesystem::equivalent(root, normalized, ec))
+            throw CompileError { "ambiguous directory for --project: use the resolved path without '..'" };
         // Apply the same initialization rule to the resolved target.
         if (root.generic_u8string().find(u8'\\') != u8string::npos)
             throw CompileError { "project path contains a literal backslash" };
@@ -1991,17 +1998,18 @@ static int InitProject(int argc, char **argv) {
         write_new("bit.project", manifest);
         return 0;
     } catch (const CompileError &e) {
-        fprintf(stderr, "bit init: %s\n", e.msg.c_str());
+        failure = e.msg;
     } catch (const filesystem::filesystem_error &e) {
-        fprintf(stderr, "bit init: %s\n", e.what());
+        failure = e.what();
     }
-    auto remove_created = [](const filesystem::path &path) {
+    // Diagnostics can block on a full pipe. Finish rollback before writing
+    // anything, even when a cleanup step itself reports an error.
+    for (auto it = created.rbegin(); it != created.rend(); ++it) {
         error_code ec;
-        filesystem::remove(path, ec);
-        if (ec) fprintf(stderr, "bit init: cleanup failed: %s\n", ec.message().c_str());
-    };
-    for (auto it = created.rbegin(); it != created.rend(); ++it) remove_created(*it);
-    if (created_dir) remove_created(dir);
+        filesystem::remove(*it, ec);
+        if (ec) Append(failure, "\nbit init: cleanup failed: ", ec.message());
+    }
+    fprintf(stderr, "bit init: %s\n", failure.c_str());
     return 1;
 }
 
@@ -2850,7 +2858,7 @@ static int RunInit(int argc, char **argv) {
 #else
     sigset_t blocked, saved;
     sigemptyset(&blocked);
-    for (int sig : { SIGINT, SIGTERM, SIGHUP, SIGXFSZ, SIGPIPE }) sigaddset(&blocked, sig);
+    for (int sig : { SIGINT, SIGTERM, SIGHUP, SIGXFSZ }) sigaddset(&blocked, sig);
     if (pthread_sigmask(SIG_BLOCK, &blocked, &saved) != 0) {
 #endif
         fputs("bit init: cannot guard project creation against interruption\n", stderr);

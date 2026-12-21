@@ -65,6 +65,26 @@ def check_init_with_tests(bit, work, env):
         assert set(templates[options]) == expected, templates[options].keys()
     for name in ("bit.lock", "bit.project"):
         assert templates[with_tests][name] == templates[()][name]
+    if os.name == "posix":
+        # The kernel follows the symlink before '..', whereas --project
+        # normalizes both components away. Never create a different project
+        # from the one a subsequent command would find by this spelling.
+        paths = work / "paths"
+        child = paths / "inner" / "child"
+        child.mkdir(parents=True)
+        (paths / "alias").symlink_to(child, target_is_directory=True)
+        init(*with_tests, paths / "app")
+        for base in ("app", "new"):
+            for options in ((), with_tests, lib):
+                before = snapshot(paths)
+                error = init(*options, "alias/../" + base, cwd=paths, code=1)
+                assert b"--project" in error.stderr, error
+                assert snapshot(paths) == before
+        for target in ("alias/linked", "inner/child/../sibling"):
+            init(*with_tests, target, cwd=paths)
+            result = run_process([bit, "run", "--project", target + "/bit.project",
+                                  "--locked", "--offline"], cwd=paths, env=env)
+            assert result.stdout == b"42\n", result
     assert b"--with-tests" in init("--help").stdout
     for shell in ("bash", "zsh", "fish", "powershell"):
         script = run_process([bit, "completion", shell], cwd=work, env=env).stdout

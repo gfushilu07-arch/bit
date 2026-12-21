@@ -36,6 +36,8 @@ by a directory or a dangling symlink, the command exits with status 1 and
 preserves the existing contents. All templates also refuse a pending edit
 (`.bit.edit.pending`). Resolve the original edit before reusing its directory.
 `bit init` still refuses a literal backslash in a Unix target directory.
+If a symlink followed by `..` would make `--project` select a different
+directory, initialization fails. Pass the resolved path to both commands.
 For an existing project, the source driver preserves literal backslashes
 in the POSIX directory passed to `--project`. Inside a manifest, both slash
 spellings remain separators. The lock uses `/` on every target.
@@ -68,6 +70,10 @@ again. The app prints `-4` and the test fails at the first assertion in
 `tests/logic_test.goose`. Restore the addition and rerun the test. The same
 `bit.lock` works throughout. Commit all three source files, `bit.project`
 and `bit.lock` together.
+
+In an existing directory, `bit test` also runs any other tests it discovers.
+To run only the generated test, use
+`bit test --locked --offline tests/logic_test.goose`.
 
 With a C compiler, also run `bit build --locked --offline -o demo` and
 `bit test --native --locked --offline`. The executable prints `42` and

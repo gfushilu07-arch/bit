@@ -327,9 +327,13 @@ Cargo 在 `rust-1.90.0` 的 `cargo init` 中会探测现有源文件来选择目
 
 [Zig 0.15.1 的初始化模板](https://github.com/ziglang/zig/blob/0.15.1/lib/init/src/root.zig)用加法函数展示调用与断言。[Gleam 1.12.0 的工程生成器](https://github.com/gleam-lang/gleam/blob/v1.12.0/compiler-cli/src/new.rs)为测试单独建文件。Sunbit 沿用现有的按文件发现规则。`bit init --with-tests` 让应用入口和测试入口都导入 `logic.goose`，在一个测试中检查两组输入。项目清单和锁与同名普通应用一致。已有工程可以手动增加源文件和测试，无需改动清单格式或升级锁。
 
-应用和名为 `logic` 的库都先排他创建 `logic.goose`，避免各自占用对方所需的文件。所有模板都在创建 `tests/` 前写锁，最后写入清单。POSIX 在初始化期间暂缓处理中断、终止、挂断、文件大小超限和管道断开信号，让写入或回滚完成。Windows 控制台在此期间处理 Ctrl+C 和 Ctrl+Break。强制杀进程或断电仍可能留下文件。
+应用和名为 `logic` 的库都先排他创建 `logic.goose`，避免各自占用对方所需的文件。所有模板都在创建 `tests/` 前写锁，最后写入清单。POSIX 在初始化期间暂缓处理中断、终止、挂断、文件大小超限信号，让写入或回滚完成。失败时先回滚再打印诊断，避免错误管道已满或断开时阻止清理。Windows 控制台在此期间处理 Ctrl+C 和 Ctrl+Break。强制杀进程或断电仍可能留下文件。
 
 [Go 作者的测试示例](https://go.dev/blog/subtests)展示了如何用多组输入检查同一个函数。[2025 年的测试生成预印本](https://arxiv.org/abs/2506.02954)用实现变异衡量测试发现错误的能力。[应用测试验收](../../test/project_test_cli.py)将共享函数里的加法改成减法，要求输出从 `42` 变成 `-4`，并且测试命令明确报告 `tests/logic_test.goose` 失败。恢复后再验证 JIT 与原生结果，并核对锁字节。
+
+#### 初始化目录与后续工程命令的一致性
+
+`--project` 使用 `AbsolutePath` 折叠 `..`，而 POSIX 文件系统先访问符号链接目标再走到其父目录。[LLVM libc++ 20.1.8 的 canonical 实现](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/libcxx/src/filesystem/operations.cpp)在 POSIX 上调用 realpath。[Python 3.13 的 samefile](https://github.com/python/cpython/blob/v3.13.0/Lib/genericpath.py)通过文件身份判断两个路径是否等价。Sunbit 保留已有工程的路径规则。初始化时，若规范化改变了路径写法，先用 `filesystem::equivalent` 确认两种写法指向同一目录，再创建任何源文件。两者不一致时拒绝初始化并回滚新目录。[工程 CLI 用例](../../test/project_cli.py)同时验证旧工程和空路径不会被错误选中，并覆盖普通链接路径和父目录路径。
 
 ### 应用作者的工程测试
 
