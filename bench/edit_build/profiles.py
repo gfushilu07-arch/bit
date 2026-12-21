@@ -40,18 +40,18 @@ def validate(data):
         raise ValueError(f"malformed record: {error}") from error
 
 
-def check_host(calls, op, cold):
-    phases = ["probe", "probe"] + (["compile"] if cold else []) + ["compile_link"]
-    require([c["phase"] for c in calls] == phases, f"unexpected host phases: {op}")
+def check_optimization(calls, op):
     for call in calls:
         expected = "-O0" if op == "build-dev-fast" and call["phase"] == "compile_link" else "-O2"
-        require(type(call["code"]) is int and call["code"] == 0 and measure.positive(call["ns"]) and
-                call.get("opt") == (None if call["phase"] == "probe" else expected),
+        require(call.get("opt") == (None if call["phase"] == "probe" else expected),
                 f"unexpected host invocation: {op}")
 
 
 def _validate(data):
     measure.validate_environment(data)
+    system, arch = {"macos-arm64": ("macOS", "arm64"), "linux-x64": ("Linux", "x86_64")}[data["target"]]
+    require(data["os"].startswith(system + "-") and arch in data["os"].split("-"),
+            "target disagrees with recorded host")
     require(data["format"] == "native-profiles-1" and data["cache"] == CACHE, "invalid experiment")
     require(measure.digest(data["bit_sha256"]) and re.fullmatch(
         r"Sunbit (\S+) \(Goose baseline [a-f0-9]{40}, build \1, runtime [a-f0-9]{12}\)", data["version"]),
@@ -59,7 +59,7 @@ def _validate(data):
     rounds = data["rounds"]
     rows = data["rows"]
     previous = None
-    seen, errors = {}, {}
+    seen, errors, artifacts = {}, {}, {}
     for n, (spec, launch) in enumerate(schedule(rounds)):
         app, case, pair, _, op = spec
         row = rows[n]
@@ -70,13 +70,25 @@ def _validate(data):
             diagnostic = row["stderr"].replace("/" + op + "/", "/<mode>/")
             require(errors.setdefault(app, diagnostic) == diagnostic, f"diagnostic drift: {spec}")
         elif not launch:
-            check_host(row["cc"], op, case == "cold")
-            key = app, op, row["artifact"]["sha256"]
+            check_optimization(row["cc"], op)
+            digest = row["artifact"]["sha256"]
+            key = app, op, digest
             require(seen.setdefault(key, row["source"]) == row["source"], f"reused binary after edit: {spec}")
+            # The two optimized modes can produce identical code. For the
+            # fixed applications (unlike hello) the C profile changes bytes.
+            if app in ("logq", "countd"):
+                group = app, case, pair, digest
+                fast = op == "build-dev-fast"
+                require(artifacts.setdefault(group, fast) == fast, f"dev-fast reused optimized executable: {spec}")
         previous = row
     require(len(rows) == n + 1, "extra samples")
     if "logq_runtime" in data:
         validate_runtime(data)
+
+
+def environment_info():
+    return dict(target=measure.target(), os=platform.platform(), python=platform.python_version(),
+                cpu_count=os.cpu_count())
 
 
 def collect(args, root):
@@ -88,8 +100,7 @@ def collect(args, root):
     identity = runner.run([bit, "version"], root, env)
     require(identity["code"] == 0 and not identity["stderr"] and not host.collect(env), identity)
     rows = []
-    data = dict(format="native-profiles-1", target=measure.target(), os=platform.platform(),
-                python=platform.python_version(), cpu_count=os.cpu_count(), clock="monotonic_ns",
+    data = dict(format="native-profiles-1", **environment_info(), clock="monotonic_ns",
                 rss=measure.RSS, started=measure.stamp(), cc=cc, cache=CACHE, revision=workloads.REV,
                 inputs=inputs, bit_sha256=workloads.sha(bit.read_bytes()), version=identity["stdout"].strip(),
                 rounds=args.rounds, rows=rows, load=[])
@@ -113,10 +124,10 @@ BLOCKS = 50_000
 
 def runtime(data, bit, work):
     validate(data)
+    require(all(data[k] == v for k, v in environment_info().items()), "different host environment")
     with bit.open("rb") as stream:
         measure.check_executable(stream, measure.target(), bit)
-    require(data["target"] == measure.target() and data["bit_sha256"] == workloads.sha(bit.read_bytes()),
-            "expected the original compiler on the same host")
+    require(data["bit_sha256"] == workloads.sha(bit.read_bytes()), "expected the original compiler")
     env, cc = measure.environment(work)
     require(cc == data["cc"], "different host toolchain")
     files = data["inputs"]["logq"]
@@ -159,7 +170,12 @@ def validate_runtime(data):
     require(set(builds) == set(MODES), "missing logq mode")
     for mode in MODES:
         build = builds[mode]
-        check_host(build["cc"], "build-" + mode, mode == MODES[0])
+        calls = build["cc"]
+        phases = ["probe", "probe"] + (["compile"] if mode == MODES[0] else []) + ["compile_link"]
+        require([c["phase"] for c in calls] == phases and
+                all(type(c["code"]) is int and c["code"] == 0 and measure.positive(c["ns"]) for c in calls),
+                "invalid logq host trace")
+        check_optimization(calls, "build-" + mode)
         require(build["argv"] == measure.command("build-" + mode, "logq") and
                 measure.digest(build["artifact"]["sha256"]) and measure.positive(build["artifact"]["bytes"]) and
                 build["artifact"]["dependencies"] == {}, "invalid logq build")

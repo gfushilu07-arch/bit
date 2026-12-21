@@ -144,6 +144,16 @@ fn main() {
         assert run([binary]) == "-1294967296\n"
         assert run([binary, "zero"], status=1, stderr_contains="division by zero") == ""
 
+    # Both profiles now have generated C on disk. Stop before code generation
+    # on a different program and verify that neither reuses that stale C.
+    fixture.write_text('fn main() { print("changed"); }\n', encoding="utf-8")
+    unopened = source.with_name("unopened" + EXE_SUFFIX)
+    for flags in ([], fast):
+        for inspect in ("--parse", "--tokens", "--dump", "--dump-docs", "--check"):
+            output = run([bit, "build", *flags, inspect, "--cc", "sunbit-no-such-cc",
+                          "-o", unopened, fixture.name])
+            assert "built " not in output and not unopened.exists(), (inspect, output)
+
 
 def check(bin_dir, root, *, unpacked):
     bit, goose = (bin_dir / (name + EXE_SUFFIX) for name in ("bit", "goose"))

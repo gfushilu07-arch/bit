@@ -92,6 +92,7 @@ def _check_case(exe, compiler, base, debug):
     before = set(base.glob("started-*"))
 
     workers = []
+    contenders = []
     try:
         # The first retry leaves a partial object on disk while the other
         # builders start. Neither a cache hit nor a second writer may use it.
@@ -110,10 +111,38 @@ def _check_case(exe, compiler, base, debug):
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT))
         wait_for(lambda: len(list(home.glob("build/prog/*/**/generated/concurrent_*.c"))) == 4,
                  "concurrent builders did not generate their programs")
+
+        # The first wave is stuck on the unfinished runtime. A second build
+        # of the same entry and profile must wait *before* overwriting its C,
+        # even when its executable has a different name.
+        program, = home.glob("build/prog/concurrent_0-*")
+        for extra in [()] if debug else [(), FAST]:
+            mode = "dev-fast" if extra else "ordinary"
+            directory = program / mode if extra else program
+            generated = directory / "generated/concurrent_0.c"
+            require((directory / "program.lock").is_file(), f"missing program lock in {directory}")
+            trace = base / f"{mode}.log"
+            cmd = command(mode, (*extra, "-DSECOND_BUILD"), "concurrent_0")
+            with trace.open("wb") as stream:
+                worker = subprocess.Popen(cmd, cwd=base, env=dict(env, GOOSE_PROGRESS="live", COLUMNS="200"),
+                                          stdout=stream, stderr=subprocess.STDOUT)
+            workers.append(worker)
+            contenders.append((mode, worker, trace, generated))
+        for mode, worker, trace, generated in contenders:
+            waiting = b"waiting for another build of this program"
+            wait_for(lambda: worker.poll() is not None or waiting in trace.read_bytes(),
+                     f"{mode} did not wait for the program lock")
+            require(worker.poll() is None and b"#define SECOND_BUILD 1" not in generated.read_bytes(),
+                    f"{mode} overwrote the first build's C or exited early: {tc.decode(trace.read_bytes())}")
         (base / "release").touch()
-        for worker in workers:
+        for worker in workers[:4]:
             output, _ = worker.communicate(timeout=30)
             require(worker.returncode == 0, tc.decode(output))
+        for mode, worker, trace, generated in contenders:
+            require(worker.wait(timeout=30) == 0, tc.decode(trace.read_bytes()))
+            require(b"#define SECOND_BUILD 1" in generated.read_bytes() and
+                    (base / (mode + tc.EXE_SUFFIX)).read_text() == "linked",
+                    f"{mode} did not complete its own build after the lock was released")
     finally:
         (base / "release").touch()
         for worker in workers:

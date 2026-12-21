@@ -2,6 +2,7 @@
 import copy
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 if __package__:
     from . import profiles, measure
@@ -41,6 +42,30 @@ class ProfilesTest(unittest.TestCase):
         self.assertEqual(profiles.verdict(base, fast[:18] + [{"wall_ns": 101}] * 2), "review P95")
         self.assertEqual(profiles.times(fast[:19] + [{"wall_ns": 101}]), (85, 85))
 
+    def test_profile_artifacts(self):
+        for app, pair, mode in (("logq", 0, "default"), ("countd", 5, "O0"), ("hello", 1, "default")):
+            with self.subTest(app=app, pair=pair):
+                data = measure.load(self.folder / "linux-x64.json")
+                rows = [r for r in data["rows"] if (r["app"], r["case"], r["pair"]) == (app, "leaf", pair)]
+                ordinary = next(r["artifact"] for r in rows if r["op"] == "build-" + mode)
+                # Replace the complete triple, so both launches match their build.
+                for row in rows:
+                    if row["op"].endswith("-dev-fast"):
+                        row["artifact"] = ordinary
+                if app == "hello":
+                    profiles.validate(data)
+                else:
+                    with self.assertRaisesRegex(ValueError, "optimized executable"):
+                        profiles.validate(data)
+
+    def test_runtime_environment(self):
+        data = measure.load(self.folder / "linux-x64.json")
+        host = {k: data[k] for k in ("target", "os", "cpu_count", "python")}
+        for key, value in (("os", "Linux-other-x86_64"), ("cpu_count", 2), ("python", "3.12.0")):
+            with self.subTest(key=key), patch.object(profiles, "environment_info", return_value={**host, key: value}):
+                with self.assertRaisesRegex(ValueError, "host environment"):
+                    profiles.runtime(data, self.folder / "unused", self.folder)
+
     def test_reject_corruption(self):
         original = measure.load(self.folder / "linux-x64.json")
 
@@ -49,6 +74,8 @@ class ProfilesTest(unittest.TestCase):
                         r["case"] == case and r["launch"] == launch)
 
         bad = {
+            "wrong platform": lambda d: d.update(target="macos-arm64"),
+            "wrong cpu": lambda d: d.update(os="Linux-6.1.0-aarch64-with-glibc2.35"),
             "lost mode": lambda d: d["rows"].pop(),
             "order": lambda d: d["rows"].reverse(),
             "wrong flags": lambda d: fast(d)["argv"].remove("--profile"),

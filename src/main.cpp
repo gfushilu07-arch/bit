@@ -1048,7 +1048,8 @@ Options:
   -O0, -O1, -O2         Inlining level (default -O2; -O0 with -g).
   --profile dev-fast    Skip C optimization for the generated program only.
                         Keeps normal checks and inlining. Incompatible with
-                        --debug, -g, --debug-info, --standalone and --shared.
+                        --debug, -g, --debug-info, --standalone, --shared
+                        and --jit.
   --debug               Overflow, range and tag checks that name the source
                         line they fail on, and C debug information.
   -g, --debug-info      --debug, and the C built for stepping the @language@ source
@@ -2404,6 +2405,7 @@ int Main(int argc, char **argv) {
     // The file being compiled, the C file it goes to, if any, and the
     // --include headers as that C file names them.
     string filename, outfile;
+    bool wrote_c = false;
     vector<string> includes;
     // What a JIT run compiles and starts, once the compile produced it.
     string program;
@@ -2607,6 +2609,7 @@ int Main(int argc, char **argv) {
             auto out = assemble(!standalone);
             if (!WriteFileMakingDirs(outfile, out))
                 throw CompileError { cat("cannot write output file: ", outfile, ": ", strerror(errno)) };
+            wrote_c = true;
             // -g's map, beside the C a debugger finds through its
             // debug information (codegen_debugmap.h).
             if (debuginfo) {
@@ -2645,6 +2648,7 @@ int Main(int argc, char **argv) {
     auto run = [&](const string &file) -> int {
         filename = file;
         outfile = outname;
+        wrote_c = false;
         if (multitest && !outfile.empty()) {
             auto stem = PathStem(file);
             for (auto pos = outfile.find('%'); pos != string::npos;
@@ -2657,12 +2661,16 @@ int Main(int argc, char **argv) {
         nativepkgs.clear();
         found.clear();
         auto attempt = [&]() -> int {
+            optional<FileLock> program_lock;
             if (verb == "build") {
                 builddir = ProgramBuildDir(file);
                 // Different profiles can build the same entry point concurrently.
                 // Keep their generated C, MSVC intermediates and link logs apart.
                 if (devfast) builddir += "/dev-fast";
                 CreateCacheDirectory(builddir);
+                // Two builds of one entry may have different inputs or -D flags
+                // even when they share a profile. Keep the C stable through link.
+                program_lock.emplace(cat(builddir, "/program.lock"), "waiting for another build of this program");
                 // A previously built executable may still refer to the -g C and its
                 // adjacent map. Keep that path even when rebuilding without -g.
                 outfile = cat(builddir, debuginfo ? "/" : "/generated/", PathStem(file), ".c");
@@ -2675,7 +2683,9 @@ int Main(int argc, char **argv) {
             auto code = RunOnCompilerStack(compile);
             if (code) return code;
             if (verb == "build") {
-                if (nocgen) return 0;
+                // Inspection modes can stop before code generation. Never link
+                // a previous invocation's C, even if it is still on disk.
+                if (!wrote_c) return 0;
                 // The native parts first, so that the link can take their
                 // response files: a builtin package's from the compiler's
                 // build, the others' built now.

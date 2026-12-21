@@ -186,6 +186,11 @@ runtime in the generated C. These options and `--jit` are rejected with
 The executable may be larger and slower, and very small programs may take
 longer to build. Omit the profile for distribution or with an older compiler.
 Use separate `-o` destinations to keep both executables.
+Builds of one entry using the same intermediate directory wait for each
+other until linking finishes. The inspection options `--tokens`, `--parse`,
+`--dump`, `--dump-docs` and `--check` stop before linking, even when a
+previous build left generated C in the cache. Use `--dump-file` to write
+a parse dump and continue building.
 
 Additional build options beyond [§5](#5-options-for-run-build-and-check)
 are listed below.
