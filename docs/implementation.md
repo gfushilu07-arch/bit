@@ -7940,7 +7940,19 @@ replaces the leaf of each occurrence (a `ns::name` keeps its qualifier) and
 the declaration's name with the new name, as a `WorkspaceEdit` keyed by URI.
 It answers with an error instead of an edit for a keyword, a builtin, a name
 with no declaration, or a name the compiler synthesized (its declaration
-does not contain the name). The call hierarchy uses the same identity.
+does not contain the name).
+
+For [local renames](design/language_server.md#local-rename-safety), the
+source index records each body occurrence's enclosing function. Following
+`SFunction::outer` groups nested functions with the locals they can capture.
+`CheckedLocal` maps the checked identifiers back to a single source
+declaration through `PlaceOfVarDef`. A trailing block contributes the
+checked bodies at its calls. Generated coroutine frame accesses supply no
+evidence about the spelling in the source. A root that retained a previous
+tree after a parse failure can still answer navigation requests, but
+rename refuses edits to files in that tree.
+
+The call hierarchy uses the same identity.
 `textDocument/prepareCallHierarchy` answers with the function whose
 declaration the occurrence at the position resolves to, as an item whose
 selection range is the function's name; the `callHierarchy/incomingCalls`

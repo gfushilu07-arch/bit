@@ -580,6 +580,7 @@ def check_lsp_protocol(exe, base):
     with closing(Client(exe, fixtures)) as two:
         _check_shared_module(two, exe, fixtures, base, position, fail)
         two.shutdown()
+    check_local_rename(exe, base, fail)
     check_buffer_imports(exe, base / "buffer_imports")
     check_position_encodings(exe, fixtures, fail)
     check_diagnostic_versions(exe, fixtures, fail)
@@ -1095,6 +1096,12 @@ def _check_shared_module(two, exe, fixtures, base, position, fail):
             ("incoming 8:4", callers("8:4"), ["two_shared.goose:apply@13"])):
         if got != want:
             fail(f"two entry files: {what} are not {want}", got)
+    # A module used in two programs can have different specializations.
+    # The local-name exception must not cross this boundary.
+    shared_local = two.request("textDocument/rename", {
+        **sdoc, "position": position("5:10"), "newName": "y"}, raw=True)
+    if shared_local.get("error", {}).get("code") != -32803 or uri_of(shared) not in shared_local["error"]["message"]:
+        fail("shared local rename did not report its conflict", shared_local)
     safety = base / "rename_safety.goose"
     source = ("import std;\nfn main() {\n"
               "    /* 🪿 */ let first = 1; let second = 2;\n"
@@ -1138,6 +1145,98 @@ def _check_shared_module(two, exe, fixtures, base, position, fail):
         code, out, err = tc.run_capture([exe, "run", str(safety), "--offline"])
         if code or out != expected:
             fail("rename runtime output", {"exit": code, "out": out, "err": err, "expected": expected})
+
+
+def check_local_rename(exe, base, fail):
+    """Independent local bindings can share names. A nested use must keep its binding."""
+    source = """namespace short = geometry;
+/* 🦆 */ fn add(a: i64) -> i64 { a + 1 }
+fn sub(b: i64) -> i64 { b - 1 }
+fn left() -> i64 { /* 🦆 */ let total = 4; total + 1 }
+fn right() -> i64 { let count = 6; count + 1 }
+fn geometry::length() -> i64 { 0 }
+fn from_alias() -> i64 { short::length() }
+fn outer() -> i64 {
+    let bound = 2;
+    fn inner(taken: i64) -> i64 { bound + taken }
+    if bound > 0 { let shadow = 3; return bound + shadow + inner(4); }
+    0
+}
+fn main() { print(add(2) + sub(7) + left() + right() + outer()); }
+"""
+    (base / "constants.goose").write_text("let N = 2;\n", encoding="utf-8")
+    path = base / "rename_local.goose"
+    uri = uri_of(path)
+    disk = b"fn main() {}\n"
+    path.write_bytes(disk)
+    candidates = [source]
+    for enc in ("utf-16", "utf-8"):
+        with closing(Client(exe, base)) as client:
+            client.request("initialize", {"capabilities": {"general": {"positionEncodings": [enc]}}})
+            client.send("initialized", {}, request=False)
+            client.send("textDocument/didOpen", {"textDocument": {
+                "uri": uri, "languageId": "goose", "version": 1, "text": source}}, request=False)
+            if client.diagnostics_for(uri):
+                fail("local rename fixture has diagnostics", client.published.get(uri.lower()))
+
+            def rename(token, new):
+                lines = source[:source.index(token)].split("\n")
+                col = len(lines[-1].encode()) if enc == "utf-8" else len(lines[-1].encode("utf-16-le")) // 2
+                return client.request("textDocument/rename", {"textDocument": {"uri": uri}, "newName": new,
+                                      "position": {"line": len(lines) - 1, "character": col}}, raw=True)
+
+            for name in ("taken", "shadow", "length"):
+                error = rename("bound =", name).get("error", {})
+                if error.get("code") != -32803 or uri not in error.get("message", ""):
+                    fail(f"{enc} rename capturing bound as {name} was not refused with a location", error)
+            for token, new, expected in (
+                    ("a:", "b", source.replace("add(a:", "add(b:").replace("{ a +", "{ b +")),
+                    ("total +", "count", source.replace("total", "count"))):
+                reply = rename(token, new)
+                changes = reply.get("result", {}).get("changes", {})
+                if set(changes) != {uri} or len(changes[uri]) != 2:
+                    fail(f"{enc} local rename to {new} should edit just two places", reply)
+                edited = _apply_edits(source, changes[uri], enc)
+                if edited != expected or path.read_bytes() != disk:
+                    fail(f"{enc} local rename to {new} changed unrelated text or disk", reply)
+                if edited not in candidates:
+                    candidates.append(edited)
+            # A declaration can capture a use even without a normal
+            # occurrence, e.g. a const-for variable or an implicit it.
+            block = "fn foo<F: fn(i64)>(x: i64) { F(x); } fn main() { let a = 1; foo(42) { print(a) } }"
+            for version, (body, token, new) in enumerate((
+                    ("fn main() { let a = 4; const for <C> in [1] { print(a); } } fn other(C: i64) -> i64 { C }",
+                     "a =", "C"),
+                    ("import constants; fn fill(a: i64) -> i64[N] { [a; 2] } fn other(N: i64) -> i64 { N } "
+                     "fn main() { print(fill(4)); }", "a:", "N"),
+                    (block, "a =", "it"),
+                    ("import task; async fn val(a: i64) -> i64 { return a; } fn main() {}", "a:", "await"),
+                    # A fresh name can leave uses behind in an unchecked
+                    # generic tail, a recovered block or a stale tree.
+                    ("fn add(a) { let stop: i64 = a; return a; } fn main() {}", "a)", "fresh"),
+                    ("fn add(a: i64) -> i64 { let x = ; a } fn main() {}", "a:", "fresh"),
+                    ("fn add(a: i64) -> i64 { fn inner(v) { let n: i64 = v; return a; } a } fn main() {}",
+                     "a:", "fresh"),
+                    ("/*", "", "fresh")), 2):
+                client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                            "contentChanges": [{"text": body}]}, request=False)
+                pos = {"line": 0, "character": body.index(token) if token else 7}
+                query = {"textDocument": {"uri": uri}, "position": pos}
+                reply = client.request("textDocument/rename", {**query, "newName": new}, raw=True)
+                if reply.get("error", {}).get("code") != -32803 or "file:" not in reply["error"]["message"]:
+                    fail(f"{enc} unsafe rename to {new} for {body}", reply)
+                if body == block:
+                    edits = client.request("textDocument/rename", {**query, "newName": "kept"})["changes"][uri]
+                    if _apply_edits(body, edits, enc) != block.replace("a =", "kept =").replace("print(a)", "print(kept)"):
+                        fail("safe rename in a trailing block", edits)
+            client.shutdown()
+
+    for candidate in candidates:
+        path.write_text(candidate, encoding="utf-8")
+        for command in ("check", "run"):
+            code, out, err = tc.run_capture([exe, command, str(path), "--offline"])
+            if code or (command == "run" and out != "32\n"):
+                fail(f"local rename {command}", {"source": candidate, "exit": code, "out": out, "err": err})
 
 
 def check_buffer_imports(exe, base):

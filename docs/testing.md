@@ -1057,7 +1057,17 @@ and `two_b.goose` as entry files. It renames a function in their shared import,
 `two_shared.goose`, then requests references and incoming calls. Results must
 include both programs, with each location listed once. They must also include
 callers of a function reached only by the second program's instantiation of a
-generic function. The second server then shuts down.
+generic function. Reusing the name of a local in another function in that
+shared module must still fail. The second server then shuts down.
+
+The [local rename checks](design/language_server.md#local-rename-safety)
+use an unsaved document in UTF-8 and UTF-16. The client applies exactly
+two edits for each of a parameter and a local variable, compares the full
+text including the untouched function and namespace alias, and verifies
+that the server left the disk file alone. The original and both edited
+programs must pass `check` and print `32` under `run`. Refusal cases cover
+capture, shadowing, implicit block parameters, compile-time bindings,
+an imported array length, an async keyword and incomplete analyses.
 
 One client per offer of `general.positionEncodings` (none, `utf-16`,
 `utf-32`, `utf-8` first, `utf-8` last) opens `encodings.goose`, whose names

@@ -54,6 +54,7 @@ struct Root {
     string lockkey;
     string vendorkey;               // Watch proofs and unimported files too.
     string entrykey;                // Actual entry of the last project analysis.
+    bool stale = false;             // Queries retained an older tree after a failed analysis.
     bool incomplete = false;        // Retry on file creation when a dependency was missing.
     unique_ptr<Analysis> analysis;  // The latest that got past resolution, which queries read.
     set<string> files;              // Keys of the files the latest attempt reached.
@@ -509,7 +510,8 @@ struct Workspace {
             if (text.starts_with("\xEF\xBB\xBF")) an->files[(size_t)i].text.firstprefix = ProtocolCol(text, 3);
         }
         auto affected = UpdateDiagnostics(r, *an, overlays);
-        if (r.UsesProjectLock() || an->parsed || !r.analysis) {
+        r.stale = !r.UsesProjectLock() && !an->parsed && r.analysis;
+        if (!r.stale) {
             if (!an->built) an->Build();
             Reap(std::move(r.analysis));
             r.analysis = std::move(an);

@@ -1568,6 +1568,87 @@ inline string_view WordAt(const TextIndex &t, size_t offset) {
     return text.substr(s, e - s);
 }
 
+// Only a checked, unqualified local is evidence that a spelling belongs
+// to another function. DefinitionOf also has recovery heuristics for
+// navigation. An edit needs every specialization to agree on the binding.
+inline const Occurrence *CheckedLocal(const Analysis &an, const FileIndex &file, const Occurrence &o) {
+    if (o.IsLocal()) return &o;
+    if (o.kind != Occurrence::IDENT || o.name.find("::") != string_view::npos) return nullptr;
+    auto it = an.clones.find(o.node);
+    if (it == an.clones.end()) return nullptr;
+    const Occurrence *binding = nullptr;
+    for (auto n : it->second) {
+        // Coroutine lowering also maps generated frame accesses back to
+        // this identifier. They are not additional source bindings.
+        if (auto dot = Is<Dot>(n)) {
+            auto frame = Is<Ident>(dot->obj);
+            if (frame && frame->name == "#frame") continue;
+        }
+        auto id = Is<Ident>(n);
+        if (!id || !id->vdef || id->vdef->isglobal) return nullptr;
+        auto p = PlaceOfVarDef(an, id->vdef);
+        if (p.fileidx != file.fileidx) return nullptr;
+        auto decl = file.At(p.start);
+        if (!decl || decl->start != p.start || !decl->IsLocal() || decl->name != o.name ||
+            (binding && binding != decl)) return nullptr;
+        binding = decl;
+    }
+    return binding;
+}
+
+// Keep the file-wide conflict check except for local bindings of
+// independent top-level functions in a single program. A missing old
+// binding could otherwise leave a reference behind even for a fresh name.
+inline bool CheckLocalRename(const Analysis &an, const FileIndex &file, const Occurrence &decl,
+                             string_view newname, bool shared, string &error) {
+    auto owner = decl.TopFunction();
+    auto uncertain = [&](const Occurrence &o) {
+        error = cat("cannot verify the binding of '", o.name, "' at ", file.uri, ":", file.text.LineOf(o.start) + 1);
+        return false;
+    };
+    if (!owner || !an.parsed) return uncertain(decl);
+    auto conflict = [&](int line, string_view why) {
+        error = cat("'", newname, "' is already used at ", file.uri, ":", line, " (", why, ")");
+        return false;
+    };
+    // Some bindings have no ordinary identifier occurrence. Check those
+    // before granting the exception for another function's locals.
+    for (auto &span : file.spans) {
+        if (auto cf = Is<ConstFor>(span.node); cf && find(cf->names.begin(), cf->names.end(), newname) != cf->names.end())
+            return conflict(cf->line.line, "compile-time binding");
+        if (auto fv = Is<FunVal>(span.node); newname == "it" && fv && !fv->explicit_params)
+            return conflict(fv->line.line, "possible implicit block parameter");
+    }
+    // An imported constant can occur only in an array size or capacity,
+    // outside the expression index. Local shadowing makes that type invalid.
+    if (auto global = an.ast->LookupGlobal(newname, owner->ns)) {
+        if ((size_t)global->line.fileidx >= an.files.size()) return uncertain(decl);
+        error = cat("'", newname, "' would shadow a global at ",
+                    an.files[(size_t)global->line.fileidx].uri, ":", global->line.line);
+        return false;
+    }
+    for (auto &o : file.occs) {
+        auto other = o.TopFunction();
+        if (other == owner && o.sf && (o.sf->broken || o.sf->brokensig)) return uncertain(o);
+        if (o.kind == Occurrence::IDENT && o.name == decl.name && other == owner) {
+            auto binding = CheckedLocal(an, file, o);
+            if (!binding || binding->TopFunction() != owner) return uncertain(o);
+            if (binding == &decl && ((o.sf->isasync && newname == "await") ||
+                                     (o.sf->yieldtype && newname == "yield"))) {
+                error = cat("'", newname, "' has special syntax at ", file.uri, ":", file.text.LineOf(o.start) + 1);
+                return false;
+            }
+        }
+        if (LeafOf(o.name) != newname) continue;
+        if (!shared && other && other != owner) {
+            auto binding = CheckedLocal(an, file, o);
+            if (binding && binding->TopFunction() == other) continue;
+        }
+        return conflict(file.text.LineOf(o.start) + 1, shared ? "shared module" : "possible change of binding");
+    }
+    return true;
+}
+
 // The edits renaming what is at the position, as a WorkspaceEdit: the leaf
 // of each spelling (`ns::name` keeps its qualifier) and the declaration's
 // name. False with the reason where the name cannot be renamed: a keyword,
@@ -1611,18 +1692,32 @@ inline bool Rename(Workspace &ws, const Json &params, JsonOut &j, string &error)
         places.insert({ o.start + (o.name.size() - LeafOf(o.name).size()), o.start + o.len });
     });
     auto declaration = tf.At(target.start);
-    auto local = declaration && (declaration->kind == Occurrence::LOCAL ||
-        declaration->kind == Occurrence::PARAM || declaration->kind == Occurrence::BINDER);
-    // File-wide checks conservatively catch shadowing and capture.
-    if (newname != leaf) for (auto &root : ws.roots) {
+    auto local = declaration && declaration->IsLocal();
+    auto key = PathKey(loc.an->ast->sources[(size_t)target.fileidx].first);
+    bool shared = local && any_of(ws.roots.begin(), ws.roots.end(), [&](auto &r) {
+        return r->analysis && r->analysis.get() != loc.an && r->analysis->FileOf(key) >= 0;
+    });
+    for (auto &root : ws.roots) {
         if (!root->analysis) continue;
         for (auto &f : root->analysis->files) {
-            if (local && f.uri != tf.uri) continue;
+            if (root->stale && edits.count(f.uri)) {
+                error = cat("cannot rename using an outdated analysis of ", f.uri);
+                return false;
+            }
+            if (newname == leaf) continue;
+            if (local) {
+                if (f.uri != tf.uri) continue;
+                auto d = f.At(target.start);
+                if (f.text.text != tf.text.text || !d || !d->IsLocal() || d->start != target.start) {
+                    error = cat("cannot verify the declaration across roots at ", f.uri, ":", tf.text.LineOf(target.start) + 1);
+                    return false;
+                }
+                if (!CheckLocalRename(*root->analysis, f, *d, newname, shared, error)) return false;
+                continue;
+            }
             for (auto &o : f.occs)
                 if (LeafOf(o.name) == newname &&
-                    (edits.count(f.uri) || (o.IsDeclaration() && o.kind != Occurrence::LOCAL &&
-                        o.kind != Occurrence::PARAM && o.kind != Occurrence::BINDER &&
-                        o.kind != Occurrence::GENERIC))) {
+                    (edits.count(f.uri) || (o.IsDeclaration() && !o.IsLocal() && o.kind != Occurrence::GENERIC))) {
                     error = cat("'", newname, "' is already used at ", f.uri, ":",
                                 f.text.LineOf(o.start) + 1,
                                 "; renaming could change what it refers to");

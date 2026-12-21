@@ -359,6 +359,38 @@ addresses recomputation cost. Version attribution works with the existing
 whole-root checker. The [protocol tests](../testing.md#language-server-protocol-checks)
 inspect intermediate notifications as well as the final list.
 
+### Local rename safety
+
+In [SUNB-135](https://multica.ai/sunbit/issues/01a2932e-6856-768e-b5b1-16fdcb56f5ce),
+renaming the parameter of `add(a)` to `b` can leave `sub(b)` untouched.
+The boundary is the outermost function. A nested function can capture a
+variable at its declaration, as described in [§7.5](../goose_spec.md#75-nested-functions-and-free-variables).
+Unqualified lookup also considers surrounding type parameters and globals
+([§11.1](../goose_spec.md#111-modules-and-globals)).
+
+For a file in one program, the server can disregard another outermost
+function's local declarations and uses. Each such use must resolve to the
+same local declaration across its checked specializations. In a shared
+module the file-wide conflict check stays in place. Alongside ordinary
+occurrences the server checks `const for` names, implicit block parameters
+and visible globals, since a global can supply an array length without an
+indexed expression. These checks can reject a harmless rename. An
+incomplete binding for the old name can also leave a reference unchanged,
+so even a fresh name requires evidence for those uses. The client alone
+applies the returned edits.
+
+[clangd 20.1.8](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/clang-tools-extra/clangd/refactor/Rename.cpp#L502-L533)
+checks sibling declarations. [gopls v0.19.1](https://github.com/golang/tools/blob/gopls/v0.19.1/gopls/internal/golang/rename_check.go#L178-L210)
+also considers enclosing and nested scopes. Sunbit keeps a conservative
+boundary within one outermost function and reuses the existing source
+index and checked clones. The [Go team's account of indexing references](https://go.dev/blog/gopls-scalability)
+describes the tradeoffs of a separate persistent index for large projects.
+[Language-Parametric Reference Synthesis, OOPSLA 2025](https://www.casperbp.dk/papers/reference-synthesis.html)
+explores reconstructing references for a given binding. Sunbit edits only
+the leaf of a name and declines edits that would need new qualifiers.
+The [protocol checks](../testing.md#language-server-protocol-checks) compare
+the entire edited buffer and run the edited programs.
+
 ## 5. Compiler additions
 
 In order of size, smallest first; each is useful on its own and testable

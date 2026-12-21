@@ -30,7 +30,7 @@ struct Occurrence {
                                     // LOCAL: the VarDecl. BINDER: the ForLoop, MatchExpr or FunVal.
     const Call *call = nullptr;     // IDENT, DOT: the source Call whose callee this is.
     TypeExpr *type = nullptr;       // TYPE
-    SFunction *sf = nullptr;        // FN, PARAM
+    SFunction *sf = nullptr;        // FN itself, or the enclosing function of a parameter or body occurrence.
     SStruct *st = nullptr;          // STRUCT
     SEnum *en = nullptr;            // ENUM, VARIANT
     SAlias *al = nullptr;           // ALIAS
@@ -46,6 +46,14 @@ struct Occurrence {
 
     // Whether it declares what it names rather than using it.
     bool IsDeclaration() const { return kind >= FN; }
+    bool IsLocal() const { return kind == LOCAL || kind == PARAM || kind == BINDER; }
+
+    // A nested declaration and its enclosing function can share bindings.
+    const SFunction *TopFunction() const {
+        auto f = sf;
+        while (f && f->outer) f = f->outer;
+        return f;
+    }
 };
 
 // A call's extent, for the signature help at a position inside it.
@@ -206,8 +214,10 @@ struct Analysis {
         auto &a = *ast;
         if (files.size() != a.sources.size()) IndexFiles();
         auto infile = [&](int fileidx) { return fileidx >= 0 && fileidx < (int)files.size(); };
+        SFunction *owner = nullptr;
         auto add = [&](Occurrence o, int fileidx, int64_t start) {
             if (start < 0 || !infile(fileidx) || !o.len) return;
+            if (!o.sf) o.sf = owner;
             o.start = (size_t)start;
             files[(size_t)fileidx].occs.push_back(o);
         };
@@ -444,10 +454,14 @@ struct Analysis {
             }
             return start;
         };
+        // FnDecl::Children omits the nested body. Each is visited once
+        // with its own function, including uses inside capturing blocks.
         for (auto sf : a.functions) {
+            owner = sf;
             if (sf->body) visit(sf->body, nullptr);
             for (auto &p : sf->params) if (p.defaultval) visit(p.defaultval, nullptr);
         }
+        owner = nullptr;
         for (auto st : a.structs)
             for (auto &f : st->fields) if (f.defaultval) visit(f.defaultval, nullptr);
         for (auto en : a.enums)
@@ -533,7 +547,9 @@ struct Analysis {
                 }
                 if (c->defaultinit) mark(c->defaultinit);
             }
-            n->Children(mark);
+            // A function value's literal body is an unchecked template.
+            // The checked copies are visited through Call::fvbody above.
+            if (!Is<FunVal>(n)) n->Children(mark);
         };
         for (auto sp : a.fnspecs) if (sp->body) mark(sp->body);
         for (auto g : a.globals) {
