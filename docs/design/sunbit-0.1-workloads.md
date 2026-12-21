@@ -101,6 +101,25 @@ macOS arm64 上，29 个标准库模块保留原有 839 条公开声明，新增
 
 [候选工作流](../../.github/workflows/release.yml) 用 [download-artifact v4](https://github.com/actions/download-artifact/blob/v4/README.md) 按运行编号取回旧包，再按平台核对仓库中固定的 SHA-256。启用 `compare_previous` 后缺少旧归档即失败。[重放命令](../testing.md#running-the-suite) 中的 `--require-reliability` 会从解包目录构建工具，并用两版 `bit` 和各自随包的 `projtest` 交叉验证同一工程。原锁、回退、报告、超时、进程清理、句柄、SQLite 和离线恢复均有独立断言。省略旧包只验证当前工具链，不能据此确认升级和回退。
 
+### 本地打包与回退记录
+
+2026-12-21 · [SUNB-122](https://multica.ai/sunbit/issues/01a29329-81c9-7531-8e42-e317a6e63440) · 两个 macOS 归档来自同一干净提交 `a3013465e6b08077be232250aa58b273774e401f`，版本 `snapshot-a301346`，运行时 `fc8df77b0efe`。沿用 Release 配置和全部预选包。用本地缓存中核对过提交和子模块的 gfx v5（`73c71224`）及 physics（`805ad869`）构建。下表是本次产物的 SHA-256。
+
+| 实测环境 | 工具链归档 | 独立 logq |
+| --- | --- | --- |
+| macOS arm64 | `2e33f43d1c12c46e93b5591041c0b2fed4817d958bf8681497e1af1ba114d941` | `3996d42ae1fc6801c301d2cc9ca3e3f194d97d74dac84242e3bf011479e83791` |
+| macOS x64（Rosetta） | `262fe2c50d2084e8beac13bed66407fe3dcacb65d3e16d1cf3f1cf5bc32fb403` | `afc60a34aa74184a371adbec6b1978baf400f58c7b9d011866daaa529c9488c7` |
+
+按[本地复验步骤](../testing.md#rehearse-one-local-build)移开源码和构建目录，在仓库外从空缓存开始。清单和工程检查只更新了 `release_inventory.py`、`release_project.py` 两个验收脚本。前者逐包核对 153 个输入和 libuv 1.53.0，再移除对照目录。后者按 [project 作业](../../.github/workflows/release.yml) 的 68 条规则取出 97 个文件，另从 `8bf32123` 导出 15 个历史工程文件。当前示例和标准库只能从解包目录读取。
+
+- 两个平台分别用 [snapshot-949caaa](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542) 同架构原件跑升级和回退。工作池显式复制和线程未取件即退出的恢复用例在 JIT 和原生均通过。只读查询各返回 2。用新工具链将用户 23 更新为 `after`、版本 2，过期写入返回 409，旧工具链仍读到新记录，原锁不变。旧版和本版都通过 29 个标准模块、850 条公开声明的对照。
+- 另用源码中的 [C 回调夹具](../../test/safety_boundaries.py)和解包的 `bit` 在两个架构上分别复验。JIT 和原生的 `-O0`、`-O2` 均通过，覆盖 9 处诊断和 8 个程序。源码 CI 与发行构建作业包含此项，解包后的工程作业不带这组源文件。
+- 只有显式指定 `--local-pair` 才允许单平台两项清单。分别翻转归档的一位、换入另一架构的 `packidx`、移除 `restart_test.goose` 或 `userd/bit.lock` 均被拒绝，后三项已重算外层摘要。默认模式拒绝两项清单，复核旧候选四平台八个文件和各自的 151 个输入通过。
+
+arm64 首轮完整通过。x64 首轮在[编译与执行共用时限](../../test/project_test_timeout.py)的用例中收到 1600 毫秒超时报告，但标准错误中没有预期的 `running`，无法确认已进入执行阶段。用同一归档和原时限单独复验通过，再从空缓存完整复跑也通过。保留原断言，首次失败原因未确定。
+
+本轮沿用旧候选 Linux 作业的 vendor 交接包（SHA-256 为 `73783b3a54917ae90562dc3a67ce4d26f4cd4b91e234e0473ba4d552bc24c2cc`）。未重新构建 Linux x64、Windows x64，未在 Intel Mac 上运行，也未触发托管工作流。已验收候选保持 `snapshot-949caaa`。
+
 ## 仓库外的建库、升级与网络取数
 
 [SUNB-72](https://multica.ai/sunbit/issues/01a26e9f-7136-731d-95ab-3989da610d04) 将归档成员检查和实际使用分开。[Go 1.25 的归档规则](https://github.com/golang/go/blob/go1.25.0/src/cmd/distpack/test.go#L133-L171)能发现漏装文件。[Cargo 0.91.0 的验证流程](https://github.com/rust-lang/cargo/blob/0.91.0/src/cargo/ops/cargo_package/verify.rs#L34-L78)还会把打好的包解到独立目录再编译。Sunbit 沿用现有 Git、SQLite 与 Python 测试环境，验收目录只取测试脚本和固定夹具。标准库、SQLite 安装脚本和示例由下载件提供，防止源码目录里恰好存在的文件掩盖漏装。

@@ -43,6 +43,28 @@ def check_manifest(root):
     manifest.write_bytes("".join(records).encode())
     if list(check_assets(root, "test")) != names:
         raise AssertionError("changed release inventory")
+    for target in RELEASE_TARGETS:
+        pair = [archive_name("test", target), standalone_name("test", target)]
+        selected = [row for row in records if row.split()[1] in pair]
+        manifest.write_text("".join(selected), encoding="ascii")
+        if list(check_assets(root, "test", local_target=target)) != pair:
+            raise AssertionError(f"incorrect local pair for {target}")
+        foreign = next(row for row in records if row not in selected)
+        for scope, rows, reason in (
+            (None, selected, "assets missing"),
+            (target, selected[:1], "assets missing"),
+            (target, selected + selected[:1], "unexpected or duplicate"),
+            (target, selected + [foreign], "unexpected or duplicate"),
+            (target, ["0" * 64 + selected[0][64:], selected[1]], "checksum differs"),
+        ):
+            manifest.write_text("".join(rows), encoding="ascii")
+            try:
+                check_assets(root, "test", local_target=scope)
+            except ValueError as error:
+                if reason not in str(error):
+                    raise
+            else:
+                raise AssertionError(f"accepted invalid {scope} manifest: {reason}")
     (root / HANDOFF).write_bytes(b"test fixture")
     extra = f"{hashlib.sha256(b'test fixture').hexdigest()}  {HANDOFF}\n"
     for rows, reason in ((records[:-1], "assets missing"), (records + [extra], "unexpected or duplicate")):
@@ -91,10 +113,14 @@ def check_programs(root):
                     out.addfile(item, io.BytesIO(data))
         return archive
 
-    def verify(require_registry=False, logstore_source=None, rest=False):
-        records = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in downloads]
+    def verify(require_registry=False, logstore_source=None, rest=False, local_target=None):
+        paths = downloads
+        if local_target is not None:
+            paths = [root / archive_name("test", local_target), root / standalone_name("test", local_target)]
+        records = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in paths]
         (root / "SHA256SUMS").write_bytes("".join(records).encode())
-        return inventory(root, "test", require_registry=require_registry, logstore_source=logstore_source, require_rest=rest)
+        return inventory(root, "test", require_registry=require_registry, logstore_source=logstore_source,
+                         require_rest=rest, local_target=local_target)
 
     for target, header in headers.items():
         logq = root / standalone_name("test", target)
@@ -103,11 +129,16 @@ def check_programs(root):
     summary = verify()
     if any(f"| {target} |" not in summary for target in headers):
         raise AssertionError(f"incomplete release summary: {summary}")
+    for target in headers:
+        local = verify(local_target=target)
+        if "Local" not in local or [t for t in headers if f"| {t} |" in local] != [target]:
+            raise AssertionError(f"incorrect local summary: {local}")
 
-    def reject(entries, reason, *, require_registry=False, logstore_source=None, rest=False, **kwargs):
+    def reject(entries, reason, *, require_registry=False, logstore_source=None, rest=False,
+               local_target=None, **kwargs):
         write("macos-arm64", entries, **kwargs)
         try:
-            verify(require_registry, logstore_source, rest)
+            verify(require_registry, logstore_source, rest, local_target)
         except ValueError as error:
             if reason not in str(error):
                 raise
@@ -118,7 +149,8 @@ def check_programs(root):
     reject(valid, "missing owner execute", mode=0o644)
     reject(valid[:-1], "missing programs")
     reject(valid + [valid[0]], "duplicate")
-    reject(valid[:-1] + [("packidx", x64)], "packidx: expected a macos-arm64")
+    for scope in (None, "macos-arm64"):
+        reject(valid[:-1] + [("packidx", x64)], "packidx: expected a macos-arm64", local_target=scope)
     reject([("bit", arm + b"other")] + valid[1:], "bit and goose differ")
     reject(valid[:2] + [("logq", arm), valid[3]], "logq differs")
     files = [(name, b"fixture") for name in REGISTRY_FILES]
@@ -249,9 +281,11 @@ def check_programs(root):
                  "examples/tlsecho/tls/backend/client.c", "test/user_packages.py", *threads):
         reject([(n, b"stale" if n == path else v) for n, v in packages], f"{path}: differs",
                logstore_source=checkout, rest=True)
-    for path in ("examples/httproute/bit.project", *threads):
+    for path in ("examples/httproute/bit.project", "examples/userd/bit.lock", *threads):
         reason = f"missing logstore and REST inputs: ['sunbit-test-macos-arm64/{path}']"
-        reject([(n, v) for n, v in packages if n != path], reason, logstore_source=checkout, rest=True)
+        for scope in (None, "macos-arm64"):
+            reject([(n, v) for n, v in packages if n != path], reason,
+                   logstore_source=checkout, rest=True, local_target=scope)
     reject(packages + [("examples/userctl/lib/sunbit_tls.dll", b"unexpected")], "unexpected bundled library",
            logstore_source=checkout, rest=True)
 

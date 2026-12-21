@@ -24,9 +24,20 @@ def standalone_name(version, target):
     return f"logq-{version}-{target}" + (".exe" if target == "windows-x64" else "")
 
 
-def check_assets(assets, version):
-    names = {archive_name(version, target) for target in RELEASE_TARGETS}
-    names.update(standalone_name(version, target) for target in RELEASE_TARGETS)
+def manifest_targets(local_target):
+    # A two-file rehearsal must be explicitly requested. Never infer the
+    # expected platforms from a downloaded (possibly incomplete) manifest.
+    if local_target is None:
+        return RELEASE_TARGETS
+    if local_target not in RELEASE_TARGETS:
+        raise ValueError(f"unknown local target: {local_target}")
+    return (local_target,)
+
+
+def check_assets(assets, version, *, local_target=None):
+    targets = manifest_targets(local_target)
+    names = {archive_name(version, target) for target in targets}
+    names.update(standalone_name(version, target) for target in targets)
     checked = {}
     for row in (assets / "SHA256SUMS").read_text(encoding="ascii").splitlines():
         match = re.fullmatch(r"([a-f0-9]{64})  (.+)", row)
@@ -429,6 +440,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", required=True, type=Path)
     parser.add_argument("--platform", required=True, choices=RELEASE_TARGETS)
+    parser.add_argument("--local-pair", action="store_true",
+                        help="rehearse with only this platform's archive and logq in SHA256SUMS")
     parser.add_argument("--version", required=True)
     parser.add_argument("--require-threaded-jit", action="store_true",
                         help="require the compiler-free threaded project contract in this candidate")
@@ -445,7 +458,7 @@ def main():
     parser.add_argument("--require-logstore", action="store_true",
                         help="verify thread diagnostics, projtest deadlines and the locked SQLite HTTP service")
     parser.add_argument("--require-rest", action="store_true",
-                        help="verify the REST compiler ABI, workpool tests, local CRUD, Git consumers and optional D07 rollback")
+                        help="check REST ABI, workpool, CRUD and Git consumers, plus rollback with --previous-archive")
     parser.add_argument("--upgrade-from", type=Path, metavar="EXAMPLES",
                         help="rebuild logq and packidx from the original snapshot-80ce965 examples directory")
     parser.add_argument("--require-preview", action="store_true",
@@ -467,7 +480,9 @@ def main():
     if args.previous_archive and args.previous_archive.name == candidate:
         parser.error("--previous-archive requires a different toolchain version")
     assets = args.assets.resolve()
-    digests = check_assets(assets, args.version)
+    digests = check_assets(assets, args.version, local_target=args.platform if args.local_pair else None)
+    if args.local_pair:
+        print(f"Local rehearsal for {args.platform} only (two files)", flush=True)
     archive = assets / candidate
     with tempfile.TemporaryDirectory(prefix="sunbit consumer ") as tmp:
         work = Path(tmp)

@@ -10,6 +10,7 @@
 <summary>Table of contents</summary>
 
 - [Running the suite](#running-the-suite)
+  - [Rehearse one local build](#rehearse-one-local-build)
 - [Fixture layout](#fixture-layout)
 - [Configurations and backends](#configurations-and-backends)
 - [Expected output and diagnostics](#expected-output-and-diagnostics)
@@ -74,6 +75,9 @@ candidate runner. The separate `vendor-handoff` artifact contains test inputs
 and a transfer checksum. Only the four archives and four standalone programs
 belong in `SHA256SUMS`. Use Python 3.12 or newer with assertions enabled for this replay.
 The projects and their local Git repositories are disposable.
+
+For a single machine, follow [Rehearse one local build](#rehearse-one-local-build).
+The hosted release jobs always require the complete eight-file manifest.
 
 To replay a new run, download its artifacts into `dist/` with the directories
 merged. Set `VERSION` to the candidate name, `TARGET` to the matching host
@@ -388,6 +392,111 @@ in a fifth of the time. `--batch N` sets how many files go to one compiler
 process and how many programs go into one executable (by default, a number
 that leaves every job some batches); `--batch 1` gives each file its own
 process and each program its own executable.
+
+### Rehearse one local build
+
+Use this procedure for [SUNB-122](https://multica.ai/sunbit/issues/01a29329-81c9-7531-8e42-e317a6e63440)
+before submitting a candidate. The inventory accepts `--local-pair TARGET`.
+The project runner takes `--local-pair` and uses its existing `--platform TARGET`.
+Both require exactly the archive and standalone `logq` records for that
+target. Both print the local scope. Never use this manifest for publication.
+
+Build a clean checkout at `REV` with the [release configuration](../.github/workflows/release.yml).
+For macOS, set `CPU` to `arm64` or `x86_64`, `TARGET` to `macos-arm64` or
+`macos-x64` respectively and `PAIR` to an empty absolute output directory
+outside the checkout. Use the target's C compiler for dynamic test
+libraries too. Under Rosetta, run x86_64 Python and put temporary wrappers
+for `clang`, `clang++`, `cc` and `c++` that pass `-arch x86_64` first on the
+test PATH. Keep OpenSSL 3 on PATH for the registry drill.
+Run the [C callback fixture](../test/safety_boundaries.py) from the build
+checkout with the extracted compiler. Both source CI and the release build
+job run this test. Neither the project checkout nor the archive contains
+the test driver or its C fixture.
+
+```sh
+set -eu
+REV=$(git rev-parse HEAD)
+VERSION="snapshot-$(printf '%.7s' "$REV")"
+name="sunbit-$VERSION-$TARGET"
+export MACOSX_DEPLOYMENT_TARGET=13.3 COPYFILE_DISABLE=1
+cmake -S . -B build/replay -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$CPU" \
+  -DGOOSE_BUILTIN_LIBS=all -DGOOSE_TCC_LIB_PATH= -DGOOSE_STDLIB_PATH= \
+  -DGOOSE_VERSION="$VERSION" -DSUNBIT_VERSION="$VERSION"
+cmake --build build/replay --config Release --parallel 3
+python3 scripts/package_release.py --build build/replay --config Release --out "$PAIR/$name"
+(cd "$PAIR" && tar -czf "$name.tar.gz" "$name" && cp "$name/logq" "logq-$VERSION-$TARGET")
+PKG=$(mktemp -d)
+tar -xzf "$PAIR/$name.tar.gz" -C "$PKG"
+python3 -B test/safety_boundaries.py --exe "$PKG/$name/bit"
+```
+
+Move the build checkout and build directory aside. Start in a separate
+acceptance checkout containing `REV` and the workflow's pinned comparison
+commit. Use Python 3.12+ with PyYAML 6. Set `PREVIOUS` to the absolute path of
+the pinned archive for the same CPU and OS, and `HANDOFF` to the absolute
+directory with the verified Linux vendor fixture and its checksum from the
+same producing job. The commands export only the workflow inputs at `REV`,
+using just the two updated validation scripts from the acceptance commit.
+For a new build, use the same commit for both.
+
+```sh
+set -eu
+unset PYTHONOPTIMIZE PYTHONPATH
+python3 -B test/release_rollback.py
+WORK=$(mktemp -d /tmp/sunbit-replay.XXXXXXXX)
+WORK=$(cd "$WORK" && pwd -P)
+export REV WORK
+python3 - <<'PY'
+import os, subprocess, tarfile, tempfile, yaml
+from pathlib import Path
+def show(ref, path):
+    return subprocess.check_output(["git", "show", f"{ref}:{path}"])
+
+rev = os.environ["REV"]
+jobs = yaml.safe_load(show(rev, ".github/workflows/release.yml"))["jobs"]
+root = Path(os.environ["WORK"])
+for job, step, dest in (("checksums", 0, "check"), ("project", 0, "project"),
+                        ("project", 1, "project/previous")):
+    cfg = jobs[job]["steps"][step]["with"]
+    assert not cfg["sparse-checkout-cone-mode"]
+    paths = cfg["sparse-checkout"].strip().splitlines()
+    assert paths and all(p.startswith("/") for p in paths)
+    with tempfile.TemporaryFile() as f:
+        subprocess.run(["git", "archive", cfg.get("ref", rev), "--",
+                        *(p[1:] for p in paths)], stdout=f, check=True)
+        f.seek(0)
+        with tarfile.open(fileobj=f) as src:
+            src.extractall(root / dest, filter="data")
+    for script in ("test/release_project.py", "test/release_inventory.py"):
+        if (root / dest / script).is_file():
+            (root / dest / script).write_bytes(show("HEAD", script))
+PY
+(
+  cd "$WORK/project"
+  test ! -e examples
+  test ! -e stdlib
+  mkdir dist "$WORK/home" "$WORK/tmp"
+  unset XDG_CACHE_HOME
+  export HOME="$WORK/home" TMPDIR="$WORK/tmp" PYTHONDONTWRITEBYTECODE=1
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+  archive="sunbit-$VERSION-$TARGET.tar.gz"
+  program="logq-$VERSION-$TARGET"
+  cp "$PAIR/$archive" "$PAIR/$program" "$HANDOFF/vendor-handoff.tar" "$HANDOFF/vendor-handoff.sha256" dist/
+  (cd dist && shasum -a 256 -c vendor-handoff.sha256 && shasum -a 256 "$archive" "$program" > SHA256SUMS)
+  python3 ../check/test/release_inventory.py --assets dist --version "$VERSION" --local-pair "$TARGET" \
+    --require-registry --logstore-source ../check --require-rest
+  python3 -c 'import shutil; shutil.rmtree("../check")'
+  python3 -u test/release_project.py --local-pair --assets dist --platform "$TARGET" --version "$VERSION" \
+    --stdlib-report stdlib-report.txt --vendor-sha256 "$(cut -d' ' -f1 dist/vendor-handoff.sha256)" \
+    --previous-archive "$PREVIOUS" --countd-baseline previous/examples/countd --upgrade-from previous/examples \
+    --require-reliability --require-applications --require-registry --require-logstore --require-rest \
+    --require-threaded-jit --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency
+)
+```
+
+Save `$WORK/project/stdlib-report.txt` and `$WORK/project/dist/SHA256SUMS`
+before discarding the workspace. For Linux use the Linux build settings
+in the workflow. Windows uses a ZIP archive and a standalone `logq.exe`.
 
 ### Replay the HTTP clients
 

@@ -7,7 +7,7 @@ import stat
 import tarfile
 import zipfile
 
-from release_project import archive_name, check_assets, standalone_name
+from release_project import archive_name, check_assets, manifest_targets, standalone_name
 from release_target import RELEASE_TARGETS, check_executable
 
 REGISTRY_FILES = (
@@ -268,13 +268,13 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
         raise ValueError(f"{archive.name}: logq differs from the standalone download")
 
 
-def inventory(assets, version, *, require_registry=False, logstore_source=None, require_rest=False):
-    digests = check_assets(assets, version)
+def inventory(assets, version, *, require_registry=False, logstore_source=None, require_rest=False, local_target=None):
+    digests = check_assets(assets, version, local_target=local_target)
     if require_rest and logstore_source is None:
         raise ValueError("--require-rest needs --logstore-source")
     sources = LogstoreInputs(logstore_source, rest=require_rest) if logstore_source is not None else None
     rows = []
-    for target in RELEASE_TARGETS:
+    for target in manifest_targets(local_target):
         archive = archive_name(version, target)
         logq = standalone_name(version, target)
         check_package(assets / archive, version, target, digests[logq],
@@ -284,7 +284,8 @@ def inventory(assets, version, *, require_registry=False, logstore_source=None, 
         kind = "logstore and REST" if require_rest else "logstore"
         rows.extend(["", f"Each archive matches {len(sources.files)} {kind} inputs from the build checkout "
                      f"and the vendored libuv {sources.backend['version']} metadata and license."])
-    return "\n".join(["| Verified target | Toolchain SHA-256 | Standalone logq SHA-256 |",
+    prefix = [f"Local rehearsal for {local_target} only (two files)", ""] if local_target else []
+    return "\n".join([*prefix, "| Verified target | Toolchain SHA-256 | Standalone logq SHA-256 |",
                       "| --- | --- | --- |", *rows])
 
 
@@ -292,13 +293,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", required=True, type=Path)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--local-pair", choices=RELEASE_TARGETS, metavar="TARGET",
+                        help="rehearse with only TARGET's archive and logq in SHA256SUMS")
     parser.add_argument("--require-registry", action="store_true", help="require Git registry tools, guides and drill")
     parser.add_argument("--logstore-source", type=Path, help="compare packaged logstore projects with this checkout")
     parser.add_argument("--require-rest", action="store_true", help="include REST projects, TLS sources and offline checks")
     args = parser.parse_args()
     try:
         print(inventory(args.assets, args.version, require_registry=args.require_registry,
-                        logstore_source=args.logstore_source, require_rest=args.require_rest))
+                        logstore_source=args.logstore_source, require_rest=args.require_rest,
+                        local_target=args.local_pair))
     except (OSError, EOFError, ValueError, tarfile.TarError, zipfile.BadZipFile) as error:
         parser.exit(1, f"release inventory: {error}\n")
 
