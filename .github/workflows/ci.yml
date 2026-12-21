@@ -121,6 +121,10 @@ jobs:
         if: runner.os != 'Windows'
         run: python -I bench/workpool/check_messages.py
 
+      - name: Replay paired edit and build measurements
+        if: runner.os != 'Windows'
+        run: python -B -m unittest discover -s bench/edit_build
+
       - name: Exercise the countd soak sampler and stop accounting
         if: runner.os == 'Linux'
         timeout-minutes: 5

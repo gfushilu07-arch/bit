@@ -11,6 +11,7 @@
 
 - [Running the suite](#running-the-suite)
   - [Rehearse one local build](#rehearse-one-local-build)
+  - [Replay edit and build measurements](#replay-edit-and-build-measurements)
 - [Fixture layout](#fixture-layout)
 - [Configurations and backends](#configurations-and-backends)
 - [Expected output and diagnostics](#expected-output-and-diagnostics)
@@ -501,6 +502,23 @@ PY
 Save `$WORK/project/stdlib-report.txt` and `$WORK/project/dist/SHA256SUMS`
 before discarding the workspace. For Linux use the Linux build settings
 in the workflow. Windows uses a ZIP archive and a standalone `logq.exe`.
+
+### Replay edit and build measurements
+
+On macOS or Linux, use Python 3.10+ and the system C compiler. The tests
+recompute the two reports from their stored samples and reject stale outputs,
+missing pairs, lock drift and failed commands. They also check subprocess
+cleanup and the compiler timer. No toolchain download is needed for replay.
+
+```sh
+python3 -B -m unittest discover -s bench/edit_build
+python3 -B bench/edit_build/measure.py report bench/edit_build/macos-arm64.json
+python3 -B bench/edit_build/measure.py report bench/edit_build/linux-x64.json
+```
+
+For a new paired run, follow the [edit and build protocol](../bench/edit_build/README.md).
+It needs the original accepted archive and a separate Release build for
+the same OS and CPU. Keep timing thresholds out of shared CI runners.
 
 ### Replay the HTTP clients
 
