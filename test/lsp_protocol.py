@@ -1149,7 +1149,11 @@ def _check_shared_module(two, exe, fixtures, base, position, fail):
 
 def check_local_rename(exe, base, fail):
     """Independent local bindings can share names. A nested use must keep its binding."""
-    source = """namespace short = geometry;
+    source = """import task;
+namespace short = geometry;
+async fn normal(arg: i64) -> i64 { return arg; }
+fn local(val: i64) -> i64 { return val; }
+fn guarded() -> i64 { let saved = 4; fn bar() -> i64 { return (saved) from guarded; } bar() }
 /* 🦆 */ fn add(a: i64) -> i64 { a + 1 }
 fn sub(b: i64) -> i64 { b - 1 }
 fn left() -> i64 { /* 🦆 */ let total = 4; total + 1 }
@@ -1191,7 +1195,10 @@ fn main() { print(add(2) + sub(7) + left() + right() + outer()); }
                     fail(f"{enc} rename capturing bound as {name} was not refused with a location", error)
             for token, new, expected in (
                     ("a:", "b", source.replace("add(a:", "add(b:").replace("{ a +", "{ b +")),
-                    ("total +", "count", source.replace("total", "count"))):
+                    ("total +", "count", source.replace("total", "count")),
+                    ("arg:", "yield", source.replace("arg", "yield")),
+                    ("val:", "from", source.replace("val", "from")),
+                    ("saved =", "from", source.replace("saved", "from"))):
                 reply = rename(token, new)
                 changes = reply.get("result", {}).get("changes", {})
                 if set(changes) != {uri} or len(changes[uri]) != 2:
@@ -1211,6 +1218,10 @@ fn main() { print(add(2) + sub(7) + left() + right() + outer()); }
                      "fn main() { print(fill(4)); }", "a:", "N"),
                     (block, "a =", "it"),
                     ("import task; async fn val(a: i64) -> i64 { return a; } fn main() {}", "a:", "await"),
+                    ("import task; async coro fn values(a: i64) yields i64 -> i64 { yield a; return a; } "
+                     "fn main() {}", "a:", "yield"),
+                    ("fn foo() -> i64 { let a = 4; fn bar() -> i64 { return a /* value */ from foo; } bar() } "
+                     "fn main() { print(foo()); } fn other(from: i64) -> i64 { from }", "a =", "from"),
                     # A fresh name can leave uses behind in an unchecked
                     # generic tail, a recovered block or a stale tree.
                     ("fn add(a) { let stop: i64 = a; return a; } fn main() {}", "a)", "fresh"),

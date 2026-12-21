@@ -379,6 +379,13 @@ incomplete binding for the old name can also leave a reference unchanged,
 so even a fresh name requires evidence for those uses. The client alone
 applies the returned edits.
 
+The parser and rename share the test for the `yield` keyword. An ordinary
+`async fn` can still name a parameter `yield`. A rename to `from` needs a
+further check at a [long-distance return](../goose_spec.md#79-return--from-long-distance-return).
+In `return a from f`, replacing `a` with `from` would turn the first two
+identifiers into a return target. The lexer distinguishes `return (a) from f`
+even though the syntax tree drops the parentheses.
+
 [clangd 20.1.8](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/clang-tools-extra/clangd/refactor/Rename.cpp#L502-L533)
 checks sibling declarations. [gopls v0.19.1](https://github.com/golang/tools/blob/gopls/v0.19.1/gopls/internal/golang/rename_check.go#L178-L210)
 also considers enclosing and nested scopes. Sunbit keeps a conservative

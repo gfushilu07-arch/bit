@@ -1618,6 +1618,18 @@ inline bool CheckLocalRename(const Analysis &an, const FileIndex &file, const Oc
             return conflict(cf->line.line, "compile-time binding");
         if (auto fv = Is<FunVal>(span.node); newname == "it" && fv && !fv->explicit_params)
             return conflict(fv->line.line, "possible implicit block parameter");
+        // Parser::AtReturnFrom would read "return from from f" as a
+        // valueless return. Parentheses shield the name but leave no AST node.
+        if (auto ret = Is<Return>(span.node); newname == "from" && ret && !ret->from.empty() &&
+            ret->vals.size() == 1 && Is<Ident>(ret->vals.front())) {
+            Lexer lex(file.uri, file.text.text.data() + span.start, file.fileidx);
+            if (lex.PeekTok() != T_IDENT) continue;
+            auto id = ret->vals.front();
+            auto pos = file.text.OffsetOf(id->line.line, id->line.col);
+            auto use = pos < 0 ? nullptr : file.At((size_t)pos);
+            if (use && CheckedLocal(an, file, *use) == &decl)
+                return conflict(id->line.line, "non-local return syntax");
+        }
     }
     // An imported constant can occur only in an array size or capacity,
     // outside the expression index. Local shadowing makes that type invalid.
@@ -1634,7 +1646,7 @@ inline bool CheckLocalRename(const Analysis &an, const FileIndex &file, const Oc
             auto binding = CheckedLocal(an, file, o);
             if (!binding || binding->TopFunction() != owner) return uncertain(o);
             if (binding == &decl && ((o.sf->isasync && newname == "await") ||
-                                     (o.sf->yieldtype && newname == "yield"))) {
+                                     (o.sf->HasYieldKeyword() && newname == "yield"))) {
                 error = cat("'", newname, "' has special syntax at ", file.uri, ":", file.text.LineOf(o.start) + 1);
                 return false;
             }

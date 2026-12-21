@@ -1374,8 +1374,7 @@ struct Parser {
 
     Node *ParseExpr() {
         auto line = CurLine();
-        if (curfn && curfn->yieldtype && (!curfn->isasync || curfn->streamitem) &&
-            lex.tok == T_IDENT && lex.attr == "yield") {
+        if (curfn && curfn->HasYieldKeyword() && lex.tok == T_IDENT && lex.attr == "yield") {
             lex.Next();
             auto sub = Sub(no_struct_lit);
             return Finish(New<Yield>(line, ParseExpr()));

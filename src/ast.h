@@ -1635,6 +1635,10 @@ struct SFunction {
     bool brokensig = false;
     vector<FnSpec *> specs;     // Specializations (typecheck), owned by Ast.
 
+    // Ordinary async functions yield waits internally, but only explicit
+    // coroutines and async streams give the spelling "yield" special syntax.
+    bool HasYieldKeyword() const { return yieldtype && (!isasync || streamitem); }
+
     // Checked once per distinct argument types (§7.7): a function with type
     // parameters or an untyped parameter.
     bool IsGeneric() const {

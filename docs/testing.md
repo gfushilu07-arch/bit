@@ -1064,8 +1064,10 @@ The [local rename checks](design/language_server.md#local-rename-safety)
 use an unsaved document in UTF-8 and UTF-16. The client applies exactly
 two edits for each of a parameter and a local variable, compares the full
 text including the untouched function and namespace alias, and verifies
-that the server left the disk file alone. The original and both edited
-programs must pass `check` and print `32` under `run`. Refusal cases cover
+that the server left the disk file alone. It also checks `yield` in an
+ordinary async function and `from` in plain and parenthesized returns.
+The original and all edited programs must pass `check` and print `32`
+under `run`. Refusal cases cover ambiguous long-distance returns,
 capture, shadowing, implicit block parameters, compile-time bindings,
 an imported array length, an async keyword and incomplete analyses.
 
