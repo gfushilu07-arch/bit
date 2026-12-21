@@ -2,14 +2,17 @@
 
 2026-12-21 · 设计提案 · [SUNB-126 原生调试基线](https://multica.ai/sunbit/issues/01a2932b-ea95-7ca4-abc9-fdc5ec3a0b39) · [SUNB-137 AI 调试快照](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae)
 
-建议从一个失败测试开始。让 AI 指出想验证的源码位置和变量，工具在本机完成启动、命中断点、单步和回收，返回一份能与源码逐项核对的结果。开发者可以用同一份构建在 LLDB 或 GDB 里复查。AI 修改代码后，仍由原来失败的命令判断修复是否有效。
+建议从一个失败测试开始。让 AI 指出想验证的源码位置和变量，工具在本机完成启动、命中断点、单步和回收，返回一份能与源码逐项核对的结果。开发者可以按记录的构建选项和源码位置用 LLDB 或 GDB 复查。AI 修改代码后，仍由原来失败的命令判断修复是否有效。
 
 当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。本文中的 `bit debug` 和返回格式均为提案。实验使用现有工具手工串联，尚未交付自动接口。
+
+**首版决策**　一个请求选择一个测试、一个精确断点和最多一次单步。返回值只说明这次运行看到的事实。先读[观测与退出判定](#调用方如何判读)，再看[接口边界](#首版请求边界)和[复验方法](#怎样复验)。实施依赖及进度见 [SUNB-137](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae) 的子任务。
 
 ## 从一次错误看 AI 需要什么
 
 在 `tests/area_test.goose` 中故意让高度多算 1。
 
+<!-- check-only -->
 ```goose
 fn area(w: i64, h: i64) -> i64 {
     let a = w * (h + 1);
@@ -30,13 +33,16 @@ bit debug --test tests/area_test.goose --break tests/area_test.goose:2 \
   --watch w,h,a --next 1 --timeout-ms 10000 --locked --offline --json=1
 ```
 
-拟议输出示例取自这次 macOS 调试的实际值。构建标识和线程标识为示意值。
+下面是[格式 1 草案](sunbit-debug-v1.schema.json)的示例。数值来自 macOS 手工实验。标识和耗时为示意值，协议内容按拟议的归一化规则展示。
 
 ```json
 {
   "format": 1,
+  "test": "tests/area_test.goose",
   "build": {"id": "demo-1", "mode": "native", "flags": ["-g", "-O0"], "source": "matched"},
-  "requested": {"path": "tests/area_test.goose", "line": 2},
+  "adapter": "lldb-dap",
+  "requested": {"path": "tests/area_test.goose", "line": 2, "watch": ["w", "h", "a"], "next": 1},
+  "resolved": {"path": "tests/area_test.goose", "line": 2},
   "stops": [
     {
       "stop": 1, "reason": "breakpoint", "thread": "t1",
@@ -45,24 +51,36 @@ bit debug --test tests/area_test.goose --break tests/area_test.goose:2 \
         {"function": "main", "path": "tests/area_test.goose", "line": 6}
       ],
       "variables": [
-        {"name": "w", "type": "i64", "state": "known", "value": "6"},
-        {"name": "h", "type": "i64", "state": "known", "value": "7"},
-        {"name": "a", "type": "i64", "state": "unknown", "reason": "declaration_line"}
+        {"name": "w", "binding": "v1", "type": "i64", "state": "known", "value": "6"},
+        {"name": "h", "binding": "v2", "type": "i64", "state": "known", "value": "7"},
+        {"name": "a", "binding": "v3", "type": "i64", "state": "unknown", "reason": "declaration_line"}
       ]
     },
     {
       "stop": 2, "reason": "step", "thread": "t1",
-      "frames": [{"function": "area", "path": "tests/area_test.goose", "line": 3}],
-      "changes": [{"name": "a", "type": "i64", "kind": "first_readable", "value": "48"}]
+      "frames": [
+        {"function": "area", "path": "tests/area_test.goose", "line": 3},
+        {"function": "main", "path": "tests/area_test.goose", "line": 6}
+      ],
+      "variables": [
+        {"name": "w", "binding": "v1", "type": "i64", "state": "known", "value": "6"},
+        {"name": "h", "binding": "v2", "type": "i64", "state": "known", "value": "7"},
+        {"name": "a", "binding": "v3", "type": "i64", "state": "known", "value": "48"}
+      ]
     }
   ],
+  "changes": [{"binding": "v3", "from": 1, "to": 2, "kind": "first_readable"}],
   "outcome": "observed",
+  "observation": "complete",
   "program": {"state": "exited", "exit_code": 1},
+  "cleanup": "confirmed",
+  "timeout_ms": 10000,
+  "elapsed_ms": 820,
   "truncated": false
 }
 ```
 
-AI 可以据此说明，实参为 6 和 7，计算结束后首次读到的 `a` 是 48，断言期望 42。多算了 1 是结合源码得到的解释。工具只报告观测，保留文件、行号和停止序号供人复查。整数值按十进制字符串返回，避免客户端舍入 64 位整数。
+AI 从两次暂停读到实参 6 和 7，计算结束后首次读到 `a` 为 48。期望值 42 来自测试源码，调试器没有给出这一结论。多算了 1 是结合源码得到的解释。工具只报告观测，保留文件、行号和停止序号供人复查。整数值按十进制字符串返回，避免客户端舍入 64 位整数。
 
 本次把表达式改成 `w * h`，保留原断言，重跑默认 JIT 和原生 `-g`，两份报告均从失败 1 项变为通过 1 项，`bit.lock` 字节未变。若仅在 JIT、优化构建或原始并发条件下失败，应明确报告调试构建未复现。一次单步成功不能代替原命令通过。
 
@@ -86,35 +104,105 @@ AI 可以据此说明，实参为 6 和 7，计算结束后首次读到的 `a` �
 | Ubuntu 22.04 x64（WSL 2）上临时解包的 GDB 12.1 不识别 `-i dap`。通过 MI2 可定位相同两帧，赋值前读到的数值在两次运行间变化，单步后都为 42。中文目录以八进制转义字节出现。 | 探测后端能力。MI 先按协议解码，再按工程路径匹配。缺失调试器时明确报错。 |
 | macOS 路径依赖 `calc::area` 插入注释、修改公式并重建，断点从第 3 行移到第 4 行，输出从 42 变为 48。再启动旧程序，LLDB 指到新注释，显示新公式却得到 42。 | 可执行文件、调试符号、映射与源码必须来自同一构建。无法确认时返回 `stale_source`，停止提供源码级判断。 |
 
-### 构建与源码
+### 这次审计新增的反例
 
-沿用 [`-g` 的生成路径](../../src/main.cpp)和[已有调试映射](../../src/codegen_debugmap.h)。`--debug` 打开运行时检查，`-g` 额外生成源码映射并默认用 `-O0`。显式优化必须如实记录。`dev-fast` 保持独立，暂时保留 `-g` 作为唯一的源码调试构建入口。JIT 可利用现有失败栈做初筛，交互断点先用原生程序。
+在 macOS arm64 上，以 `38f16184` 对应的源码和上一次编译的 `1da6a27b` 驱动复验。两次提交之间只有文档差异。
 
-[工程测试驱动](../../src/project_test.h)当前在同一文件锁内构建并执行 `test-program`。调试入口应复用文件发现、锁、依赖和编译参数，把构建与启动分开。生成调试产物后直接在调试器下启动一次。实验中已经执行过一次的测试可能有外部副作用，工具不得为寻找可执行文件而再执行一次普通测试。
+| 实验 | 结果 | 约束 |
+| --- | --- | --- |
+| 在同一个测试文件依次改错算式、传入 6 和 8、把失败断言移到下一行、调用不存在的函数 | 四次 `bit test --native -g --locked --offline --json=2` 的标准输出逐字相同，均为失败且退出码 1。前两次甚至在同一行失败。 | 调试报告记录本次运行。调用方另存原命令、工作目录、源码和输入身份、后端、失败阶段与诊断位置。缺证据时无法比较。 |
+| 先成功构建，再移动声明行并让测试用的 C 编译器包装器只在链接 `test-program` 时失败 | 旧程序字节未变，缓存里的映射已经更新。现有测试驱动正确地跳过了执行。 | 只有本次成功链接后交付的清单才能授权启动。禁止从日志或缓存寻找替代程序。 |
+| 在同一行的两个分支分别遮蔽外层 `a`，把一个分支的 `w + 2` 改为 `w + 6` | 输出由 9、8 变成 13、8，v1 映射字节相同。LLDB 离开分支后仍列出内层的 13。 | 映射不能代替源码身份。第 3 行绑定不明确时报告 `ambiguous_binding`，第 4 行只能返回外层的 8。 |
+| 回看 Linux GDB 12.1 的 MI2 记录 | 程序打印的 42 直接出现在调试协议流中。 | 启动前单独连接被调程序的输入输出，无法隔离时拒绝启动。 |
 
-由构建器在成功后交付本次产物的确切位置和内容标识，按会话保留程序、符号和映射。记录编译器版本、目标平台、优化与检查选项、工程锁和实际读取的源文件内容摘要，包括路径依赖。现有缓存目录按[入口路径](../../src/build.h)区分，同一入口下一次构建可覆盖映射。禁止扫描缓存挑最新文件，或仅凭修改时间判断。断点匹配使用工程内相对路径和依赖身份，避免同名文件误命中。启动和每次展示源码前检查一致性。编辑后应结束旧会话、重新构建、重新解析断点，保留旧记录的构建标识。
+将以下遮蔽实验保存为 `tests/shadow_test.goose`。用 `bit test --native -g tests/shadow_test.goose` 构建后，在 LLDB 中打开对应测试程序，停在第 3 行，再单步到第 4 行。
 
-### 变量何时可读
+```goose
+fn triple(w: i64) {
+    let a = w + 1;
+    if w > 0 { let a = w + 6; print(a); } else { let a = w + 3; print(a); }
+    print(a);
+}
+fn main() { triple(7); }
+```
 
-映射 v1 提供函数实例、C 名、源名、类型和词法作用域。只在同一文件、同一函数实例内用映射匹配变量，过滤 `t0`、`gs_sp` 等生成项。作用域只说明名字是否可见。不能凭行号大于声明行就认定赋值已经完成。
+## 首版请求边界
 
-- 首批读取可确认的标量参数，以及经过单步、已越过完整初始化语句的简单局部标量。利用编译器已有语句范围判断。必要时为映射增加可选的声明标识和初始化范围，旧映射缺乏依据时返回 `unknown`。
-- 多行初始化、同一行多条语句、循环重入、等候被调函数返回的调用帧都可能存在歧义。区分 `unknown`、`optimized_out`、`out_of_scope` 和 `redacted`。这些状态不携带原始值。数组和切片优先给长度和有限预览，默认不展开引用。
-- 只比较同次运行、同线程、同一调用实例内的同一声明。递归、遮蔽、换线程或中途命中其他断点时，如无法确认身份就保留两次独立观测。首次可读与数值改变分开报告。单步仅能说明前后观察到的差异，其他线程也可能修改共享值。
+首版只接受本地受信任工程中的一个已发现测试、一个精确源码行断点、首次命中、0 或 1 次跨行单步。默认使用当前清单，可用 `--project` 指定。固定原生 `-g -O0`，默认锁定、离线，接受显式 `--locked --offline`。普通 `bit test`、`bit build`、`--debug`、`dev-fast` 和既有调试映射均保持兼容。`--debug` 启用运行时检查，`-g` 额外生成源码映射。JIT 的失败栈可用于初筛。
 
-### 控制、退出与数据范围
+| 参数 | 验证与默认值 |
+| --- | --- |
+| `--test` | 必填。按清单目录下 [ProjectTestsIn](../../src/project_test.h) 的精确路径选择，遵守原有测试发现和符号链接规则。 |
+| `--break` | 必填。按最后一个冒号拆出从 1 开始的十进制行号。路径为工程相对路径，直接路径依赖用 `@别名/包内路径`。以编译器实际读取的文件表唯一匹配。拒绝绝对路径、越界、歧义和同名回退。 |
+| `--watch` | 必填。1 至 16 个不同的源码标识符，逗号分隔，只看最内层匹配帧。仅返回已确认的整数与布尔标量，禁止表达式、解引用、通配符与调试器命令。 |
+| `--next`、`--timeout-ms` | 默认分别为 0 和 10000。时限为 1 至 2147483647 的十进制整数。未知、重复或冲突选项在启动前拒绝。 |
+| `--json=1` | 首版必填，唯一机器格式。缺失或不支持的格式在启动前退出 2，仅写标准错误。调用者须同时验证文档和进程退出状态。 |
 
-工具先在本地通过 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html) 或 [GDB/MI](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI.html) 操作调试器。每种后端把请求和实际暂停事件对应起来。DAP 按文件设置断点，保留请求与解析后的实际位置，等 `stopped` 后按需取线程、栈、作用域和变量。GDB/MI 等对应的 `*stopped`。移动到另一行要明确报告，未命中、信号、提前退出或中途暂停都不能伪装成一次成功单步。
+沿用[测试报告的路径约定](../packages.md#reading-a-json-test-report)，调用方保留 `path_bytes` 的原始字节。首版遇到调试器或映射无法无损往返的路径，启动前返回 `unsupported_source_path`，不输出该路径。禁止把 [JsonQuote](../../src/json.h) 的替换字符当作文件身份。GDB/MI 的八进制转义先解码为字节再比对。中文、空格和路径中的冒号要有正例。
 
-一次性请求运行到指定位置，按要求执行有限步数，然后在剩余预算内继续到退出。再次命中意外断点或收到信号时保存真实原因并结束会话。分别记录观测结果与被调程序结果。后端启动失败、未命中、超时、主动终止和自然退出各有独立状态。只有真实退出才能填写退出码。为避免 AI 等待逐行往返，循环问题可扩展为“跳到第 N 次命中”或“指定标量第一次超过阈值时停下”。由工具比较已读取的值，限制次数和总时间。
+## 架构与可信边界
 
-首版只启动当前受信任工程选定的测试，不附加已有进程，不接受原始调试命令、执行表达式或修改变量。调试会执行真实代码，`--offline` 只约束依赖解析。默认关闭调试器启动脚本和项目自动加载，按白名单返回请求的变量，隐藏绝对路径、环境和敏感内容。程序文本视为数据。调试协议、程序输出和最终 JSON 分流，GDB/MI 给被调程序独立的 I/O 通道，持续排空并限制字节数。初始建议上限为 8 帧、16 个变量和 16 KiB 报告，超出时省略整项并标注截断，始终保留退出原因。
+### 只启动本次构建
 
-一个总时限覆盖构建、启动与暂停等待，另留有界清理时间。沿用[受管进程回收](sunbit-dev.md#嵌套受管进程)管理调试器，另验证被调程序是否另建组。取消时先请求终止被调程序，再清理调试器并检查端口和延迟写入。无法确认回收就报告 `cleanup_unconfirmed`。后续若确需交互，沿用同一套结果和权限，用会话号、停止序号和请求号防止重复单步，空闲时自动结束。
+1. 驱动在工程检查前建立单调时钟截止时间。复用[工程测试驱动](../../src/project_test.h)的应用检查、测试专属依赖、文件发现和锁校验，把测试编译与执行分开。每次请求至多启动一次被调程序。缺少调试器、构建失败或启动前发现输入变化时为零次。禁止先跑一次测试来查路径，禁止切换后端后自动重试。
+2. `test.lock` 只覆盖测试驱动。编译进程在 [program.lock](../../src/main.cpp) 内为本次请求选定独立目录，生成 C、映射、程序和符号。仅当 [BuildExecutable](../../src/build.h) 真正完成链接且产物齐全，才原子发布包含请求标识的私有清单。调用者在 `test.lock` 内核对并取得这套产物，调试期间不占用共享构建锁。取消和失败时删除未发布的中间文件。
+3. 清单记录编译器与运行库版本、平台、实际选项、工程清单和锁、编译时读取的源码字节摘要、依赖身份、程序、符号及映射摘要。路径依赖不能仅靠锁文件判断。对外只给本次构建标识和相对位置。普通调试映射继续在原位生成。不要用时间戳、相同映射或文件名证明构建相同。
+4. 启动前、每次读帧以及发布结果前核对构建、源码与缓存选择。任何失配均返回 `stale_source`，丢弃已取的变量与差异，清理本次会话。调用者需要重新发起请求。此检查只能保证核对点的一致性，无法撤销发生过的外部写入。
+
+### 怎样证明变量可读
+
+[映射 v1](../../src/codegen_debugmap.h)记录函数实例、C 名、源名、类型和词法行范围。原生调试器能看到整个函数的 C 局部量。必须过滤临时量、运行时参数及未请求的名字。
+
+- 编译器在调试专用清单中补充源声明的起止字节、初始化语句边界和绑定序号。可从 [VarDef::declaration 与 Node::Origin()](../../src/ast.h) 取原始范围，缺失的 `end` 不作推断。构建、文件、特化实例、声明位置和序号共同确定声明，报告中用短标识 `binding` 引用。旧映射缺少证明时保守降级。
+- 可读取已核对的值参数。简单局部量还需证明初始化已执行，例如在同一调用中从单一赋值语句跨到紧邻的返回行。声明当行、多行初始化未结束、多个声明同一行、循环重入、上层帧等待返回均不能单靠行号判定。无法确定时返回 `unknown` 和原因。缺映射不能推定 `optimized_out`。
+- 只允许 `known` 带值。整数用规范十进制字符串，布尔用 `true` 或 `false` 字符串。其余状态为 `unknown`、`optimized_out`、`out_of_scope` 或 `redacted`，给出受限原因码。未支持的复合值只说明类型不可用。默认不输出内存地址、宿主绝对路径、环境、程序文本或调试器控制台。被允许的标量也可能敏感，调用者应仅请求必要的名字。
+- 每次暂停按请求顺序独立列出观察项。观察项绑定首帧，首帧须是本次暂停的源码帧。仅在同一运行、线程、调用实例和声明都可证明时生成 `changes`。从不可读到可读标 `first_readable`，两次可信且数值不同才标 `changed`。帧号复用、递归或换线程不能证明连续性，保留独立观测并省略差异。缺差异不代表值相同。观察项被隐藏时同步删除对它的差异引用。
+
+### 调试器与暂停事件
+
+macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [GDB/MI2](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI.html)。适配器负责协议编解码、命令关联与能力探测，公共层决定来源、变量、预算和最终报告。启动前检查本地能力，关闭项目脚本、自动加载和可执行求值。无法满足限制时返回 `unsupported_backend`。不附加外部进程。
+
+- 分开记录请求位置、后端解析位置和实停首帧。DAP 的 `verified` 可以变化，设置成功不代表命中。关联请求号、断点、线程和实际位置，允许事件先于响应。只在真实 `stopped` 或 `*stopped` 且精确匹配时采集。断点偏移、无法唯一映射或无此行时给出 `breakpoint_unresolved`，不得自动换行。
+- 首次命中后先撤销本次断点，再执行可选的 `next`。恢复即丢弃旧帧和变量引用。单步后必须重新读取停止原因、线程、源码位置和作用域。信号、其他断点、线程变化或提前退出都不能当作期望的单步。单步进入无法映射的运行库时停止，禁止无限自动跳过。意外暂停或提前退出使用 `interrupted`，以 `interruption.reason` 说明原因，有可靠位置时填写 `interruption.actual`。只把符合请求的暂停写入 `stops`。
+- 完成采集后在剩余时间内继续至程序退出。只收到 DAP `terminated` 不能证明程序退出，需独立的 [`exited` 事件](https://github.com/microsoft/debug-adapter-protocol/blob/221bcb97ed3202abae2056dbc241e08ed02cb5c4/debugAdapterProtocol.json#L263-L310) 或等价的 MI 终态。主动停止时不把清理产生的信号或调试器退出码当作原程序结果。
+
+### 输出、时限与回收
+
+被调程序的 I/O、调试器协议、调试日志和最终 JSON 分开。对 [GDB 的被调进程](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Input_002fOutput.html)使用单独的通道，验证不会误读形似协议的输出。保留测试的标准输入 EOF，记录终端造成的行为差异。无法隔离时在启动前失败。`--offline` 只限制依赖解析，调试会在宿主上执行真实代码。
+
+以异步读写持续排空，按单条 1 MiB、待处理消息合计 4 MiB 限制协议内存，先检查长度再分配。过大帧或积压失控返回 `protocol_error` 并回收。最终标准输出仅含一份最多 16384 字节的 UTF-8 JSON，含末尾换行。每停最多 8 帧和 16 个观察项。首先删去较深帧，再删去差异，最后按完整观察项删减，记录 `truncated` 与 `omitted` 数目。删减时一并移除失去引用目标的差异。首帧或请求仍放不下时，撤回快照，返回 `report_limit` 简报，保留程序状态、清理结果和省略计数。限额只约束报告，程序输出量不得改变命中判定。缺失、破损的 JSON 或写出失败一律当作结果不可用。
+
+同一预算覆盖预检、等待锁、编译链接、调试器握手、暂停和后续执行，输出不断时也检查截止时间。超时或取消先请求终止被调程序，再终止调试器并回收本次创建的资源。另留最多 2000 毫秒清理预算，独立记录总耗时。沿用[受管进程](sunbit-dev.md#嵌套受管进程)的归属检查，针对另建进程组的被调程序验证清理。只结束己方拥有的进程。超限或证据缺失必须标记 `unconfirmed`，不得假报成功。主动脱离、宿主被强杀和内核阻塞不提供同步清理保证。
+
+## 调用方如何判读
+
+[JSON Schema 草案](sunbit-debug-v1.schema.json)验证字段形态，跨记录的身份、时序、精度、路径和字节上限还需语义测试。报告有四个独立维度。
+
+| 字段 | 判读 |
+| --- | --- |
+| `outcome` | 调试请求的终止原因。正常采集完并收到自然退出为 `observed`，程序未碰到断点就退出为 `not_hit`。阶段失败按发生处记录。保留首个导致停止的原因，后续清理不能覆盖它。源码失配与报告无法容纳时优先保证撤回错误或不完整的观测。 |
+| `observation` | `none`、`partial` 或 `complete`。按是否取得请求的暂停判定。缺少某个变量值仍须给出其状态。发生源码失配时撤回观测。 |
+| `program` | `not_started`、`exited`、`signaled`、`terminated` 或 `unknown`。仅自然退出带 `exit_code`，仅确认被信号终止带 `signal`。工具主动终止单列。 |
+| `cleanup` | 无资源时为 `not_needed`，已确认清理为 `confirmed`，其余为 `unconfirmed`。 |
+
+`bit debug` 退出码只表达调试请求。仅当 `outcome=observed`、取得完整观测、收到程序自然退出且确认清理时返回 0，即使测试程序退出 1 或 124。请求无效、路径不支持或后端不可用返回 2。其他失败返回 1。清理不确定或报告写出失败优先返回 1。程序退出码 124 不触发超时判定。以下按结果独立验收。
+
+| 场景 | outcome / observation | program / cleanup | bit 返回 |
+| --- | --- | --- | ---: |
+| 成功采集后断言失败 | observed / complete | exited 1 / confirmed | 0 |
+| 链接失败，无程序启动 | build_failed / none | not_started / confirmed | 1 |
+| 无可用后端，无资源 | unsupported_backend / none | not_started / not_needed | 2 |
+| 未命中就返回 124 | not_hit / none | exited 124 / confirmed | 1 |
+| 期望单步但先退出 | interrupted / partial | exited 0 / confirmed | 1 |
+| 采集后继续执行超时 | timeout / complete | terminated / confirmed | 1 |
+| 采集完只收到会话结束 | protocol_error / complete | unknown / unconfirmed | 1 |
+| 程序结束，仍无法确认清理 | observed / complete | exited 0 / unconfirmed | 1 |
+
+调用者单独保存原测试命令与经过筛选的输入身份。对照原始和修复后同一测试的报告、退出状态及必要诊断。原命令未运行、输入无法重置或报告损坏时报告无法验证。调试配置不同、错误阶段不同或断言不同都不能仅凭相同的退出码宣称已复现。工具不自动修复代码，不接收期望答案。
 
 ## 怎样复验
 
-在临时目录用 `bit init "调试 demo"`，进入工程，创建 `tests` 并保存上面的测试。以下两条是已有命令，都会执行测试。第二条的构建日志会给出原生程序位置。
+在临时目录用 `bit init "调试 demo"`，进入工程，创建 `tests` 并将本文首段源码保存为 `tests/area_test.goose`。以下两条是已有命令，都会执行测试。第二条的构建日志会给出原生程序位置。
 
 ```sh
 bit test --locked --offline --json=2 tests/area_test.goose
@@ -123,10 +211,40 @@ bit test --native -g --locked --offline --json=2 tests/area_test.goose
 
 在同一工作目录，用 `lldb -x` 打开刚生成的原生测试程序，依次执行 `b area_test.goose:2`、`run`、`bt`、`frame variable`、`next`、`frame variable`、`continue`。上面的错误版本观察到 48 和退出码 1。改成 `w * h` 后重跑原命令。跨平台断点实验则把正确版本存入 `main.goose`，用 `print(answer);` 替换断言，执行 `bit build -g --locked --offline -o ./demo`。GDB 12.1 可用 `gdb -nx -q --interpreter=mi2 ./demo`，依次发送 `-break-insert main.goose:2`、`-exec-run`、`-stack-list-frames`、`-stack-list-variables --simple-values`、`-exec-next`、再次读变量、`-exec-continue`。每次执行后等待停止事件。
 
-以能否定位到第一个与预期不符的值、是否误读变量和原测试是否恢复为主指标。对同一用例记录模型往返、响应字节、构建与调试耗时，分别比较只看失败日志、手动单步和一次请求。当前证据覆盖简单标量和单线程场景，尚无 AI 修复率、复杂类型、Windows 或并发程序的验收结果。
+### 检查格式示例
+
+以下命令从仓库根目录运行，仅需在校验文档的 Python 环境提供 `jsonschema` 4.x。该库不进入编译器或发行包。格式检查不能代替真实调试回归。
+
+```sh
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from jsonschema import Draft202012Validator
+
+root = Path("docs/design")
+schema = json.loads((root / "sunbit-debug-v1.schema.json").read_text(encoding="utf-8"))
+Draft202012Validator.check_schema(schema)
+validate = Draft202012Validator(schema)
+doc = (root / "sunbit-ai-debugging.md").read_text(encoding="utf-8")
+report = json.loads(doc.split("```json", 1)[1].split("```", 1)[0])
+validate.validate(report)
+report["stops"][0]["variables"][2]["value"] = "48"
+assert not validate.is_valid(report)
+print("debug report example passed")
+PYTHON
+```
+
+### 如何评价 AI 收益
+
+先用已指定断点和预期的夹具验证工具正确性。另设盲测，至少包含同一断言下的算式错误和上游输入错误、看日志即可解决的编译失败、仅在原配置出现的故障、无故障对照。只给模型相同的源码版本、失败报告和必要诊断，不提供正确断点、变量、答案或补丁。
+
+分别比较只看日志、逐步调用调试器、单次快照。同一模型版本、相同预算和起始材料，独立重置工作区和输入，区分冷热缓存。统计定位正确、变量误读、误报修复、原测试与保留回归通过的次数，列出所有样本、未复现和超时。记录往返次数、总字节及端到端耗时。没有真实模型对照时只能报告工具开销。
+
+首版不含条件筛选、第 N 次命中、数组预览、常驻会话、MCP、Windows 调试后端或 JIT 交互断点。是否扩展取决于盲测中实际缺少的证据。当前已有的手工实验不能证明 AI 修复率提升。
 
 ## 参考与取舍
 
+- 格式验证采用 [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/json-schema-validation)，保留原有工程测试报告格式。
 - [仓库已有调研](debugging.md)和 [goose-debugger e0f9c909](https://github.com/SorinS/goose-debugger/tree/e0f9c909fd8e7692d6a3ffd57c7f97faef35ad85)把原生执行与源级名称还原分开。历史文档中的候选方案和补丁以当前 Sunbit 实现为准。
 - [DAP 协议概览](https://microsoft.github.io/debug-adapter-protocol/overview)说明设置断点、暂停后取栈及按需展开。[Microsoft DebugMCP 2.4.4](https://github.com/microsoft/DebugMCP/tree/d0b4a334a6a3d8d600c5aa75ec60d9de272af3c4)展示了把调试器暴露给智能体的两种入口。Sunbit 先做可以在终端和 CI 中复验的单次请求，MCP 可在确有多轮需求时复用它，避免第二套调试逻辑。
 - [debug-gym 论文](https://arxiv.org/abs/2503.21557)与[作者博客](https://www.microsoft.com/en-us/research/blog/debug-gym-an-environment-for-ai-coding-tools-to-learn-how-to-debug-code-like-programmers/)讨论智能体主动收集运行时信息。[Debug2Fix，2026 年 2 月](https://www.microsoft.com/en-us/research/publication/debug2fix-debug2fix-supercharging-coding-agents-with-interactive-debugging-capabilities/)在 Java 和 Python 上研究了交互调试。这里借用其按问题选择证据的做法，Sunbit 的收益需要单独测量。
