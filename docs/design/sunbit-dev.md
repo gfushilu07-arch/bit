@@ -98,3 +98,11 @@ python3 -I -B test/project_dev_process.py --exe build/bit --output build/dev-new
 | Windows 11 x64 | 2006.2–2012.0 | 150 → 150 |
 
 macOS 早期复验中，普通运行路径在快速保存后曾出现迟写标记。最终版本连续 10 轮监听回归未复现，尚未确定该次迟写的原因。[进程单测](../../test/compiler_process.cpp)还检查关闭标准输出时拒绝启动，以及调用结束后没有未回收的直接子进程。
+
+### 受管进程退出状态复审
+
+在 `cd38fca4` 上，macOS 的命令给自己所在的受管组发送 `SIGKILL` 时，单独结束命令得到 `Signaled(9)`，整组退出却得到 `IoError(-1)`。[XNU 12377.1.9 的 killpg1](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/kern/kern_sig.c#L1612-L1622) 会跳过僵尸进程，没有可发送信号的成员时可能返回 `EPERM`。发信号前检查组长有时仍显示运行中。现在保留发送错误到回收守护进程之后，仅在 Darwin 已确认实际命令也退出时忽略这次组信号的 `EPERM`。等待失败仍报错。[捕获回归](../../test/process_capture.py)先核对命令与调用者分组，再验证真实信号。
+
+宿主启动时关闭标准输入，控制通道曾占用描述符 0。宿主重新打开输入会切断控制通道，随后清理还会关掉宿主刚打开的文件。现在持久控制端避开 0、1、2，启动实际命令时先复制输出再重定向输入，允许诊断文件本身占用 0。[进程单测](../../test/compiler_process.cpp)在监听期间重新打开文件，停止后通过它接收另一个命令的输出，同时验证命令仍读到 EOF。
+
+macOS arm64 和 Ubuntu 22.04 x64（WSL 2）重建驱动与运行库后均通过进程单测和上表对应的七组回归。macOS 另外连续 100 次在命令退出后立即清理进程组，均未误报。修改仅涉及 POSIX 实现，Windows 本轮未重测。更新工具链时仍需配套更新运行库和重建原生调用方。

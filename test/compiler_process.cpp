@@ -109,6 +109,27 @@ int main(int argc, char **argv) {
         fclose(sink);
     }
 #ifndef _WIN32
+    // Starting a watcher with no stdin must leave fd 0 available to its
+    // caller. Reopening it must neither stop the guard nor lose the new fd.
+    int saved_in = dup(STDIN_FILENO);
+    assert(saved_in >= 0 && close(STDIN_FILENO) == 0);
+    {
+        WatchProcess worker;
+        worker.Start({exe, "--stdin-first"}, "");
+        assert(fcntl(STDIN_FILENO, F_GETFD) == -1 && errno == EBADF);
+        auto sink = tmpfile();
+        assert(sink && fileno(sink) == STDIN_FILENO);
+        worker.Stop();
+        assert(fcntl(STDIN_FILENO, F_GETFD) >= 0);
+        auto managed = RunProcessUntil({exe, "--stdin-first"}, "", sink, now() + std::chrono::seconds(5));
+        assert(managed.started && !managed.timed_out && managed.code == 23);
+        rewind(sink);
+        char bytes[4] = {};
+        assert(fread(bytes, 1, sizeof bytes, sink) == 3 && !strcmp(bytes, "eof"));
+        fclose(sink);
+    }
+    assert(dup2(saved_in, STDIN_FILENO) == STDIN_FILENO);
+    close(saved_in);
     // A control socket must never substitute for a closed output stream.
     int saved_out = dup(STDOUT_FILENO);
     assert(saved_out >= 0 && close(STDOUT_FILENO) == 0);

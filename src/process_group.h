@@ -219,6 +219,15 @@ static int gs_group_guard(gs_group *g) {
         return error;
     }
 #endif
+    /* This endpoint stays open in the caller until finish. Leave closed
+       standard streams free for the caller to reopen in the meantime. */
+    if (pair[0] <= STDERR_FILENO) {
+        int moved = fcntl(pair[0], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+        int error = errno;
+        close(pair[0]);
+        if (moved < 0) { close(pair[1]); return error; }
+        pair[0] = moved;
+    }
     /* Do not run the host's handlers on the forked stack. In particular
        SIGPIPE during the handshake must not interrupt the guard. */
     pid_t owner = getpid();
@@ -300,9 +309,10 @@ static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
             rc = ENOTSUP;
 #endif
         }
-        if (!rc) rc = posix_spawn_file_actions_addopen(&io, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+        /* A diagnostic file opened with stdin closed can itself be fd 0. */
         if (!rc) rc = posix_spawn_file_actions_adddup2(&io, out, STDOUT_FILENO);
         if (!rc) rc = posix_spawn_file_actions_adddup2(&io, out == err ? STDOUT_FILENO : err, STDERR_FILENO);
+        if (!rc) rc = posix_spawn_file_actions_addopen(&io, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
         if (!rc) rc = gs_group_guard(g);
         if (!rc) {
             rc = posix_spawnattr_setpgroup(&attr, g->guard);
@@ -345,12 +355,20 @@ static int gs_group_finish(gs_group *g, int *code, int *sig) {
     /* Never signal an ID which an embedding host already reaped. */
     int done = 0;
     int rc = gs_group_peek(g->guard, &done);
-    if (!rc && kill(-g->guard, SIGKILL) < 0 && errno != ESRCH) rc = errno;
+    int group_error = 0;
+    if (!rc && kill(-g->guard, SIGKILL) < 0 && errno != ESRCH) group_error = errno;
     close(g->owner);
     int error = gs_group_reap(g->guard, NULL);
     if (!rc) rc = error;
     error = gs_group_peek(g->pid, &done);
     if (error) return error;
+#ifdef __APPLE__
+    /* Darwin skips zombies during group signalling. If the command
+       killed its own group, both children can be exiting concurrently.
+       Check after reaping the guard and before signalling the command. */
+    if (group_error == EPERM && done) group_error = 0;
+#endif
+    if (!rc) rc = group_error;
     if (!done && kill(g->pid, SIGKILL) < 0 && errno != ESRCH && !rc) rc = errno;
     int status;
     error = gs_group_reap(g->pid, &status);

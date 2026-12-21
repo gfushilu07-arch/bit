@@ -52,6 +52,11 @@ elif mode in ("inherit", "overflow", "closed"):
         time.sleep(5)
 elif mode == "signal":
     os.kill(os.getpid(), signal.SIGTERM)
+elif mode == "end-group":
+    # Only the managed fixture may signal its own private process group.
+    if os.getpgrp() == os.getpgid(os.getppid()):
+        sys.exit(99)
+    os.killpg(os.getpgrp(), signal.SIGKILL)
 elif mode == "zero":
     assert not sys.stdin.buffer.read(1)
 """
@@ -121,6 +126,8 @@ def exercise(cmd, work, cwd, child, env, managed):
     capture(interpreter, [], timeout=0, expected="invalid")
     if os.name != "nt":
         capture(interpreter, [child, "signal"], expected="signaled", code=signal.SIGTERM)
+        if managed:
+            capture(interpreter, [child, "end-group"], expected="signaled", code=signal.SIGKILL)
         # Give the native fixture a host's signal state. Only the launched
         # child should get default dispositions and an empty mask.
         if len(cmd) == 1:
