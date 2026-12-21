@@ -249,7 +249,11 @@ struct TextIndex {
     string_view text;
     vector<size_t> linestarts;      // Of each 0-based line.
 
+    // Only analyzed overlays have a prefix removed by the compiler.
+    // Splicing and formatting index the original buffer, including its BOM.
+    int firstprefix = 0;
     void Index(string_view t) {
+        firstprefix = 0;
         text = t;
         linestarts.assign(1, 0);
         for (size_t i = 0; i < t.size(); i++) if (t[i] == '\n') linestarts.push_back(i + 1);
@@ -281,13 +285,17 @@ struct TextIndex {
         if (line < 0) return 0;
         if (line >= Lines()) return text.size();
         auto l = LineText((int)line);
+        if (line == 0) character = max<int64_t>(firstprefix, character) - firstprefix;
         return linestarts[(size_t)line] + ByteCol(l, character);
+    }
+    int ColumnAt(int line, size_t bytecol) const {
+        return ProtocolCol(LineText(line), bytecol) + (line == 0 ? firstprefix : 0);
     }
     // An offset as a protocol position.
     pair<int, int> PositionOf(size_t offset) const {
         auto line = LineOf(offset);
         auto start = linestarts[(size_t)line];
-        return { line, ProtocolCol(LineText(line), offset - start) };
+        return { line, ColumnAt(line, offset - start) };
     }
     // The identifier, qualified or not (`ns::name`, `::name`), at an
     // offset: its length, 0 for none.

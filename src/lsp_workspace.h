@@ -57,6 +57,9 @@ struct Root {
     bool incomplete = false;        // Retry on file creation when a dependency was missing.
     unique_ptr<Analysis> analysis;  // The latest that got past resolution, which queries read.
     set<string> files;              // Keys of the files the latest attempt reached.
+    // A missing local module can later override a standard-library match.
+    // Lookup candidates invalidate this root but do not make it own a file.
+    set<string> candidates;
     // The diagnostics the latest attempt gave each file it reached, by
     // URI, an empty list for one it found none in.
     map<string, FileDiagnostics> published;
@@ -299,10 +302,17 @@ struct Workspace {
                 PruneUnreached();
             }
         }
-        for (auto &r : roots)
-            if (r->Reaches(key) || r->WatchesVendor(key) ||
-                (!r->testmanifest.empty() && PathKey(r->testmanifest) == key))
+        for (auto &r : roots) {
+            // Let a new project claim its entry before standalone analysis
+            // can report spurious import errors. Keep its original deadline.
+            if (r->project && !r->analysis) continue;
+            // Resolve a newly available module in its importer's project
+            // before RootOpenFiles starts a standalone check without packages.
+            if (r->candidates.count(key)) Dirty(*r, 0);
+            else if (r->Reaches(key) || r->WatchesVendor(key) ||
+                     (!r->testmanifest.empty() && PathKey(r->testmanifest) == key))
                 Dirty(*r, DEBOUNCE_MS);
+        }
         RootOpenFiles();
     }
 
@@ -417,8 +427,11 @@ struct Workspace {
         // Only buffers consulted by this analysis can supply a version.
         // In particular the lock and verified vendor files bypass overlays.
         map<string, DocumentStamp> overlays;
+        set<string> candidates;
         SourceProvider sources = [&](const string &path) -> const string * {
-            auto it = open.find(PathKey(path));
+            auto key = PathKey(path);
+            candidates.insert(key);
+            auto it = open.find(key);
             if (it == open.end()) return nullptr;
             overlays.emplace(it->first, it->second.stamp);
             return &it->second.text;
@@ -480,8 +493,21 @@ struct Workspace {
         r.incomplete = std::any_of(an->diags.begin(), an->diags.end(),
                                    [](const Diagnostic &d) { return !d.warning; });
         r.files.clear();
-        for (auto &[path, text] : ast.sources) r.files.insert(PathKey(path));
+        for (auto &[path, text] : ast.sources) {
+            auto key = PathKey(path);
+            candidates.erase(key);
+            r.files.insert(std::move(key));
+        }
+        r.candidates = std::move(candidates);
         if (!an->indexed) an->IndexFiles();
+        // The compiler strips the mark before indexing. Record it on
+        // this analysis for all subsequent queries, even after an edit.
+        for (auto &[key, stamp] : overlays) {
+            auto i = an->FileOf(key);
+            if (i < 0) continue;
+            auto &text = open.at(key).text;
+            if (text.starts_with("\xEF\xBB\xBF")) an->files[(size_t)i].text.firstprefix = ProtocolCol(text, 3);
+        }
         auto affected = UpdateDiagnostics(r, *an, overlays);
         if (r.UsesProjectLock() || an->parsed || !r.analysis) {
             if (!an->built) an->Build();
@@ -529,7 +555,7 @@ struct Workspace {
 
     // A place as the protocol's range: where the compiler gave no end, the
     // name at the start, or one byte; where no column, the line's text.
-    static void WriteRangeOf(JsonOut &j, const DiagLoc &w, const TextIndex &t, size_t firstprefix = 0) {
+    static void WriteRangeOf(JsonOut &j, const DiagLoc &w, const TextIndex &t) {
         auto line = max(0, w.line - 1);
         auto ltext = t.LineText(line);
         size_t sc = 0, ec = 0;
@@ -554,24 +580,23 @@ struct Workspace {
         j.Key("start");
         j.BeginObject();
         j.Member("line", (int64_t)line);
-        j.Member("character", (int64_t)(ProtocolCol(ltext, sc) + (line == 0 ? firstprefix : 0)));
+        j.Member("character", (int64_t)t.ColumnAt(line, sc));
         j.EndObject();
         j.Key("end");
         j.BeginObject();
         j.Member("line", (int64_t)eline);
-        j.Member("character", (int64_t)(ProtocolCol(t.LineText(eline), ec) + (eline == 0 ? firstprefix : 0)));
+        j.Member("character", (int64_t)t.ColumnAt(eline, ec));
         j.EndObject();
         j.EndObject();
     }
 
-    static PublishedDiagnostic RenderDiagnostic(const Diagnostic &d, const Analysis &an, int fileidx,
-                                                const vector<size_t> &prefixes) {
+    static PublishedDiagnostic RenderDiagnostic(const Diagnostic &d, const Analysis &an, int fileidx) {
         auto &files = an.files;
         JsonOut j;
         j.BeginObject();
         DiagLoc where = d.where;
         if (where.fileidx != fileidx) where = DiagLoc { fileidx, 1, 0, 0, 0 };
-        WriteRangeOf(j, where, files[(size_t)fileidx].text, prefixes[(size_t)fileidx]);
+        WriteRangeOf(j, where, files[(size_t)fileidx].text);
         j.Member("severity", (int64_t)(d.warning ? 2 : 1));
         j.Member("source", "goose");
         // The related lines at no known place stay part of the message.
@@ -594,7 +619,7 @@ struct Workspace {
             j.Key("location");
             j.BeginObject();
             j.Member("uri", files[(size_t)r.where.fileidx].uri);
-            WriteRangeOf(j, r.where, files[(size_t)r.where.fileidx].text, prefixes[(size_t)r.where.fileidx]);
+            WriteRangeOf(j, r.where, files[(size_t)r.where.fileidx].text);
             j.EndObject();
             j.Member("message", r.message);
             j.EndObject();
@@ -618,13 +643,10 @@ struct Workspace {
             // ReadProject strips a BOM before lexing. If the client included
             // it in its buffer, account for it in first-line LSP positions.
             string_view parsed = *text;
-            size_t firstprefix = 0;
-            if (parsed.starts_with("\xEF\xBB\xBF")) {
-                firstprefix = ProtocolCol(parsed, 3);
-                parsed.remove_prefix(3);
-            }
-            index.Index(parsed);
-            WriteRangeOf(j, d.where, index, firstprefix);
+            bool bom = overlay && parsed.starts_with("\xEF\xBB\xBF");
+            index.Index(parsed.substr(bom ? 3 : 0));
+            if (bom) index.firstprefix = ProtocolCol(parsed, 3);
+            WriteRangeOf(j, d.where, index);
         } else {
             j.Key("range");
             j.Raw("{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}}");
@@ -702,20 +724,14 @@ struct Workspace {
                 perfile[d.where.fileidx].push_back(&d);
             else nowhere.push_back(&d);
         }
-        // The parser strips a BOM. An editor that sent it still counts
-        // it on line zero, including in locations in other source files.
-        vector<size_t> prefixes(an.files.size());
         for (auto &[key, stamp] : overlays) {
             auto i = an.FileOf(key);
-            if (i < 0) continue;
-            published[an.files[(size_t)i].uri].stamp = stamp;
-            auto &text = open.at(key).text;
-            if (text.starts_with("\xEF\xBB\xBF")) prefixes[(size_t)i] = ProtocolCol(text, 3);
+            if (i >= 0) published[an.files[(size_t)i].uri].stamp = stamp;
         }
         for (size_t i = 0; i < ast.sources.size(); i++) {
             auto &diags = published[an.files[i].uri].items;
-            for (auto d : perfile[(int)i]) diags.push_back(RenderDiagnostic(*d, an, (int)i, prefixes));
-            if (i == 0) for (auto d : nowhere) diags.push_back(RenderDiagnostic(*d, an, 0, prefixes));
+            for (auto d : perfile[(int)i]) diags.push_back(RenderDiagnostic(*d, an, (int)i));
+            if (i == 0) for (auto d : nowhere) diags.push_back(RenderDiagnostic(*d, an, 0));
         }
         if (ast.sources.empty() && !nowhere.empty()) {
             auto &diags = published[UriOfPath(r.path)].items;

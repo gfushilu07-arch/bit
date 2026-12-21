@@ -286,14 +286,35 @@ queries, and all of those roots re-analyze when it changes. The standard
 library is parsed by every root that imports it, which the measurements
 show is affordable (parsing is a tenth of a check).
 
+A newly discovered project keeps its immediate analysis deadline so it
+can claim the entry before a temporary standalone root reports missing
+project imports. A completed analysis also remembers paths that module
+lookup probed but did not load. Opening an unsaved module at one of those
+paths retries lookup before a standalone check can lose the importing
+project's package map. This also covers a previous match in the standard
+library. Closing the module restores the disk lookup. Only
+loaded files count towards root ownership. Cancellation preserves the
+previous lookup set.
+
 **Positions.** The server holds the text of every file of every analysis
 (the `Ast` does already). A protocol position becomes a byte offset by
 walking the line, counting UTF-16 units; the reverse walk makes ranges.
 For a client that negotiated UTF-8 the column already is the byte.
 `LoadSource` strips a byte-order mark, and the server strips it from an
-overlay text too. If the editor sends an explicit mark, diagnostic ranges
-on the first line count it as three UTF-8 bytes or one UTF-16 unit. This
-also applies to related locations.
+overlay text too. An explicit mark in the editor counts as three UTF-8
+bytes or one UTF-16 unit on line zero. The analyzed `TextIndex` subtracts
+this prefix for incoming positions and restores it on outgoing ranges,
+including hover, diagnostics, related locations and rename edits. Token
+lengths subtract two positions on the same line. Incremental edits and
+formatting index the original buffer, which already includes the mark.
+
+This follows the negotiated units of [LSP 3.17 positions](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/types/position.md).
+Like [clangd 20.1.8](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/clang-tools-extra/clangd/SourceCode.cpp#L165-L205)
+and [gopls v0.19.1](https://github.com/golang/tools/blob/gopls/v0.19.1/gopls/internal/protocol/mapper.go#L173-L266),
+the index handles both directions. Keeping the compiler's normalized
+offsets preserves identity across the source index and checked clones.
+The protocol test applies the returned edits and compares the full
+buffer, including the second line and the original mark.
 
 ### Diagnostic versions
 

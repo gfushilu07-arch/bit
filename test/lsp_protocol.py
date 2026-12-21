@@ -542,15 +542,16 @@ def check_builtin_docs_sync(repo):
                                 raise RuntimeError(f"{name} param {idx} ({cp}) type drift vs {doc_src}: {ct!r} != {dt!r}")
 
 
-def _apply_edits(text, edits):
+def _apply_edits(text, edits, encoding="utf-16"):
+    codec, unit = ("utf-8", 1) if encoding == "utf-8" else ("utf-16-le", 2)
     lines = text.split("\n")
     starts = [0]
     for line in lines:
         starts.append(starts[-1] + len(line) + 1)
     def offset(pos):
         line = pos["line"]
-        prefix = (lines[line] if line < len(lines) else "").encode("utf-16-le")[:pos["character"] * 2]
-        return min(starts[line] + len(prefix.decode("utf-16-le")), len(text))
+        prefix = (lines[line] if line < len(lines) else "").encode(codec)[:pos["character"] * unit]
+        return min(starts[line] + len(prefix.decode(codec)), len(text))
     for e in sorted(edits, key=lambda e: offset(e["range"]["start"]), reverse=True):
         text = text[:offset(e["range"]["start"])] + e["newText"] + text[offset(e["range"]["end"]):]
     return text
@@ -1182,6 +1183,16 @@ def check_buffer_imports(exe, base):
             client.shutdown()
 
 
+def _token_lengths(data):
+    tokens, line, char = {}, 0, 0
+    for i in range(0, len(data), 5):
+        dline, dchar, length = data[i:i + 3]
+        line += dline
+        char = char + dchar if dline == 0 else dchar
+        tokens[(line, char)] = length
+    return tokens
+
+
 def check_diagnostic_versions(exe, fixtures, fail):
     """Check every push, including intermediate replacements for a shared module."""
     uri = uri_of(fixtures / "roots_lib.goose")
@@ -1286,6 +1297,28 @@ def check_diagnostic_versions(exe, fixtures, fail):
                 if (params.get("version") != 1 or diag["range"] != span("missing", 7) or
                         {"uri": app, "range": span("f(12)", 1)} not in related):
                     fail(f"incorrect {encoding} range after a BOM", params)
+
+            # Query the last character of the declaration. Forgetting the
+            # prefix on input misses it. The next line has no prefix.
+            source = "\ufefffn main() { /* 🦆 */ let first = 1;\n    print(first); }"
+            doc = {"textDocument": {"uri": app}}
+            client.send("textDocument/didChange", {"textDocument": {"uri": app, "version": 2},
+                        "contentChanges": [{"text": source}]}, request=False)
+            decl = span("first", 5)
+            col = decl["start"]["character"]
+            params = {**doc, "position": {"line": 0, "character": col + 4}}
+            hover = client.request("textDocument/hover", params)
+            if not hover or hover["range"] != decl:
+                fail(f"incorrect {encoding} hover after a BOM", hover)
+            tokens = _token_lengths(client.request("textDocument/semanticTokens/full", doc)["data"])
+            use = source.splitlines()[1].index("first")
+            if tokens.get((0, col)) != 5 or tokens.get((1, use)) != 5:
+                fail(f"incorrect {encoding} tokens after a BOM", sorted(tokens.items()))
+            result = client.request("textDocument/rename", {**doc, "position": {"line": 1, "character": use},
+                                                            "newName": "renamed"})
+            edits = result.get("changes", {}).get(app, [])
+            if len(edits) != 2 or _apply_edits(source, edits, encoding) != source.replace("first", "renamed"):
+                fail(f"incorrect {encoding} rename after a BOM", result)
         client.shutdown()
 
     for support, encoding in ((True, "utf-16"), (True, "utf-8"), (False, "utf-16"), (None, "utf-16")):
@@ -1358,12 +1391,7 @@ def check_position_encodings(exe, fixtures, fail):
         # Semantic tokens: total's at its use starts where it does in the
         # encoding and is five units long in both.
         got = client.request("textDocument/semanticTokens/full", doc)
-        data, tokens, line, char = got["data"], {}, 0, 0
-        for i in range(0, len(data), 5):
-            dline, dchar, length = data[i:i + 3]
-            line += dline
-            char = char + dchar if dline == 0 else dchar
-            tokens[(line, char)] = length
+        tokens = _token_lengths(got["data"])
         if tokens.get((use - 1, col(use, "total"))) != len("total"):
             fail(f"{what}: no five-unit token for total at {use}:{col(use, 'total')}", tokens)
 

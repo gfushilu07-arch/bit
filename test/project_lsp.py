@@ -46,6 +46,42 @@ def check_stdlib_reset(bit, work):
         client.close()
 
 
+def check_late_imports(bit, work):
+    """Opening a module after the importer must invalidate earlier lookups, even successful ones."""
+    stdlib = Path(__file__).resolve().parents[1] / "stdlib"
+    for name in ("newmod", "math"):
+        module = work / f"{name}.goose"
+        entry = uri_of(work / "main.goose")
+        client = Client(bit, work, "--stdlib", stdlib)
+
+        def opened(uri, text):
+            client.send("textDocument/didOpen", {"textDocument": {
+                "uri": uri, "languageId": "goose", "version": 1, "text": text}}, request=False)
+
+        def resolves(path):
+            target = client.request("textDocument/definition", {"textDocument": {"uri": entry},
+                                    "position": {"line": 0, "character": len("import ")}})
+            errors = client.published[entry.lower()]
+            if path is None:
+                assert not target and any(f"cannot find the module {name}" in e["message"] for e in errors), errors
+            else:
+                assert not errors and target and target["uri"] == uri_of(path), (path, target, errors)
+
+        try:
+            client.request("initialize", {"capabilities": {}})
+            client.send("initialized", {}, request=False)
+            opened(entry, f"import {name};\nfn main() {{}}\n")
+            fallback = stdlib / module.name if name == "math" else None
+            resolves(fallback)
+            opened(uri_of(module), f"namespace {name};\nfn value() -> i64 {{ 42 }}\n")
+            resolves(module)
+            client.send("textDocument/didClose", {"textDocument": {"uri": uri_of(module)}}, request=False)
+            resolves(fallback)
+            client.shutdown(timeout=10)
+        finally:
+            client.close()
+
+
 def check(bit, work):
     folder = work / "workspace"
     folder.mkdir()
@@ -346,7 +382,26 @@ def check_trial_diagnostics(bit, work):
             for file in (entry, counter):
                 edit(file, normal[file])
             assert not published(entry) and not published(counter)
+            # The temporary standalone entry must never flash import errors
+            # while the project root is still waiting for its first analysis.
+            initial = client.diagnostics_since(0, uri_of(entry))
+            assert initial and initial[-1].get("version") == 1 and all(not p["diagnostics"] for p in initial), initial
             cli()
+
+            # A later unsaved import also needs the project's package map
+            # on its first publication, before the client has saved anything.
+            module = folder / "added.goose"
+            edit(entry, "import added; fn main() { print(added::answer()); }")
+            assert any("cannot find the module added" in d["message"] for d in published(entry))
+            offset = len(client.pending)
+            edit(module, 'import counter; namespace added; fn answer() -> i64 { counter::bytes("sample.txt") }')
+            assert not published(entry, fresh=True)
+            updates = client.diagnostics_since(offset, uri_of(module))
+            assert updates and all(not p["diagnostics"] and p.get("version") == 1 for p in updates), updates
+            client.send("textDocument/didClose", {"textDocument": {"uri": uri_of(module)}}, request=False)
+            del versions[module]
+            edit(entry, normal[entry])
+            assert not published(entry, fresh=True)
 
             transfer = "let n = finish(take reader);"
             moved = normal[counter].replace(transfer, transfer + "\n            /* 中🪴 */ file::close(take reader);")
@@ -512,6 +567,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         if not args.trial_only:
             check_stdlib_reset(args.exe.resolve(), Path(tmp).resolve())
+            check_late_imports(args.exe.resolve(), Path(tmp).resolve())
             check(args.exe.resolve(), Path(tmp).resolve())
         check_trial_diagnostics(args.exe.resolve(), Path(tmp).resolve())
     print("Sunbit project LSP checks passed")
