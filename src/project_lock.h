@@ -305,6 +305,7 @@ struct ProjectResolution {
     string removing;  // Diagnose live imports of a declaration about to be removed.
     optional<string> original;
     VendorSources vendor;
+    const atomic<bool> *cancel = nullptr;  // Offline checkout verification during a watch check.
 
     ProjectResolution(const ProjectManifest &manifest, Mode mode) : project(manifest), mode(mode) {
         lockfile = cat(DirOf(project.path), "bit.lock");
@@ -509,7 +510,7 @@ struct ProjectResolution {
             return PackageDir(VerifiedSnapshot(CacheDir(), name, node.url, node.commit, node.snapshot, cachekey));
         }
 #endif
-        return LockedGitRoot(s, name, node.commit, cachekey);
+        return LockedGitRoot(s, name, node.commit, cachekey, cancel);
     }
 
     void Edge(const string &from, const string &to, const PackageSource *request, bool from_program) {

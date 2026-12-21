@@ -186,7 +186,7 @@ inline int RunProjectUpgrade(const string &exe, const vector<string> &args) try 
     ProjectResolution old(project, ProjectResolution::UseLock);
     old.Read();
     UpgradeReport("current " + UpgradeSelection(old, name));
-    SetEnvVar(HomeVariable(), AbsolutePath(GooseHome()));
+    PinDriverHome();
     const auto cache = CacheDir();
     auto verify = [&] {
         if (ResolveCache().dir != cache) throw CompileError { "cache directory changed during upgrade" };

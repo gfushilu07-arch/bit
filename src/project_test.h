@@ -154,8 +154,7 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         const auto manifest_before = ReadFileSnapshot(manifest);
         const auto lock_before = ReadFileSnapshot(lockfile);
         // Resolve a relative SUNBIT_HOME before workers change directory.
-        const auto home = AbsolutePath(GooseHome());
-        SetEnvVar(HomeVariable(), home);
+        PinDriverHome();
         // A vendored list or JIT run needs no package cache. Native tests
         // still share a build directory and its lock between workers.
         optional<string> cache;

@@ -4,6 +4,7 @@
 #undef NDEBUG
 #endif
 #include "../src/includes.h"
+#include "../src/utils.h"
 #include "../src/process.h"
 #include <filesystem>
 
@@ -60,6 +61,12 @@ int main(int argc, char **argv) {
 #endif
     auto exe = std::filesystem::absolute(argv[0]).string();
     auto now = std::chrono::steady_clock::now;
+    atomic<bool> cancel {true};
+    try {
+        WatchProcess::Capture({exe, "--stdin-first"}, cancel);
+        assert(false);
+    } catch (const Cancelled &) {}
+    cancel = false;
     auto expired = RunProcessUntil({exe, "--stdin-first"}, "", stderr, now());
     assert(!expired.started && expired.timed_out);
     auto missing = RunProcessUntil({exe + ".missing"}, "", stderr, now() + std::chrono::seconds(5));
@@ -85,6 +92,8 @@ int main(int argc, char **argv) {
         }
         auto expected = (output_first ? string(512 * 1024, 'x') : string()) + "eof";
         assert(result.output == expected);
+        auto probe = WatchProcess::Capture({exe, output_first ? "--output-first" : "--stdin-first"}, cancel);
+        assert(probe.started && probe.code == 23 && probe.output == expected);
 
         // Direct forwarding must deliver both streams in full without
         // collecting another copy, and keep stdin closed.

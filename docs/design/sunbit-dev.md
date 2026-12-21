@@ -59,3 +59,13 @@ python3 -I -B test/project_dev_process.py --exe build/bit --output build/dev-new
 ```
 
 [命令回归](../../test/project_dev.py)核对原锁、参数、工作目录、测试发现、原生输入和错误恢复。[嵌入资源回归](../../test/project_dev_embed.py)覆盖文件与着色器。[进程回归](../../test/project_dev_process.py)将版本编入程序，通过普通子进程监听系统分配的回环端口。它在连续保存、检查失败、修复和中断时核对实际响应、端口释放与旧进程能否写入标记，另以无人读取的管道复验中断。
+
+## 离线校验与缓存切换复审
+
+在 `f43f68df` 上，真实本地 Git 依赖暴露了两处生命周期问题。启动时选择空缓存，再用 `bit cache dir --reset` 切回已取到包的目录，普通运行输出 42，监听预检仍在旧位置报缺包。另让校验命令停等 2 秒，收到 SIGINT 后仍等待约 2.15 秒才退出。若 Git 一直不返回，监督循环也无法响应中断。
+
+现在每轮预检重新选择一次缓存，同一轮内的应用与测试根共用选择。只改设置不会触发重启。参考 [CPython 3.14 的 Path.absolute](https://github.com/python/cpython/blob/v3.14.0/Lib/pathlib/__init__.py#L824-L843)，在切换工作目录前固定 `SUNBIT_HOME` 的绝对路径，保留符号链接之后的 `..`。校验后遇到含父目录分量的检出路径，先解析真实目录，再交给编译器拼接源码和构建配置。普通测试和升级预览也共用这项工作目录处理。
+
+[Go 1.25 的 Cmd.Cancel 与 WaitDelay](https://github.com/golang/go/blob/go1.25.0/src/os/exec/exec.go#L247-L298) 分别处理取消和管道等待。这里为监督进程自己的 Git 校验复用同一套进程组和作业对象。取消标记随依赖解析进入子模块检查。POSIX 非阻塞读取，Windows 由单个读取方用 [PeekNamedPipe](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-peeknamedpipe) 查询可读字节。空闲时每隔约 2 毫秒查询一次，持续输出时每个块之间也检查取消。普通构建和单次 Git 调用沿用原路径。这个改动只覆盖监督进程直接发起的校验，不改变应用自行创建独立进程组时的回收边界。
+
+[进程单测](../../test/compiler_process.cpp)核对取消、空输入、合并读取 512 KiB 输出和退出码。[命令回归](../../test/project_dev.py)建立本地 Git 仓库并切换缓存，POSIX 还覆盖跨符号链接的相对路径和挂起的 Git 后代。中断后才允许后代写入，用文件是否出现检验回收。

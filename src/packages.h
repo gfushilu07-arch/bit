@@ -251,10 +251,10 @@ inline string AsShown(const string &output) {
 // checkout in the cache can lie deep, past the path length Windows allows
 // git by default. A checkout at a tag is detached by design, which git
 // would otherwise explain even with -q.
-inline string RunGit(const string &git, const vector<string> &args) {
+inline string RunGit(const string &git, const vector<string> &args, const atomic<bool> *cancel = nullptr) {
     vector<string> argv = { git, "-c", "core.longpaths=true", "-c", "advice.detachedHead=false" };
     for (auto &a : args) argv.push_back(a);
-    auto r = RunProcess(argv);
+    auto r = cancel ? WatchProcess::Capture(argv, *cancel) : RunProcess(argv);
     if (r.started && r.code == 0) return r.output;
     throw CompileError { cat(CommandLineText(argv), "\n", AsShown(r.output)) };
 }

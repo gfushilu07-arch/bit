@@ -265,7 +265,9 @@ are mutually exclusive and take no program arguments.
 Both `--locked` and `--offline` are always in effect. The watcher never
 writes the lock or fetches packages. Run `bit lock` explicitly to adopt
 dependency changes. For a missing checkout run `bit fetch`, then restart
-the watcher or edit a tracked file. With `--vendored`, each check verifies
+the watcher or edit a tracked file. A change to `bit cache dir` takes
+effect on the next check. It does not trigger a restart on its own.
+With `--vendored`, each check verifies
 the export in `vendor` beside the manifest. `--vendored=DIR` selects another
 directory, with relative paths resolved from the manifest.
 

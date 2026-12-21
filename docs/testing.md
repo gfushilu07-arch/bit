@@ -523,7 +523,9 @@ in the workflow. Windows uses a ZIP archive and a standalone `logq.exe`.
 
 Run `python3 -I test/project_dev.py --exe build/bit` to check the watch
 loop with real saves, dependency changes, redirected diagnostics, test
-discovery and interrupts. The native cache checks require a C compiler.
+discovery and interrupts. These checks require Git for a local repository
+and a C compiler for native code. On POSIX the test also interrupts a
+stalled checkout check and verifies that its child cannot write after exit.
 On Windows use `build/Release/bit.exe` or `build/Debug/bit.exe`.
 Run `python3 -I test/project_dev_embed.py --exe build/bit` for binary
 assets, file and inline shaders, missing includes and recovery. This

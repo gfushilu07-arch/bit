@@ -2536,6 +2536,7 @@ int Main(int argc, char **argv) {
         if (projectpath.empty()) ParseProgram(ast, filename, stdlibdirs, DirOf(exe));
         else {
             ProjectResolution resolution(project, testentry.empty() ? ProjectResolution::UseLock : ProjectResolution::TestLock);
+            if (watching) resolution.cancel = ast.cancel;
             resolution.vendor.directory = VendorDirectory(project.path, vendored);
             resolution.Read(false, watching ? &watch.inputs.Capture(resolution.lockfile) : nullptr);
             ParseProgram(ast, filename, stdlibdirs, DirOf(exe), snapshot, &project, &resolution,
@@ -2930,8 +2931,8 @@ int Main(int argc, char **argv) {
 
 namespace goose {
 
-// Signal handlers only set a lock-free flag. Finish the current check and
-// release compiler state on the main thread before leaving the driver.
+// Signal handlers only set a lock-free flag. The compiler and any active
+// checkout verification unwind on their own stacks.
 #ifdef _WIN32
 static BOOL WINAPI WatchConsoleEvent(DWORD event) {
     if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) return FALSE;

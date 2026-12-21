@@ -35,6 +35,12 @@ inline string GooseHome() {
     return home;
 }
 
+// Workers run in the project directory. Keep ".." after symlinks intact,
+// just as ResolveCache does when reading settings in the calling directory.
+inline void PinDriverHome() {
+    SetEnvVar(HomeVariable(), filesystem::absolute(GooseHome()).generic_string());
+}
+
 struct CacheLocation {
     string dir, source;
 };

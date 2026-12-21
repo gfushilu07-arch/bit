@@ -43,6 +43,9 @@ public:
     void Start(const vector<string> &argv, const string &cwd);
     optional<int> Poll(); // A completed leader is reaped, including its group.
     int Stop();
+    // Run a preflight helper with merged binary output. Cancellation also
+    // ends helpers that still hold the pipe after their parent exits.
+    static ProcessResult Capture(const vector<string> &argv, const atomic<bool> &cancel);
 };
 
 // Exchange framed binary requests and replies. Keep stderr out of the data

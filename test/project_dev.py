@@ -126,6 +126,78 @@ def execute(bit, env, cwd, *args, timeout=15):
         yield expect
 
 
+def interrupt_git(bit, app, env):
+    # Stop during the supervisor's own offline verification, before it
+    # starts the application. Killing only the Git wrapper leaves its child.
+    wrapper = app / "git"
+    wrapper.write_bytes(b'#!/bin/sh\n"$TEST_PYTHON" -I wait.py &\nwait\n')
+    wrapper.chmod(0o755)
+    (app / "wait.py").write_text("""from pathlib import Path
+import time
+Path("ready").touch()
+deadline = time.monotonic() + 15
+while time.monotonic() < deadline:
+    if Path("release").exists():
+        Path("survived").touch()
+        break
+    time.sleep(.01)
+""", encoding="utf-8")
+    blocked = dict(env, TEST_PYTHON=sys.executable, PATH=str(app) + os.pathsep + env["PATH"])
+    try:
+        with session(bit, blocked, app) as (proc, _, err):
+            deadline = time.monotonic() + 10
+            while not (app / "ready").exists():
+                assert proc.poll() is None and time.monotonic() < deadline, err.read_bytes()
+                time.sleep(.01)
+    finally:
+        (app / "release").touch()
+        time.sleep(.3)
+    assert not (app / "survived").exists()
+
+
+def check_git(bit, work):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(SUNBIT_HOME=str(work / "git home"), GIT_ALLOW_PROTOCOL="file",
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    env.pop("SUNBIT_CACHE_DIR", None)
+    repo, app = work / "dep", work / "git project"
+    repo.mkdir()
+    app.mkdir()
+
+    def run(*args):
+        subprocess.run(args, cwd=app, env=env, stdout=subprocess.DEVNULL, check=True, timeout=30)
+
+    (repo / "dep.goose").write_bytes(b"namespace dep; fn answer() -> i32 { return 42; }\n")
+    run("git", "-C", repo, "init", "-q")
+    run("git", "-C", repo, "add", "dep.goose")
+    run("git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "dep")
+    (app / "bit.project").write_text('format = 1; name = "app"; entry = "main.goose";\n'
+                                     f'git = [["dep", "{repo.as_uri()}", "HEAD"]];\n', encoding="utf-8")
+    entry = app / "main.goose"
+    entry.write_bytes(b"import dep; fn main() { print(dep::answer()); }\n")
+    run(bit, "lock")
+    # Cache settings alone do not trigger a check. The next save must
+    # resolve the same checkout in the supervisor and the run worker.
+    run(bit, "cache", "dir", "--set", work / "empty")
+    with execute(bit, env, app) as expect:
+        expect(None, [], b"bit fetch")
+        run(bit, "cache", "dir", "--reset")
+        replace(entry, entry.read_bytes() + b"// saved\n")
+        expect(0, [b"42"])
+    if os.name == "posix":
+        # The same ".." after a symlink names different directories with
+        # and without lexical normalization. Execute outside the project.
+        (work / "git home" / "child").mkdir()
+        runner = work / "git runner"
+        runner.mkdir()
+        (runner / "alias").symlink_to(work / "git home" / "child")
+        linked = dict(env, SUNBIT_HOME="alias/..")
+        for mode, output in [((), b"42"), (("--test",), b"0 passed, 0 failed")]:
+            with execute(bit, linked, runner, *mode, "--project", app / "bit.project") as expect:
+                expect(0, [output])
+        interrupt_git(bit, app, env)
+
+
 def check(bit, work):
     app = work / "示例 app"
     env = dict(os.environ, SUNBIT_HOME=str(work / "home"), SUNBIT_CACHE_DIR=str(app / "cache"),
@@ -382,6 +454,7 @@ fn main() {
         expect(quiet=True)
         replace(header, b"#define BASE 3\n")
         expect(0, [b"4"])
+    check_git(bit, work)
 
 
 if __name__ == "__main__":

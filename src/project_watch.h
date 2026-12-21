@@ -145,7 +145,7 @@ struct ProjectWatch {
             command.insert(command.end(), arguments.begin(), arguments.end());
         }
         if (mode != Check) {
-            SetEnvVar(HomeVariable(), AbsolutePath(GooseHome()));
+            PinDriverHome();
             if (auto stdlib = getenv("GOOSE_STDLIB"); stdlib && *stdlib)
                 SetEnvVar("GOOSE_STDLIB", AbsolutePath(stdlib));
         }
@@ -156,6 +156,8 @@ struct ProjectWatch {
         do {
             WatchMessage("bit dev: checking\n", mode == Check ? stdout : stderr);
             inputs.Reset();
+            // Each run/test worker reads the current cache setting too.
+            selected_cache.reset();
             int code = 1;
             dirty = false;
             try {
@@ -199,6 +201,9 @@ struct ProjectWatch {
         return 0;
     } catch (const CompileError &e) {
         Diagnostic(e.msg);
+        return 1;
+    } catch (const filesystem::filesystem_error &e) {
+        Diagnostic(e.what());
         return 1;
     }
 };

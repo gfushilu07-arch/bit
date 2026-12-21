@@ -104,9 +104,11 @@ inline string SubmoduleUrl(const string &parent, string_view url) {
 
 // Parse committed metadata using Git's config grammar. Match by path, not
 // subsection name. A path can contain spaces, tabs or newlines.
-inline map<string, string> SubmoduleUrls(const string &git, const string &dir, const string &parent) {
-    auto result = RunQuietProcess({ git, "--no-replace-objects", "-C", dir, "config", "--no-includes",
-                                    "--blob", "HEAD:.gitmodules", "--null", "--list" });
+inline map<string, string> SubmoduleUrls(const string &git, const string &dir, const string &parent,
+                                        const atomic<bool> *cancel = nullptr) {
+    vector<string> command { git, "--no-replace-objects", "-C", dir, "config", "--no-includes",
+                             "--blob", "HEAD:.gitmodules", "--null", "--list" };
+    auto result = cancel ? WatchProcess::Capture(command, *cancel) : RunQuietProcess(command);
     auto invalid = CompileError { "invalid or missing submodule metadata in .gitmodules" };
     if (!result.started || result.code) throw invalid;
     map<string, string> fields, urls;

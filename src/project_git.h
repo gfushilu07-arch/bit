@@ -106,11 +106,11 @@ inline bool OrdinaryGitIndex(string_view entries, size_t oid_size, vector<GitLin
 // Only a private stage may populate children. A published cache hit checks
 // the same pinned graph without consulting the user's current mirror rules.
 inline bool VerifyGitCheckout(const string &git, const string &dir, const PackageSource &s, const string &oid,
-                              MirrorStage *stage = nullptr, unsigned depth = 0) {
+                              MirrorStage *stage = nullptr, unsigned depth = 0, const atomic<bool> *cancel = nullptr) {
     auto line = [&](const vector<string> &args) {
         vector<string> command { "--no-optional-locks", "-C", dir };
         command.insert(command.end(), args.begin(), args.end());
-        auto out = RunGit(git, command);
+        auto out = RunGit(git, command, cancel);
         while (!out.empty() && (out.back() == '\r' || out.back() == '\n')) out.pop_back();
         return out;
     };
@@ -138,7 +138,7 @@ inline bool VerifyGitCheckout(const string &git, const string &dir, const Packag
     map<string, string> urls;
     bool verify_urls = stage || MirrorUrl(s.url);
     if (verify_urls) {
-        urls = SubmoduleUrls(git, dir, s.url);
+        urls = SubmoduleUrls(git, dir, s.url, cancel);
         string missing;
         for (auto &link : links) {
             auto &url = urls[link.path];
@@ -176,7 +176,7 @@ inline bool VerifyGitCheckout(const string &git, const string &dir, const Packag
                 }
                 auto metadata = filesystem::symlink_status(child + "/.git", ec);
                 if ((!filesystem::is_directory(metadata) && !filesystem::is_regular_file(metadata)) ||
-                    !VerifyGitCheckout(git, child, GitPackageSource(url, link.oid), link.oid, stage, depth + 1))
+                    !VerifyGitCheckout(git, child, GitPackageSource(url, link.oid), link.oid, stage, depth + 1, cancel))
                     throw CompileError { "submodule checkout differs from the pinned source" };
             } catch (const CompileError &error) {
                 throw CompileError { cat("submodule ", url, " at ", link.oid, ": ", error.msg) };
@@ -199,7 +199,8 @@ inline bool VerifyGitCheckout(const string &git, const string &dir, const Packag
     return nested.empty() || OrdinaryGitIndex(nested, oid.size(), nullptr);
 }
 
-inline string LockedGitRoot(const PackageSource &s, const string &name, const string &oid, string &cachekey) {
+inline string LockedGitRoot(const PackageSource &s, const string &name, const string &oid, string &cachekey,
+                            const atomic<bool> *cancel = nullptr) {
     auto format = GitObjectFormat(oid);
     if (format.empty()) throw CompileError { cat("invalid locked commit for ", name) };
     auto missing = cat("missing ", name, " from ", s.url, " at ", oid, " in ", CacheDir(), ": run bit fetch");
@@ -224,7 +225,7 @@ inline string LockedGitRoot(const PackageSource &s, const string &name, const st
     auto dest = base + suffix;
     bool clean = false;
     if (PathExists(dest)) {
-        try { clean = VerifyGitCheckout(git, dest, s, oid); }
+        try { clean = VerifyGitCheckout(git, dest, s, oid, nullptr, 0, cancel); }
         catch (CompileError &) { /* Refetch a damaged checkout or report it offline. */ }
         if (!clean) {
             if (package_nofetch)
@@ -270,6 +271,14 @@ inline string LockedGitRoot(const PackageSource &s, const string &name, const st
         }
     }
     cachekey = key + suffix;
+    // The checkout already exists and was verified at this exact path.
+    // A cache under link/../dir must resolve through the link before any
+    // package or sidecar paths are normalized by the compiler.
+    if (dest.find("/../") != string::npos) {
+        auto resolved = filesystem::canonical(dest, ec);
+        if (ec) throw CompileError { cat("cannot resolve checkout ", dest, ": ", ec.message()) };
+        return resolved.generic_string() + "/";
+    }
     return PackageDir(dest);
 }
 

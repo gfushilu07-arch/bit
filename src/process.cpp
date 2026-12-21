@@ -183,7 +183,15 @@ ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,
 
 struct WatchProcess::State {
     gs_group group {};
-    bool active = false;
+    bool active = true;
+    State(const vector<string> &argv, const string &cwd, gs_group_stream out, gs_group_stream err) {
+        assert(!argv.empty());
+        vector<char *> args;
+        for (const auto &arg : argv) args.push_back(const_cast<char *>(arg.c_str()));
+        args.push_back(nullptr);
+        auto error = gs_group_start(&group, args.data(), cwd.c_str(), out, err);
+        if (error) throw CompileError { cat("cannot start ", argv.front(), " (error ", error, ")") };
+    }
     ~State() {
         if (!active) return;
         int code, sig;
@@ -195,10 +203,7 @@ WatchProcess::WatchProcess() = default;
 WatchProcess::~WatchProcess() = default;
 
 void WatchProcess::Start(const vector<string> &argv, const string &cwd) {
-    assert(!state && !argv.empty());
-    vector<char *> args;
-    for (const auto &arg : argv) args.push_back(const_cast<char *>(arg.c_str()));
-    args.push_back(nullptr);
+    assert(!state);
     // No relay pipe. If a reader stalls, only the child blocks. The
     // supervisor can still poll the project and dispose of the whole group.
 #ifdef _WIN32
@@ -207,11 +212,7 @@ void WatchProcess::Start(const vector<string> &argv, const string &cwd) {
 #else
     int out = STDOUT_FILENO, err = STDERR_FILENO;
 #endif
-    auto next = make_unique<State>();
-    auto error = gs_group_start(&next->group, args.data(), cwd.c_str(), out, err);
-    if (error) throw CompileError { cat("cannot start ", argv.front(), " (error ", error, ")") };
-    next->active = true;
-    state = std::move(next);
+    state = make_unique<State>(argv, cwd, out, err);
 }
 
 optional<int> WatchProcess::Poll() {
@@ -235,6 +236,84 @@ int WatchProcess::Stop() {
     state.reset();
     if (error) throw CompileError { cat("cannot stop development worker (error ", error, ")") };
     return sig ? 128 + sig : code;
+}
+
+// Only the preflight helper needs capture. The watcher must be able to
+// cancel it during a silent command, a flood or a wait for pipe EOF.
+ProcessResult WatchProcess::Capture(const vector<string> &argv, const atomic<bool> &cancel) {
+    if (cancel) throw Cancelled {};
+    struct Pipe {
+#ifdef _WIN32
+        HANDLE reader = nullptr, writer = nullptr;
+        void Open() {
+            if (!CreatePipe(&reader, &writer, nullptr, 0)) throw CompileError { "cannot open helper pipe" };
+        }
+        void CloseWriter() {
+            if (writer) CloseHandle(writer);
+            writer = nullptr;
+        }
+        ~Pipe() { CloseWriter(); if (reader) CloseHandle(reader); }
+        int Read(char *buf, unsigned capacity) {
+            DWORD ready, n;
+            if (PeekNamedPipe(reader, nullptr, 0, nullptr, &ready, nullptr)) {
+                if (!ready) return 0;
+                if (ReadFile(reader, buf, min<DWORD>(ready, capacity), &n, nullptr)) return (int)n;
+            }
+            if (GetLastError() == ERROR_BROKEN_PIPE) return 0;
+            throw CompileError { "cannot read helper pipe" };
+        }
+#else
+        int fd[2] = {-1, -1};
+        int &writer = fd[1];
+        void Open() {
+            if (pipe(fd)) throw CompileError { "cannot open helper pipe" };
+            // Keep both ends private. The child receives just the dup2
+            // copies, even if the caller started with a closed stdio fd.
+            for (int &end : fd) {
+                if (end <= STDERR_FILENO) {
+                    int moved = fcntl(end, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+                    if (moved < 0) throw CompileError { "cannot relocate helper pipe" };
+                    close(end);
+                    end = moved;
+                } else if (fcntl(end, F_SETFD, FD_CLOEXEC) < 0)
+                    throw CompileError { "cannot configure helper pipe" };
+            }
+            if (fcntl(fd[0], F_SETFL, O_NONBLOCK) < 0) throw CompileError { "cannot configure helper pipe" };
+        }
+        void CloseWriter() {
+            if (writer >= 0) close(writer);
+            writer = -1;
+        }
+        ~Pipe() { CloseWriter(); if (fd[0] >= 0) close(fd[0]); }
+        int Read(char *buf, unsigned capacity) {
+            auto n = read(fd[0], buf, capacity);
+            if (n >= 0) return (int)n;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) return 0;
+            if (errno == EINTR) return -1;
+            throw CompileError { "cannot read helper pipe" };
+        }
+#endif
+    } output;
+    output.Open();
+    WatchProcess child;
+    child.state = make_unique<State>(argv, "", output.writer, output.writer);
+    output.CloseWriter();
+    ProcessResult result;
+    result.started = true;
+    char buffer[16384];
+    for (;;) {
+        if (cancel) throw Cancelled {};
+        auto n = output.Read(buffer, sizeof buffer);
+        if (n < 0) continue;
+        if (n) {
+            result.output.append(buffer, (size_t)n);
+            continue;
+        }
+        // After reaping, drain any bytes written between Read and Poll.
+        if (!child.state) return result;
+        if (auto code = child.Poll()) result.code = *code;
+        else this_thread::sleep_for(chrono::milliseconds(2));
+    }
 }
 
 void RunProcessSession(const vector<string> &argv, const function<void(FILE *, FILE *)> &exchange) {
