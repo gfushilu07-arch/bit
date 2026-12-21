@@ -6,6 +6,11 @@ program so that they show and step the Goose source rather than the
 generated C. This page describes what `-g` does, then how to debug on the
 command line and in an editor.
 
+For Sunbit, use `bit build -g` to follow the native examples below.
+The [AI debugging proposal](design/sunbit-ai-debugging.md) records LLDB
+and GDB experiments on source locations and local variables. Its proposed
+`bit debug` command is not available yet.
+
 ## 1. What `-g` does
 
 `-g` (or `--debug-info`) is `--debug`, with its overflow, range and tag
