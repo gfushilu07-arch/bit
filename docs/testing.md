@@ -23,11 +23,13 @@
 ## Running the suite
 
 To check the language server test client independently, run the first
-command below. The next two commands exercise a built Sunbit server.
-Use `build/Debug/bit.exe` with the Windows Debug configuration.
+command below. The next three exercise the shared protocol, Sunbit
+projects and thread diagnostics.
+For a Windows Debug build, use `build/Debug/goose.exe` and `build/Debug/bit.exe`.
 
 ```sh
 python -I test/lsp_protocol_timeout.py
+python -I test/lsp_protocol.py --exe build/goose
 python test/project_lsp.py --exe build/bit
 python -I test/thread_diagnostics.py --exe build/bit
 ```
@@ -40,7 +42,9 @@ fixture suite runs as part of `test/run_tests.py`.
 
 The deterministic language server test sends saved call hierarchy items
 through `Server::Handle` directly after a document change. No background
-analysis runs between the messages. Build and run it with:
+analysis runs between the messages. The same test cancels an edit,
+checks that the previous report survives, then settles and checks the
+version of the clear. Run the test in a separate build directory.
 
 ```sh
 cmake -S . -B build-lsp -DGOOSE_BUILD_LSP_TESTS=ON
@@ -1055,13 +1059,22 @@ include both programs, with each location listed once. They must also include
 callers of a function reached only by the second program's instantiation of a
 generic function. The second server then shuts down.
 
-Last, one client per offer of `general.positionEncodings` (none, `utf-16`,
+One client per offer of `general.positionEncodings` (none, `utf-16`,
 `utf-32`, `utf-8` first, `utf-8` last) opens `encodings.goose`, whose names
 follow é, ∑ and 🦆. The initialize result must name `utf-8` exactly when it was
 offered, and `utf-16` otherwise. In that encoding, the error at `missing`, the
 definition, hover and references of `total`, and its semantic token must all be
 at the columns the checks compute from the text. Under UTF-8, a hover at a byte
 inside 🦆 must find no name.
+
+The [diagnostic version checks](design/language_server.md#diagnostic-versions)
+use two entry files that import the same module. A workspace symbol request
+settles pending edits. The test inspects every push through that reply,
+including clears, quick repairs, version gaps, reopenings and malformed
+versions. It checks UTF-8 and UTF-16 ranges after an explicit byte-order
+mark and the message format with version support off or absent.
+`project_lsp.py` also checks unsaved dependencies, manifest repairs,
+temporary standalone roots and disk-only lock diagnostics.
 
 Run `test/lsp_sweep.py` by hand; it is separate from the main runner. It
 measures `goose lsp` robustness and latency across every sample, the

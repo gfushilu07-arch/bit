@@ -18,6 +18,8 @@ MALFORMED = {
     "missing-result": {"id": 1},
     "both": {"id": 1, "result": None, "error": {"code": -32601, "message": "unknown"}},
     "bad-uri": {"method": DIAGNOSTICS, "params": {"uri": 12, "diagnostics": []}},
+    "boolean-version": {"method": DIAGNOSTICS, "params": {"uri": URI, "diagnostics": [], "version": False}},
+    "large-version": {"method": DIAGNOSTICS, "params": {"uri": URI, "diagnostics": [], "version": 2**31}},
     "missing-diagnostics": {"method": DIAGNOSTICS, "params": {"uri": URI}},
 }
 

@@ -136,6 +136,12 @@ struct Server {
         return true;
     }
 
+    static optional<int> DocumentVersion(const Json &document) {
+        auto v = document.Get("version");
+        if (!v || !v->integer_token || v->num < INT32_MIN || v->num > INT32_MAX) return nullopt;
+        return (int)v->num;
+    }
+
     // Handles one message; false once the client said to exit.
     bool Handle(const Message &m) {
         auto params = m.Params();
@@ -167,6 +173,9 @@ struct Server {
             if (encodings && encodings->kind == Json::ARRAY)
                 for (auto &e : encodings->arr)
                     if (e.kind == Json::STRING && e.str == "utf-8") utf8_positions = true;
+            auto text = caps ? caps->Get("textDocument") : nullptr;
+            auto diagnostics = text ? text->Get("publishDiagnostics") : nullptr;
+            ws.versionSupport = JsonBool(diagnostics ? diagnostics->Get("versionSupport") : nullptr);
             auto wcaps = caps ? caps->Get("workspace") : nullptr;
             for (auto feature : { "codeLens", "semanticTokens", "inlayHint" }) {
                 auto fcaps = wcaps ? wcaps->Get(feature) : nullptr;
@@ -181,11 +190,11 @@ struct Server {
             return false;
         } else if (method == "textDocument/didOpen") {
             auto td = p.Get("textDocument");
-            if (td) ws.Open(JsonStr(td->Get("uri")), JsonStr(td->Get("text")));
+            if (td) ws.Open(JsonStr(td->Get("uri")), JsonStr(td->Get("text")), DocumentVersion(*td));
         } else if (method == "textDocument/didChange") {
             auto td = p.Get("textDocument");
             auto changes = p.Get("contentChanges");
-            if (td && changes) ws.ChangeEdits(JsonStr(td->Get("uri")), *changes);
+            if (td && changes) ws.ChangeEdits(JsonStr(td->Get("uri")), *changes, DocumentVersion(*td));
         } else if (method == "textDocument/didClose") {
             if (auto td = p.Get("textDocument")) ws.Close(JsonStr(td->Get("uri")));
         } else if (method == "workspace/didChangeWorkspaceFolders") {

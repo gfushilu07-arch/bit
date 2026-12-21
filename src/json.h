@@ -88,6 +88,7 @@ struct Json {
     bool b = false;
     // A positive one-digit format tag must be exact, even in exponent notation.
     uint8_t exact_digit = 0;
+    bool integer_token = false;  // No fraction or exponent, even if strtod rounds to an integer.
     double num = 0;
     string str;
     vector<Json> arr;
@@ -275,6 +276,7 @@ struct JsonReader {
                 };
                 if (*p == '-') p++;
                 if (*p == '0') p++; else digits();
+                v.integer_token = *p != '.' && *p != 'e' && *p != 'E';
                 if (*p == '.') {
                     p++;
                     digits();

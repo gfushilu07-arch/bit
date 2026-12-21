@@ -17,7 +17,8 @@ not parse, or one not open, gets null. A second client, with two_a.goose and two
 files, renames a function both import and finds its references and callers
 in both programs. Then a client per offer of position encodings opens
 encodings.goose and checks its columns are UTF-8 bytes where it offered
-those, else UTF-16 units. Each server is seen out. The row of
+those, else UTF-16 units. Further clients check versioned pushes for shared
+files and the legacy message format. Each server is seen out. The row of
 docs/testing.md on this file has the details."""
 from contextlib import closing
 import json
@@ -28,6 +29,14 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
+
+if __name__ == "__main__":
+    import argparse
+    import os
+    import sys
+    from tempfile import TemporaryDirectory
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import toolchain as tc
 
@@ -84,6 +93,8 @@ def _read_frame(stream):
             if ("id" in message or not isinstance(params, dict) or not isinstance(params.get("uri"), str)
                     or not isinstance(params.get("diagnostics"), list)):
                 raise ValueError("invalid publishDiagnostics notification")
+            if "version" in params and (type(params["version"]) is not int or not -2**31 <= params["version"] < 2**31):
+                raise ValueError("invalid publishDiagnostics version")
     elif "id" not in message or ("result" in message) == ("error" in message):
         raise ValueError("expected an id and exactly one of result or error")
     elif "error" in message:
@@ -261,6 +272,11 @@ class Client:
     def notification(self, method, timeout=30):
         deadline = time.monotonic() + timeout
         return self._take(lambda m: m.get("method") == method, deadline, method).get("params")
+
+    def diagnostics_since(self, offset, uri):
+        """All unconsumed pushes for uri since a pending-list checkpoint."""
+        return [m["params"] for m in self.pending[offset:]
+                if m.get("method") == "textDocument/publishDiagnostics" and m["params"]["uri"].lower() == uri.lower()]
 
     def diagnostics_for(self, uri, accept=lambda diags: True, timeout=30):
         """Consume rejected versions only for this URI, within one time budget."""
@@ -565,6 +581,7 @@ def check_lsp_protocol(exe, base):
         two.shutdown()
     check_buffer_imports(exe, base / "buffer_imports")
     check_position_encodings(exe, fixtures, fail)
+    check_diagnostic_versions(exe, fixtures, fail)
 
 
 def _check_fixtures(client, exe, fixtures, position, fail):
@@ -1165,6 +1182,117 @@ def check_buffer_imports(exe, base):
             client.shutdown()
 
 
+def check_diagnostic_versions(exe, fixtures, fail):
+    """Check every push, including intermediate replacements for a shared module."""
+    uri = uri_of(fixtures / "roots_lib.goose")
+    entries = [str(fixtures / f"roots_app{s}.goose") for s in ("", "2")]
+    prefix = "fn helperfn(x: i64) -> i64 { /* 🦆 */ x + "
+    good = "namespace roots_lib;\n" + prefix + "1 }\n"
+    bad = good.replace("1 }", "missing }")
+
+    def run(client, support, encoding):
+        caps = {"general": {"positionEncodings": [encoding]}}
+        if support is not None:
+            caps["textDocument"] = {"publishDiagnostics": {"versionSupport": support}}
+        client.request("initialize", {"capabilities": caps, "initializationOptions": {"entryFiles": entries}})
+        client.send("initialized", {}, request=False)
+
+        def width(s):
+            return len(s.encode()) if encoding == "utf-8" else len(s.encode("utf-16-le")) // 2
+
+        column = width(prefix)
+        offset = 0
+
+        def check(version, expected, *, interrupted=None):
+            nonlocal offset
+            # The request settles all dirty roots. A fast server can have
+            # published the interrupted edit before seeing its replacement.
+            client.request("workspace/symbol", {"query": "finish"})
+            updates = client.diagnostics_since(offset, uri)
+            offset = len(client.pending)
+            if not updates:
+                fail(f"no diagnostics for version {version}", updates)
+            for i, params in enumerate(updates):
+                want = expected
+                if interrupted is not None and params.get("version") == interrupted and i + 1 < len(updates):
+                    want = "missing"
+                elif support is True and version is not None:
+                    if params.get("version") != version:
+                        fail(f"expected diagnostics version {version}", updates)
+                elif "version" in params:
+                    fail("unexpected diagnostics version", params)
+                errors = params["diagnostics"]
+                if len(errors) != int(bool(want)):
+                    fail(f"expected {want or 'a clear'} for version {version}", updates)
+                if want == "missing" and ("missing" not in errors[0]["message"] or
+                                          errors[0]["range"]["start"] != {"line": 1, "character": column}):
+                    fail(f"wrong {encoding} diagnostic for version {version}", params)
+
+        def edit(version, text, *, opening=False, span=None):
+            doc = {"uri": uri, "version": version}
+            if opening:
+                doc.update(languageId="goose", text=text)
+                client.send("textDocument/didOpen", {"textDocument": doc}, request=False)
+            else:
+                change = {"text": text}
+                if span:
+                    change["range"] = {"start": {"line": 1, "character": column},
+                                       "end": {"line": 1, "character": column + span}}
+                client.send("textDocument/didChange", {"textDocument": doc, "contentChanges": [change]}, request=False)
+
+        check(None, "disk")
+        edit(0, good, opening=True)
+        check(0, "")
+        edit(3, "missing", span=1)
+        check(3, "missing")
+        edit(7, "1", span=len("missing"))
+        check(7, "")
+        if support is True:
+            edit(8, bad)
+            edit(42, good)
+            check(42, "", interrupted=8)
+            client.send("textDocument/didClose", {"textDocument": {"uri": uri}}, request=False)
+            check(None, "disk")
+            edit(0, bad, opening=True)
+            check(0, "missing")
+            edit(2**31 - 1, good)
+            check(2**31 - 1, "")
+            client.send("textDocument/didClose", {"textDocument": {"uri": uri}}, request=False)
+            check(None, "disk")
+            edit(-2**31, bad, opening=True)
+            check(-2**31, "missing")
+            for invalid in (True, 2**31, -2**31 - 1, 1.0, 1.5, None):
+                edit(invalid, good)
+                check(None, "")
+
+            # An explicit BOM counts in both the error range and the
+            # instantiation site even though the parser strips it.
+            app = uri_of(Path(entries[0]))
+            source = "\ufefffn f(x: i64) -> i64 { /* 🦆 */ x + missing } fn main() { print(f(12)); }"
+            client.send("textDocument/didOpen", {"textDocument": {
+                "uri": app, "languageId": "goose", "version": 1, "text": source}}, request=False)
+            client.request("workspace/symbol", {"query": "finish"})
+            updates = client.diagnostics_since(offset, app)
+            if not updates:
+                fail("no diagnostics for open file with BOM", updates)
+
+            def span(token, length):
+                start = width(source[:source.index(token)])
+                return {"start": {"line": 0, "character": start}, "end": {"line": 0, "character": start + length}}
+
+            for params in updates:
+                diag, = params["diagnostics"]
+                related = [r["location"] for r in diag["relatedInformation"]]
+                if (params.get("version") != 1 or diag["range"] != span("missing", 7) or
+                        {"uri": app, "range": span("f(12)", 1)} not in related):
+                    fail(f"incorrect {encoding} range after a BOM", params)
+        client.shutdown()
+
+    for support, encoding in ((True, "utf-16"), (True, "utf-8"), (False, "utf-16"), (None, "utf-16")):
+        with closing(Client(exe, fixtures)) as client:
+            run(client, support, encoding)
+
+
 def check_position_encodings(exe, fixtures, fail):
     """Position encodings (docs/design/language_server.md §10): a client
     offering UTF-8 gets byte columns, and one that does not, UTF-16 units,
@@ -1252,3 +1380,13 @@ def check_position_encodings(exe, fixtures, fail):
         with closing(Client(exe, fixtures)) as client:
             check_offer(client, offered, want)
             client.shutdown()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Exercise the language server over stdio.")
+    parser.add_argument("--exe", type=Path, required=True)
+    exe = parser.parse_args().exe.resolve()
+    with TemporaryDirectory() as tmp:
+        os.environ["GOOSE_HOME"] = os.environ["SUNBIT_HOME"] = str(Path(tmp) / "cache")
+        check_lsp_protocol(exe, Path(tmp))
+    print("Language server protocol checks passed")

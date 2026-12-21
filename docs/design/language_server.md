@@ -237,7 +237,7 @@ settings through the protocol). There are four files:
 | File | Holds |
 |---|---|
 | `lsp_rpc.h` | The transport: `Content-Length` framing on stdin/stdout (both in binary mode), a JSON writer beside `json.h`'s reader, request ids, `$/cancelRequest`, the reader thread and the message queue |
-| `lsp_workspace.h` | `Overlay` (open documents: path, text, version), `Root` (an entry file, its latest `Analysis`, its import set), root selection from the configuration and the open documents, `workspace/didChangeWatchedFiles`, scheduling: the debounce, the cancel flag, running an analysis on the compiler stack |
+| `lsp_workspace.h` | `Document` (path, text, local revision and optional client version), `Root` (an entry file, its latest `Analysis`, its import set), root selection from the configuration and the open documents, `workspace/didChangeWatchedFiles`, scheduling: the debounce, the cancel flag, running an analysis on the compiler stack |
 | `lsp_analysis.h` | `Analysis`: the `Ast`, the diagnostics per file, and the indexes built once after the check: nodes per file sorted by offset, source node to clones, declarations with their positions; the queries `NodeAt`, `DeclOf`, `TypeOf`, `ReferencesTo`, `ScopeAt` |
 | `lsp_features.h` | One handler per request, mapping queries to protocol structures: hover, definition, references, rename, call hierarchy, document and workspace symbols, completion, signature help, semantic tokens, inlay hints, folding and selection ranges, code lens |
 
@@ -291,8 +291,52 @@ show is affordable (parsing is a tenth of a check).
 walking the line, counting UTF-16 units; the reverse walk makes ranges.
 For a client that negotiated UTF-8 the column already is the byte.
 `LoadSource` strips a byte-order mark, and the server strips it from an
-overlay text too, so offsets agree with the editor's, which never shows
-the mark.
+overlay text too. If the editor sends an explicit mark, diagnostic ranges
+on the first line count it as three UTF-8 bytes or one UTF-16 unit. This
+also applies to related locations.
+
+### Diagnostic versions
+
+[SUNB-134](https://multica.ai/sunbit/issues/01a2932e-5094-7919-b3df-9a2419867ed8)
+keeps the [LSP 3.17 push protocol](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/language/publishDiagnostics.md).
+Each notification replaces the diagnostics for one URI. An empty array
+clears them. Clients that send
+`capabilities.textDocument.publishDiagnostics.versionSupport: true` get
+the version of the analyzed buffer on both errors and clears. Other clients
+keep the existing message format. No editor configuration change is required.
+
+The workspace assigns a fresh internal revision on open and after each
+batch of edits. This distinguishes two buffers even if the editor reuses
+a number after closing a file. The optional wire version is the editor's
+signed 32-bit integer, including zero. Gaps are allowed. Missing or invalid
+versions leave that revision unversioned. A cancelled analysis commits
+neither diagnostics nor new project entry and vendor paths.
+
+Each root records which open buffers the compiler read, including imports
+and `bit.project`. A corrected manifest needs an explicit empty report
+because it has no source index. Disk reads, including `bit.lock` and
+verified vendor files, carry no editor version. When a root goes away, a
+clear with no remaining report also has no version.
+
+Before merging reports the workspace removes redundant standalone roots.
+If a previous contributor is still dirty, the update waits until it settles
+or drops the file. This can delay a shared file's results by the slowest
+contributing root. It prevents an old error from flashing back during an
+edit. A merged result has a version only when all contributors used the
+same buffer revision.
+
+[rust-analyzer 2025-05-26](https://github.com/rust-lang/rust-analyzer/blob/2025-05-26/crates/rust-analyzer/src/main_loop.rs#L452-L460)
+looks up an in-memory version by URI.
+[gopls v0.19.1](https://github.com/golang/tools/blob/gopls/v0.19.1/gopls/internal/server/diagnostics.go#L813-L846)
+deduplicates across views and omits its disk sentinel of zero. Sunbit
+allows an editor version of zero and retains the revision alongside each
+root's report, since the same URI can also be read from disk. The
+[snapshot and cancellation approach](https://rust-analyzer.github.io/blog/2020/07/20/three-architectures-for-responsive-ide.html)
+fits the existing serialized worker. The finer-grained type checking in
+[Incremental Bidirectional Typing via Order Maintenance, OOPSLA 2025](https://web.eecs.umich.edu/~comar/papers/2025-incremental-typing-oopsla/)
+addresses recomputation cost. Version attribution works with the existing
+whole-root checker. The [protocol tests](../testing.md#language-server-protocol-checks)
+inspect intermediate notifications as well as the final list.
 
 ## 5. Compiler additions
 

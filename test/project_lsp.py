@@ -308,13 +308,23 @@ def check_trial_diagnostics(bit, work):
             version = versions[file] = versions.get(file, 0) + 1
             if version == 1:
                 client.send("textDocument/didOpen", {"textDocument": {
-                    "uri": uri, "languageId": "goose", "version": version, "text": text}}, request=False)
+                    "uri": uri, "languageId": "json" if file == lockfile else "goose",
+                    "version": version, "text": text}}, request=False)
             else:
                 client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
                             "contentChanges": [{"text": text}]}, request=False)
 
-        def published(file):
+        def published(file, *, fresh=False):
+            offset = len(client.pending)
             client.request("workspace/symbol", {"query": "finish"})
+            if fresh:
+                updates = client.diagnostics_since(offset, uri_of(file))
+                assert updates, (file, versions)
+                for params in updates:
+                    if file == lockfile or file not in versions:
+                        assert "version" not in params, params
+                    else:
+                        assert params.get("version") == versions[file], (versions[file], params)
             return client.published.get(uri_of(file).lower(), [])
 
         def span(text, token, line):
@@ -326,7 +336,7 @@ def check_trial_diagnostics(bit, work):
                     {"line": line - 1, "character": width(prefix + token)})
 
         try:
-            caps = {"textDocument": {"publishDiagnostics": {"relatedInformation": True}}}
+            caps = {"textDocument": {"publishDiagnostics": {"relatedInformation": True, "versionSupport": True}}}
             if encoding == "utf-8":
                 caps["general"] = {"positionEncodings": ["utf-8"]}
             init = client.request("initialize", {"capabilities": caps,
@@ -352,7 +362,7 @@ def check_trial_diagnostics(bit, work):
                 (entry, imported, "import oracle;", 1, "test-only package oracle cannot be imported by the application"),
             ):
                 edit(file, text)
-                ls, = [d for d in published(file) if label in d["message"]]
+                ls, = [d for d in published(file, fresh=True) if label in d["message"]]
                 cli()  # The unsaved edit has not changed the compiler's disk input.
                 file.write_text(text, encoding="utf-8")
                 item, = [d for d in cli(1) if label in d["message"]]
@@ -374,7 +384,7 @@ def check_trial_diagnostics(bit, work):
                         assert (note["line"], note["col"]) == (n, byte) and Path(note["file"]).resolve() == file, note
                         assert loc == {"uri": uri_of(file), "range": {"start": begin, "end": finish}}, loc
                 edit(file, normal[file])
-                assert not published(file)
+                assert not published(file, fresh=True)
                 file.write_text(normal[file], encoding="utf-8")
                 cli()
 
@@ -384,7 +394,7 @@ def check_trial_diagnostics(bit, work):
                 prefix = "/* 中🪴 */ "
                 body = bom + prefix + "unknown_option =\n  1;\n" + normal[manifest]
                 edit(manifest, body)
-                diag, = published(manifest)
+                diag, = published(manifest, fresh=True)
                 cli()
                 manifest.write_text(body, encoding="utf-8")
                 err, = cli(1)
@@ -396,22 +406,45 @@ def check_trial_diagnostics(bit, work):
                     1, col, 1, col + len(key)), err
                 assert diag["range"] == {"start": start, "end": end}, diag
                 edit(manifest, normal[manifest])
-                assert not published(manifest)
+                assert not published(manifest, fresh=True)
                 manifest.write_text(normal[manifest], encoding="utf-8")
                 cli()
 
+            # Closing discards a bad manifest overlay. Its disk-based clear
+            # has no version, and on reopening the editor can start at 1.
+            broken = normal[manifest].replace("format = 3", "format = 99")
+            edit(manifest, broken)
+            assert published(manifest, fresh=True)
+            client.send("textDocument/didClose", {"textDocument": {"uri": uri_of(manifest)}}, request=False)
+            del versions[manifest]
+            assert not published(manifest, fresh=True)
+            edit(manifest, broken)
+            assert published(manifest, fresh=True)
+            # When the project takes its entry back from a temporary
+            # standalone root, even the first push must drop its import errors.
+            offset = len(client.pending)
+            edit(manifest, normal[manifest])
+            assert not published(manifest, fresh=True)
+            updates = client.diagnostics_since(offset, uri_of(entry))
+            assert updates and all(not p["diagnostics"] and p.get("version") == versions[entry]
+                                   for p in updates), updates
+
+            # The lock is read only from disk. Even with an open editor
+            # buffer, errors and clears must not claim its version.
+            edit(lockfile, "{}")
+            assert not published(lockfile)
             # The graph can also become stale after sources have been parsed.
             # Its diagnostic must not be published on the first parsed file.
             smaller = "fn main() {}\n"
             edit(entry, smaller)
-            ls, = published(lockfile)
+            ls, = published(lockfile, fresh=True)
             assert not published(entry) and "reachable packages" in ls["message"], ls
             entry.write_text(smaller, encoding="utf-8")
             err, = cli(1)
             assert Path(err["file"]).resolve() == lockfile and message(err) == message(ls), err
             entry.write_text(normal[entry], encoding="utf-8")
             edit(entry, normal[entry])
-            assert not published(lockfile)
+            assert not published(lockfile, fresh=True)
             cli()
 
             # A manifest overlay invalidates the saved lock; diagnostics belong
@@ -419,7 +452,7 @@ def check_trial_diagnostics(bit, work):
             # the manifest makes the same error visible to the CLI.
             renamed = normal[manifest].replace('"bytecount"', '"renamed"')
             edit(manifest, renamed)
-            ls, = published(lockfile)
+            ls, = published(lockfile, fresh=True)
             assert not published(manifest) and not published(entry)
             cli()
             manifest.write_text(renamed, encoding="utf-8")
@@ -432,7 +465,7 @@ def check_trial_diagnostics(bit, work):
                 client.send("workspace/didChangeWatchedFiles", {"changes": [
                     {"uri": uri_of(lockfile), "type": kind}]}, request=False)
             lock_changed()
-            assert not published(lockfile)
+            assert not published(lockfile, fresh=True)
             cli()
             manifest.write_text(normal[manifest], encoding="utf-8")
             edit(manifest, normal[manifest])
@@ -449,7 +482,7 @@ def check_trial_diagnostics(bit, work):
                     lockfile.write_text("{}", encoding="utf-8")
                 lock_changed(3 if missing else 2)
                 target, other = (manifest, lockfile) if missing else (lockfile, manifest)
-                ls, = published(target)
+                ls, = published(target, fresh=True)
                 err, = cli(1)
                 assert not published(other) and message(err) == message(ls), ls
                 assert Path(err["file"]).resolve() == target and "line" not in err, err

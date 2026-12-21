@@ -18,9 +18,17 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
                   ProjectInputs *inputs = nullptr);
 int RunOnCompilerStack(const function<int()> &fn);
 
+// The client can restart its numbering after a close. Only the local
+// revision identifies a particular buffer across all roots (zero for disk).
+struct DocumentStamp {
+    uint64_t revision = 0;
+    optional<int> version;
+};
+
 struct Document {
     string path;        // Canonical.
     string text;
+    DocumentStamp stamp;
 };
 
 // A diagnostic as the protocol's JSON. Its key, the range, severity and
@@ -31,6 +39,11 @@ struct PublishedDiagnostic {
     string json;
     size_t keylen = 0;
     string_view Key() const { return string_view(json).substr(0, keylen); }
+};
+
+struct FileDiagnostics {
+    DocumentStamp stamp;
+    vector<PublishedDiagnostic> items;
 };
 
 struct Root {
@@ -46,7 +59,7 @@ struct Root {
     set<string> files;              // Keys of the files the latest attempt reached.
     // The diagnostics the latest attempt gave each file it reached, by
     // URI, an empty list for one it found none in.
-    map<string, vector<PublishedDiagnostic>> published;
+    map<string, FileDiagnostics> published;
     bool dirty = true;
     chrono::steady_clock::time_point due;
 
@@ -64,6 +77,8 @@ struct Workspace {
     string startup_stdlib;
     vector<string> stdlibdirs;
     map<string, Document> open;     // By PathKey.
+    uint64_t revision = 0;
+    bool versionSupport = false;
     vector<unique_ptr<Root>> roots;
     map<string, string> manifests;  // Candidate manifest paths in explicitly selected folders.
     string vendored;                // Resolve anew against each workspace manifest.
@@ -185,13 +200,16 @@ struct Workspace {
 
     // A root goes; the files it reached keep the diagnostics the other
     // roots reaching them gave.
-    void RemoveRoot(Root *root) {
+    void RemoveRoot(Root *root, set<string> *affected = nullptr) {
         auto it = find_if(roots.begin(), roots.end(), [&](const unique_ptr<Root> &r) { return r.get() == root; });
         if (it == roots.end()) return;
         auto gone = std::move(*it);
         roots.erase(it);
         Reap(std::move(gone->analysis));
-        for (auto &[uri, diags] : gone->published) PublishDiagnostics(uri);
+        for (auto &[uri, diags] : gone->published) {
+            if (affected) affected->insert(uri);
+            else PublishDiagnostics(uri);
+        }
     }
 
     bool Reached(const string &key) const {
@@ -246,17 +264,20 @@ struct Workspace {
     // then checked as part of that program; where a root no longer
     // configured is open, it stays as an open file's root, else it goes.
     // An open file that only the roots gone reached gets a root again.
-    void PruneUnreached() {
+    void PruneUnreached(set<string> affected = {}) {
         for (size_t i = 0; i < roots.size();) {
             auto &r = *roots[i];
             auto reached = false;
             for (auto &o : roots) if (o.get() != &r && o->Reaches(r.key)) reached = true;
             if (!r.project && ((!r.configured && !open.count(r.key)) ||
                 (r.testmanifest.empty() && (IsProjectEntry(r.key) || (!r.configured && reached)))))
-                RemoveRoot(&r);
+                RemoveRoot(&r, &affected);
             else i++;
         }
         RootOpenFiles();
+        // A repaired project can take its entry back from a temporary
+        // standalone root. Retire that root before merging its old errors.
+        for (auto &uri : affected) PublishDiagnostics(uri);
     }
 
     void Dirty(Root &r, int delayms) {
@@ -285,10 +306,10 @@ struct Workspace {
         RootOpenFiles();
     }
 
-    void Open(const string &uri, const string &text) {
+    void Open(const string &uri, const string &text, optional<int> version) {
         auto path = PathOfUri(uri);
         auto key = PathKey(path);
-        open[key] = Document { CanonicalPath(path), text };
+        open[key] = Document { CanonicalPath(path), text, { ++revision, version } };
         Touch(key);
     }
 
@@ -313,18 +334,22 @@ struct Workspace {
     // text (textDocumentSync Full, and a client that batches a save behind
     // its edits), so that a client sending fragments never reads as the
     // whole file.
-    void ChangeEdits(const string &uri, const Json &changes) {
+    void ChangeEdits(const string &uri, const Json &changes, optional<int> version) {
         if (changes.kind != Json::ARRAY || changes.arr.empty()) return;
         auto key = PathKey(PathOfUri(uri));
         auto it = open.find(key);
         if (it == open.end()) return;
+        bool edited = false;
         for (auto &c : changes.arr) {
-            if (c.kind != Json::OBJECT) continue;
+            if (c.kind != Json::OBJECT || !c.Get("text") || c.Get("text")->kind != Json::STRING) continue;
+            edited = true;
             if (auto r = c.Get("range"); r && r->kind == Json::OBJECT)
                 it->second.text = Splice(it->second.text, *r, JsonStr(c.Get("text")));
             else
                 it->second.text = JsonStr(c.Get("text"));
         }
+        if (!edited) return;
+        it->second.stamp = { ++revision, version };
         Touch(key);
     }
 
@@ -389,22 +414,29 @@ struct Workspace {
         ast.cancel = cancellable ? &rpc.cancel : nullptr;
         ast.exemplars = true;
         ast.sink = [&](const Diagnostic &d) { an->diags.push_back(d); };
-        SourceProvider sources = [&](const string &path) { return TextOf(path); };
+        // Only buffers consulted by this analysis can supply a version.
+        // In particular the lock and verified vendor files bypass overlays.
+        map<string, DocumentStamp> overlays;
+        SourceProvider sources = [&](const string &path) -> const string * {
+            auto it = open.find(PathKey(path));
+            if (it == open.end()) return nullptr;
+            overlays.emplace(it->first, it->second.stamp);
+            return &it->second.text;
+        };
+        string entrykey, vendorkey;
         try {
             RunOnCompilerStack([&]() -> int {
                 // The parser and the checker go on past the errors they
                 // recover from, which the sink collects; the passes after
                 // the check want a program without any.
                 if (r.UsesProjectLock()) {
-                    if (r.project) r.entrykey.clear();
-                    r.vendorkey.clear();
                     auto project = ReadProject(r.project ? r.path : r.testmanifest, sources);
-                    if (r.project) r.entrykey = PathKey(project.entry);
+                    if (r.project) entrykey = PathKey(project.entry);
                     ProjectResolution resolution(project, r.project ? ProjectResolution::UseLock : ProjectResolution::TestLock);
                     if (bad_vendor_option)
                         ProjectResolution::FileError(project.path, "vendored must be a boolean or a nonempty directory");
                     resolution.vendor.directory = VendorDirectory(project.path, vendored);
-                    if (!resolution.vendor.directory.empty()) r.vendorkey = PathKey(resolution.vendor.directory);
+                    if (!resolution.vendor.directory.empty()) vendorkey = PathKey(resolution.vendor.directory);
                     resolution.Read();
                     ParseProgram(ast, r.project ? project.entry : r.path, stdlibdirs, DirOf(exe), sources, &project, &resolution);
                     if (ast.errors.empty()) resolution.VerifyGraph();
@@ -440,13 +472,17 @@ struct Workspace {
         } catch (Cancelled &) {
             return;
         }
+        // An edit may arrive after the last compiler cancellation poll.
+        if (cancellable && rpc.cancel.load(memory_order_relaxed)) return;
+        r.entrykey = std::move(entrykey);
+        r.vendorkey = std::move(vendorkey);
         r.dirty = false;
         r.incomplete = std::any_of(an->diags.begin(), an->diags.end(),
                                    [](const Diagnostic &d) { return !d.warning; });
         r.files.clear();
         for (auto &[path, text] : ast.sources) r.files.insert(PathKey(path));
         if (!an->indexed) an->IndexFiles();
-        Publish(r, *an);
+        auto affected = UpdateDiagnostics(r, *an, overlays);
         if (r.UsesProjectLock() || an->parsed || !r.analysis) {
             if (!an->built) an->Build();
             Reap(std::move(r.analysis));
@@ -456,7 +492,7 @@ struct Workspace {
             // answering it, and asks again only when told to.
             for (auto &method : refreshes) Request(method);
         }
-        PruneUnreached();
+        PruneUnreached(std::move(affected));
     }
 
     // A request of the server's without parameters; the reply is ignored.
@@ -528,13 +564,14 @@ struct Workspace {
         j.EndObject();
     }
 
-    static PublishedDiagnostic RenderDiagnostic(const Diagnostic &d, const Analysis &an, int fileidx) {
+    static PublishedDiagnostic RenderDiagnostic(const Diagnostic &d, const Analysis &an, int fileidx,
+                                                const vector<size_t> &prefixes) {
         auto &files = an.files;
         JsonOut j;
         j.BeginObject();
         DiagLoc where = d.where;
         if (where.fileidx != fileidx) where = DiagLoc { fileidx, 1, 0, 0, 0 };
-        WriteRangeOf(j, where, files[(size_t)fileidx].text);
+        WriteRangeOf(j, where, files[(size_t)fileidx].text, prefixes[(size_t)fileidx]);
         j.Member("severity", (int64_t)(d.warning ? 2 : 1));
         j.Member("source", "goose");
         // The related lines at no known place stay part of the message.
@@ -557,7 +594,7 @@ struct Workspace {
             j.Key("location");
             j.BeginObject();
             j.Member("uri", files[(size_t)r.where.fileidx].uri);
-            WriteRangeOf(j, r.where, files[(size_t)r.where.fileidx].text);
+            WriteRangeOf(j, r.where, files[(size_t)r.where.fileidx].text, prefixes[(size_t)r.where.fileidx]);
             j.EndObject();
             j.Member("message", r.message);
             j.EndObject();
@@ -570,12 +607,12 @@ struct Workspace {
 
     // A diagnostic in a file outside the source index. File-wide errors
     // have no line to underline; the protocol still requires a range.
-    PublishedDiagnostic RenderUnindexed(const Diagnostic &d) {
+    PublishedDiagnostic RenderUnindexed(const Diagnostic &d, bool overlay = false) {
         JsonOut j;
         j.BeginObject();
         if (!d.externalfile.empty() && d.where.line > 0) {
             string disk;
-            auto text = TextOf(d.externalfile);
+            auto text = overlay ? TextOf(d.externalfile) : nullptr;
             if (!text) { LoadSource(d.externalfile, disk); text = &disk; }
             TextIndex index;
             // ReadProject strips a BOM before lexing. If the client included
@@ -603,6 +640,16 @@ struct Workspace {
     // they report alike once, and an empty list, so the editor drops the
     // ones before, where they give none or no root reaches the file.
     void PublishDiagnostics(const string &uri) {
+        // A shared file gets a single replacement once all previous
+        // contributors have settled or dropped it. Never relabel another
+        // root's old errors with the first root's new version.
+        vector<const FileDiagnostics *> reports;
+        for (auto &r : roots) {
+            auto it = r->published.find(uri);
+            if (it == r->published.end()) continue;
+            if (r->dirty) return;
+            reports.push_back(&it->second);
+        }
         JsonOut j;
         j.BeginObject();
         j.Member("jsonrpc", "2.0");
@@ -610,13 +657,19 @@ struct Workspace {
         j.Key("params");
         j.BeginObject();
         j.Member("uri", uri);
+        if (versionSupport && !reports.empty()) {
+            auto &stamp = reports.front()->stamp;
+            if (stamp.version && all_of(reports.begin(), reports.end(), [&](auto report) {
+                    return report->stamp.revision == stamp.revision;
+                }))
+                j.Member("version", *stamp.version);
+        }
         j.Key("diagnostics");
         j.BeginArray();
         set<string_view> seen;
-        for (auto &r : roots)
-            if (auto it = r->published.find(uri); it != r->published.end())
-                for (auto &d : it->second)
-                    if (seen.insert(d.Key()).second) j.Raw(d.json);
+        for (auto report : reports)
+            for (auto &d : report->items)
+                if (seen.insert(d.Key()).second) j.Raw(d.json);
         j.EndArray();
         j.EndObject();
         j.EndObject();
@@ -629,30 +682,50 @@ struct Workspace {
     // a file (UriOfPath), whatever spelling the editor opened it by. A
     // diagnostic at no place in the program (a file that cannot be opened)
     // is reported at the root file's first line.
-    void Publish(Root &r, const Analysis &an) {
+    set<string> UpdateDiagnostics(Root &r, const Analysis &an, const map<string, DocumentStamp> &overlays) {
         auto &ast = *an.ast;
         map<int, vector<const Diagnostic *>> perfile;
         vector<const Diagnostic *> nowhere;
-        map<string, vector<PublishedDiagnostic>> published;
+        map<string, FileDiagnostics> published;
+        // A corrected manifest has no AST source. Keep its empty report
+        // tied to the buffer that cleared its previous errors.
+        if (r.UsesProjectLock()) {
+            auto &manifest = r.project ? r.path : r.testmanifest;
+            if (auto it = overlays.find(PathKey(manifest)); it != overlays.end())
+                published[UriOfPath(manifest)].stamp = it->second;
+        }
         for (auto &d : an.diags) {
             if (!d.externalfile.empty()) {
-                published[UriOfPath(d.externalfile)].push_back(RenderUnindexed(d));
+                auto &report = published[UriOfPath(d.externalfile)];
+                report.items.push_back(RenderUnindexed(d, report.stamp.revision != 0));
             } else if (d.where.fileidx >= 0 && d.where.fileidx < (int)ast.sources.size() && d.where.line > 0)
                 perfile[d.where.fileidx].push_back(&d);
             else nowhere.push_back(&d);
         }
+        // The parser strips a BOM. An editor that sent it still counts
+        // it on line zero, including in locations in other source files.
+        vector<size_t> prefixes(an.files.size());
+        for (auto &[key, stamp] : overlays) {
+            auto i = an.FileOf(key);
+            if (i < 0) continue;
+            published[an.files[(size_t)i].uri].stamp = stamp;
+            auto &text = open.at(key).text;
+            if (text.starts_with("\xEF\xBB\xBF")) prefixes[(size_t)i] = ProtocolCol(text, 3);
+        }
         for (size_t i = 0; i < ast.sources.size(); i++) {
-            auto &diags = published[an.files[i].uri];
-            for (auto d : perfile[(int)i]) diags.push_back(RenderDiagnostic(*d, an, (int)i));
-            if (i == 0) for (auto d : nowhere) diags.push_back(RenderDiagnostic(*d, an, 0));
+            auto &diags = published[an.files[i].uri].items;
+            for (auto d : perfile[(int)i]) diags.push_back(RenderDiagnostic(*d, an, (int)i, prefixes));
+            if (i == 0) for (auto d : nowhere) diags.push_back(RenderDiagnostic(*d, an, 0, prefixes));
         }
         if (ast.sources.empty() && !nowhere.empty()) {
-            auto &diags = published[UriOfPath(r.path)];
+            auto &diags = published[UriOfPath(r.path)].items;
             for (auto d : nowhere) diags.push_back(RenderUnindexed(*d));
         }
+        set<string> affected;
+        for (auto &[uri, diags] : r.published) affected.insert(uri);
+        for (auto &[uri, diags] : published) affected.insert(uri);
         swap(r.published, published);
-        for (auto &[uri, diags] : r.published) PublishDiagnostics(uri);
-        for (auto &[uri, diags] : published) if (!r.published.count(uri)) PublishDiagnostics(uri);
+        return affected;
     }
 };
 

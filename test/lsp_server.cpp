@@ -96,6 +96,26 @@ int main(int argc, char **argv) {
         const string before = "fn a() -> i64 { 1 }\nfn b() -> i64 { 2 }\nfn caller() -> i64 { a() }\n";
         const string after = "fn a() -> i64 { 1 }\nfn b() -> i64 { 2 }\nfn caller() -> i64 { b() }\n";
         int failures = 0;
+        // Cancel between edits deterministically, without relying on the
+        // transport thread or the time taken to compile a particular file.
+        {
+            Server server(ExePath(argv[0]), argv[1]);
+            Handle(server, "initialize", R"({"capabilities":{"textDocument":{"publishDiagnostics":{"versionSupport":true}}}})");
+            Handle(server, "textDocument/didOpen", DocumentParams(uri, "fn main() { missing(); }"), false);
+            server.ws.Settle();
+            auto root = server.ws.FindRoot(PathKey(argv[2]));
+            Require(root && root->published.at(uri).stamp.version == 1 &&
+                    !root->published.at(uri).items.empty(), "missing first diagnostics");
+            Handle(server, "textDocument/didChange", DocumentParams(uri, "fn main() {}", true), false);
+            server.rpc.cancel = true;
+            server.ws.Analyze(*root);
+            Require(root->dirty && root->published.at(uri).stamp.version == 1 &&
+                    !root->published.at(uri).items.empty(), "cancelled edit replaced diagnostics");
+            server.rpc.cancel = false;
+            server.ws.Settle();
+            Require(!root->dirty && root->published.at(uri).stamp.version == 2 &&
+                    root->published.at(uri).items.empty(), "settled edit did not clear diagnostics");
+        }
         // Each query must settle on its own, including a newly added caller.
         for (int first = 0; first < 3; first++) {
             Server server(ExePath(argv[0]), argv[1]);
