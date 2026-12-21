@@ -2640,7 +2640,11 @@ def main():
         code, out, err = tc.run_capture([bit, "init", "--help"])
         checks.append(("bit init help", code == 0 and out.startswith("usage: bit init [DIRECTORY]") and
                        all(flag in out for flag in init_options), out + err))
-        bit_only = project_options | init_options | {"--recover"}
+        code, out, err = tc.run_capture([bit, "dev", "--help"])
+        checks.append(("bit dev help", code == 0 and out.startswith("usage: bit dev") and
+                       all(flag in out for flag in project_options | {"--test", "--check", "--offline"}),
+                       out + err))
+        bit_only = project_options | init_options | {"--recover", "--test"}
         checks.append(("goose file-mode help", all(flag not in pages for flag in bit_only), ""))
         hidden = {"--compile-shader", "--shader-source"}
         options = set(re.findall(r'arg == "(-[^"]+)"',

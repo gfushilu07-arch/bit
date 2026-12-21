@@ -1,0 +1,31 @@
+{
+  "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+  "python": "3.10.12",
+  "version": "Sunbit snapshot-261b3e4-dev (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-261b3e4-dev, runtime fc8df77b0efe)",
+  "run": {
+    "edit": {
+      "detect_ns": 46732702,
+      "check_ns": 12809558,
+      "compile_startup_ns": 10615360,
+      "takeover_ns": 26838227
+    },
+    "repair": {
+      "detect_ns": 47400951,
+      "check_ns": 10992056,
+      "compile_startup_ns": 10594549,
+      "takeover_ns": 27200331
+    },
+    "interrupt_ns": 32646709
+  },
+  "blocked_interrupt_ns": 8056845,
+  "diagnostic_interrupt_ns": 32084167,
+  "test": {
+    "edit": {
+      "detect_ns": 41253045,
+      "check_ns": 6618087,
+      "compile_startup_ns": 17020904,
+      "takeover_ns": 33298549
+    },
+    "interrupt_ns": 32330030
+  }
+}

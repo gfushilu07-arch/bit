@@ -1,4 +1,4 @@
-"""Exercise bit dev --check against real project edits and redirected output."""
+"""Exercise bit dev against real project edits and redirected output."""
 import argparse
 from contextlib import contextmanager
 import os
@@ -10,9 +10,12 @@ from tempfile import TemporaryDirectory
 import time
 
 
-def replace(path, data):
+def replace(path, data, *, keep_time=False):
     tmp = path.with_name("." + path.name + ".tmp")
     tmp.write_bytes(data)
+    if keep_time:
+        before = path.stat()
+        os.utime(tmp, ns=(before.st_atime_ns, before.st_mtime_ns))
     deadline = time.monotonic() + 2
     while True:
         try:
@@ -26,14 +29,27 @@ def replace(path, data):
 
 
 @contextmanager
-def watch(bit, env, cwd, *args):
+def session(bit, env, cwd, *args):
     # Keep logs outside the project. Regular files cannot block the child
     # when stderr is busy, and expose a forgotten flush under redirection.
     out, err = cwd.parent / "out.log", cwd.parent / "err.log"
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     with out.open("wb") as stdout, err.open("wb") as stderr:
-        proc = subprocess.Popen([bit, "dev", "--check", *args], cwd=cwd, env=env,
+        proc = subprocess.Popen([bit, "dev", *args], cwd=cwd, env=env,
                                 stdout=stdout, stderr=stderr, creationflags=flags)
+    try:
+        yield proc, out, err
+        proc.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+        assert proc.wait(timeout=5) == 0, (args, proc.returncode, err.read_bytes()[-1500:])
+        assert b"bit dev: scans=" in err.read_bytes()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+@contextmanager
+def watch(bit, env, cwd, *args):
     offset = count = 0
 
     def expect(error=None, *, quiet=False, repair=None):
@@ -71,15 +87,43 @@ def watch(bit, env, cwd, *args):
             assert error in diagnostics[offset:], (error, diagnostics[offset:])
         offset = len(diagnostics)
 
-    try:
+    with session(bit, env, cwd, "--check", *args) as (proc, out, err):
         yield expect
-        proc.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
-        assert proc.wait(timeout=5) == 0, (args, proc.returncode, err.read_bytes()[-1500:])
-        assert b"bit dev: scans=" in err.read_bytes()[offset:]
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=5)
+
+
+@contextmanager
+def execute(bit, env, cwd, *args, timeout=15):
+    # Controller events go to stderr. Only the child's output goes to stdout.
+    out_offset = err_offset = 0
+
+    def expect(code=0, output=(), diagnostic=b"", *, quiet=False):
+        nonlocal out_offset, err_offset
+        deadline = time.monotonic() + (0.4 if quiet else timeout)
+        done = b"bit dev: failed" if code is None else f"bit dev: exited {code}".encode()
+        while True:
+            new_err = err.read_bytes()[err_offset:]
+            new_out = out.read_bytes()[out_offset:]
+            if proc.poll() is not None:
+                raise AssertionError((args, proc.returncode, new_out, new_err))
+            if quiet:
+                assert not new_err and not new_out, (new_out, new_err)
+                if time.monotonic() >= deadline:
+                    return
+            elif done in new_err.splitlines():
+                stage = b"bit dev: testing" if "--test" in args else b"bit dev: running"
+                events = [line for line in new_err.splitlines() if line.startswith(b"bit dev: ")]
+                expected = [b"bit dev: checking", done] if code is None else [b"bit dev: checking", stage, done]
+                assert events == expected, new_err
+                assert diagnostic in new_err and new_out.splitlines() == list(output), (new_out, new_err)
+                out_offset += len(new_out)
+                err_offset += len(new_err)
+                return
+            elif time.monotonic() >= deadline:
+                raise AssertionError((args, done, new_out, new_err))
+            time.sleep(0.01)
+
+    with session(bit, env, cwd, *args) as (proc, out, err):
+        yield expect
 
 
 def check(bit, work):
@@ -95,9 +139,11 @@ def check(bit, work):
     run("init", "--with-tests", app, cwd=work)
     help_text = run("dev", "--help")
     assert run("help", "dev") == help_text
-    for flag in ("--check", "--project", "--locked", "--offline", "--vendored"):
+    for flag in ("--check", "--test", "--project", "--locked", "--offline", "--vendored"):
         assert flag.encode() in help_text, flag
-    for options in ((), ("--run",), ("--check", "--project"), ("--check", "--vendored="),
+    for options in (("--check", "--test"), ("--test", "--check"), ("--test", "--test"),
+                    ("--test", "--"), ("--test", "--timeout-ms", "50"), ("--run",),
+                    ("--check", "--project"), ("--check", "--vendored="),
                     ("--check", "main.goose"), ("--check", "--unknown"), ("--check", "--check"),
                     ("--check", "--offline", "--offline"), ("--check", "--"), ("--check", "--locked", "--locked")):
         run("dev", *options, code=1)
@@ -238,6 +284,105 @@ def check(bit, work):
                     saved.rename(target)
                     expect()
 
+    # A short-lived application must run only once per save, even on a
+    # runtime failure. The ordinary command remains a one-shot invocation.
+    client = work / "运行 app"
+    run("init", client, cwd=work)
+    (client / "marker").touch()
+    entry = client / "main.goose"
+    source = b'''import os;
+fn main() {
+    assert(file_exists("marker"));
+    for arg in args()[1..] { print(arg); }
+    write_stderr("from app\\n");
+    print("version 1");
+}
+'''
+    entry.write_bytes(source)
+    lock = client / "bit.lock"
+    original, stamp = lock.read_bytes(), lock.stat().st_mtime_ns
+    with execute(bit, env, client) as expect:
+        expect(0, [b"version 1"], b"from app")
+        replace(entry, b"fn main() { assert(false); }\n")
+        expect(1, [], b"assert failed")
+        expect(quiet=True)
+        replace(entry, b"fn main() { missing_function(); }\n")
+        expect(None, [], b"missing_function")
+        expect(quiet=True)
+        replace(entry, source.replace(b"version 1", b"version 2"))
+        expect(0, [b"version 2"], b"from app")
+
+    params = ("中文 参数", "--offline", "x y")
+    output = [arg.encode() for arg in params] + [b"version 1"]
+    replace(entry, source.replace(b"\n}", b"\n    exit(9);\n}"))
+    assert run("run", "--locked", "--offline", "--", *params, cwd=client, code=9).splitlines() == output
+    run("vendor", "--locked", "--offline", "--output", "local export", cwd=client)
+    selected = ("--project", client / "bit.project", "--offline", "--locked")
+    marker = client / "local export" / "FORMAT"
+    saved = marker.read_bytes()
+    with execute(bit, env, runner, *selected, "--vendored=local export", "--", *params) as expect:
+        expect(9, output, b"from app")
+        replace(marker, b"broken")
+        expect(None, [], b"vendor")
+        replace(marker, saved)
+        expect(9, output)
+        expect(quiet=True)
+    assert lock.read_bytes() == original and lock.stat().st_mtime_ns == stamp
+
+    # Tests can be added to an empty project while watching. Their local
+    # modules and path dependencies are not reachable from main.goose.
+    run("init", "--lib", "oracle", cwd=work)
+    external = work / "oracle" / "oracle.goose"
+    run("add", "oracle", "--test", "--path", "../oracle", "--offline", cwd=client)
+    original, stamp = lock.read_bytes(), lock.stat().st_mtime_ns
+    tests = client / "tests"
+    test, helper = tests / "sample_test.goose", tests / "helper.goose"
+    passed = [b"ok tests/sample_test.goose", b"1 passed, 0 failed"]
+    failed = [b"FAIL tests/sample_test.goose (exit 1)", b"0 passed, 1 failed"]
+    empty = [b"0 passed, 0 failed"]
+    with execute(bit, env, runner, "--test", *selected) as expect:
+        expect(0, empty)
+        tests.mkdir()
+        local = b"namespace helper;\nfn answer() -> i64 { return 42; }\n"
+        replace(helper, local)
+        replace(test, b"import oracle;\nimport .helper;\n"
+                      b"fn main() { assert(oracle::answer() == helper::answer()); }\n")
+        expect(0, passed)
+        replace(helper, local.replace(b"42", b"43"))
+        expect(1, failed, b"assert failed")
+        expect(quiet=True)
+        replace(external, external.read_bytes().replace(b"42", b"43"))
+        expect(0, passed)
+        assert run("test", *selected).splitlines() == passed
+        test.unlink()
+        expect(0, empty)
+        replace(helper, b"detached")
+        expect(quiet=True)
+    assert lock.read_bytes() == original and lock.stat().st_mtime_ns == stamp
+
+    # A restart must use the new native library even for a header-only
+    # change or a C source replaced with identical size and timestamps.
+    native = work / "native app"
+    run("init", native, cwd=work)
+    (native / "main.goose").write_bytes(b"extern fn value() -> i32; fn main() { print(value()); }\n")
+    (native / "main.build").write_bytes(b'c_sources = ["part.c"];\nc_headers = ["part.h"];\n')
+    header, impl = native / "part.h", native / "part.c"
+    header.write_bytes(b"#define BASE 1\n")
+    body = b'#include "part.h"\nint value(void) { return BASE + 0; }\n'
+    impl.write_bytes(body)
+    native_env = dict(env, SUNBIT_CACHE_DIR=str(work / "native cache"))
+    with execute(bit, native_env, native, timeout=60) as expect:
+        expect(0, [b"1"])
+        replace(header, b"#define BASE 2\n")
+        expect(0, [b"2"])
+        replace(impl, body.replace(b"+ 0", b"+ 1"), keep_time=True)
+        expect(0, [b"3"])
+        replace(header, b"#error broken_header\n")
+        expect(1, [], b"broken_header")
+        expect(quiet=True)
+        replace(header, b"#define BASE 3\n")
+        expect(0, [b"4"])
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -248,7 +393,7 @@ if __name__ == "__main__":
         # The test runner may have no console (CI). Deliver CTRL_BREAK only
         # to the watcher group in this controller's disposable console.
         result = subprocess.run([sys.executable, "-I", __file__, "--exe", args.exe, "--console"],
-                                creationflags=subprocess.CREATE_NEW_CONSOLE, capture_output=True, timeout=150)
+                                creationflags=subprocess.CREATE_NEW_CONSOLE, capture_output=True, timeout=450)
         assert result.returncode == 0, (result.stdout, result.stderr)
     else:
         with TemporaryDirectory(prefix="Sunbit dev ") as tmp:

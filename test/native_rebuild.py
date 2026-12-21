@@ -33,6 +33,8 @@ def check_native_rebuild(exe, base, *, jit):
         root = Path(tmp)
         env = dict(os.environ)
         env["GOOSE_HOME"] = str(root / "home")
+        env["SUNBIT_HOME"] = str(root / "home")
+        env.pop("SUNBIT_CACHE_DIR", None)
 
         def run(argv, cwd=root):
             r = subprocess.run([str(a) for a in argv], cwd=cwd, env=env, capture_output=True,

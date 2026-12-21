@@ -476,6 +476,23 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
     // another way is the same build.
     auto inputs = p.csources;
     inputs.push_back(ForwardSlashes(AbsolutePath(p.sidecar)));
+    // A watcher can see a byte change even if an editor preserves both
+    // length and mtime. The native cache must agree or the next JIT run
+    // will silently load the previous library. Locked checkouts are fixed.
+    auto fingerprint = [&] {
+        auto key = FilesHash(inputs);
+        if (sunbit_driver && p.cachekey.empty() && p.cmake_target.empty() && !b.opts.dryrun) {
+            auto include = [&](const string &path) {
+                optional<string> bytes;
+                ReadWatchFile(path, true, bytes);
+                Append(key, "\n", Hex8(path), " ", bytes ? Hex8(*bytes) : "unreadable");
+            };
+            for (const auto &path : p.csources) include(path);
+            for (const auto &path : p.cheaders) include(path);
+        }
+        return key;
+    };
+    auto inputkey = fingerprint();
     string sidecartext;
     LoadFile(p.sidecar, sidecartext);
     // The JIT library's symbol table names every extern fn, so a new one
@@ -485,7 +502,7 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
     for (auto &n : externs) Append(externtext, n, "\n");
     // The stamp: what the build was made from, then whether it holds the
     // JIT library besides everything an AOT build has.
-    auto made = cat(b.tc.id, "\n", FilesHash(inputs), "\n", Hex8(sidecartext), "\n",
+    auto made = cat(b.tc.id, "\n", inputkey, "\n", Hex8(sidecartext), "\n",
                     Hex8(externtext), "\n", Hex8(GooseHeader()), "\n");
     if (b.tc.style == "msvc") made += "utf8-rsp\n";  // Rebuild unmarked response files from older drivers.
     auto aotstamp = cat(made, "aot\n"), jitstamp = cat(made, "jit\n");
@@ -511,6 +528,10 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
                      cat("waiting for another goose building the package ", p.name, "'s C"));
         have = ReadStamp(stampfile);
         if (serves(have)) return true;
+        // The same paths are about to be overwritten. If this worker is
+        // stopped midway, reverting an edit cannot bless partial outputs.
+        if (sunbit_driver && !have.empty() && !WriteFileIfChanged(stampfile, "building\n"))
+            throw CompileError { cat("cannot invalidate ", stampfile) };
     }
     ProgressStep step(cat("building the package ", p.name, "'s C",
                           p.cmake_target.empty() ? "" : " with CMake"), !b.opts.dryrun);
@@ -576,7 +597,11 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
                           cat("building the package ", p.name, "'s library for the JIT")))
             return false;
     }
-    if (!b.opts.dryrun) WriteFileIfChanged(stampfile, wantjit ? jitstamp : aotstamp);
+    if (!b.opts.dryrun) {
+        if (sunbit_driver && p.cachekey.empty() && fingerprint() != inputkey)
+            throw CompileError { cat("native inputs changed while building ", p.name, ": retry") };
+        WriteFileIfChanged(stampfile, wantjit ? jitstamp : aotstamp);
+    }
     return true;
 }
 

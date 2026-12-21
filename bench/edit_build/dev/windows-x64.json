@@ -1,0 +1,31 @@
+{
+  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.13.15",
+  "version": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build sunb131-verify, runtime fc8df77b0efe)",
+  "run": {
+    "edit": {
+      "detect_ns": 52800700,
+      "check_ns": 10504200,
+      "compile_startup_ns": 20486300,
+      "takeover_ns": 61273200
+    },
+    "repair": {
+      "detect_ns": 52755800,
+      "check_ns": 16265900,
+      "compile_startup_ns": 21369700,
+      "takeover_ns": 77706500
+    },
+    "interrupt_ns": 18348300
+  },
+  "blocked_interrupt_ns": 64309700,
+  "diagnostic_interrupt_ns": 63623200,
+  "test": {
+    "edit": {
+      "detect_ns": 69193100,
+      "check_ns": 11367500,
+      "compile_startup_ns": 52481900,
+      "takeover_ns": 108815300
+    },
+    "interrupt_ns": 19386700
+  }
+}

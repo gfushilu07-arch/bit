@@ -235,17 +235,32 @@ with `--stacks` a check also reports the program's data stacks.
 ### bit dev
 
 ```sh
+bit dev
+bit dev --project hello/bit.project -- "first argument" "第二个参数"
+bit dev --test
 bit dev --check
 bit dev --check --project examples/logq/bit.project --locked --offline
 bit dev --check --vendored=local-export
 ```
 
 Sunbit checks the saved application immediately, then checks again after
-edits. Each check uses the same front end as `bit check`. No application or
-test runs. A missing project or a failed check keeps the watcher alive.
+edits. A missing project or a failed check keeps the watcher alive.
 The default manifest is `bit.project` in the current directory. Use
 `--project FILE` to select another manifest. Individual source arguments
 are invalid.
+
+| Command | After a successful check |
+| --- | --- |
+| `bit dev` | Start `bit run` in the directory containing the manifest. Pass program arguments after `--`. |
+| `bit dev --test` | Check all test roots first. If they pass, run the whole suite with `bit test` and its default JIT backend. Watch test discovery, local imports and test-only dependencies too. |
+| `bit dev --check` | Report the result without starting an application or test. |
+
+Use the first two modes only in a trusted project. Both run code on startup
+and after saves, with standard input closed. They stop the previous process
+tree **before** checking the next version. A server is offline during that
+interval and stays offline if compilation fails. An exit, crash or failed
+test waits for an edit. There is no retry timer. The test and check modes
+are mutually exclusive and take no program arguments.
 
 Both `--locked` and `--offline` are always in effect. The watcher never
 writes the lock or fetches packages. Run `bit lock` explicitly to adopt
@@ -264,17 +279,34 @@ so replacing a dependency drops its old files. Polling runs at roughly
 can produce one result. A save during a check can produce two results,
 with the last one reflecting the new contents.
 
-Build outputs, editor backups, unrelated projects, test files outside the
-application graph, the standard library and package caches are outside this
-watch set. For exports it tracks the root, `FORMAT` and the presence of
+Run and test modes also track local C sources and headers explicitly listed
+in a loaded `.build` file. They do not discover transitive C includes or
+CMake inputs. Only test mode enumerates `tests/*_test.goose`. Build outputs,
+editor backups, unrelated projects, the standard library and package caches
+are outside the watch set. For exports it tracks the root, `FORMAT` and the presence of
 `src` and `objects`, including replacement by symlinks. Restart after
 replacing the contents of an export in place.
 
-Standard output reports `bit dev: checking` followed by `bit dev: ok` or
-`bit dev: failed`. Diagnostics go to standard error. Ctrl-C lets the current
-check finish, prints [scan and CPU totals](../bench/edit_build/watch/README.md)
-on standard error and exits with status 0. Use `bit check` for a one-shot
-exit status in CI.
+In check mode, standard output reports `bit dev: checking` followed by
+`bit dev: ok` or `bit dev: failed`. Diagnostics go to standard error.
+Ctrl-C requests cancellation of the current check. Use `bit check` for
+a one-shot exit status in CI.
+
+In run and test modes, standard output belongs to the child. Standard
+error carries diagnostics and `bit dev:` messages. After `checking`,
+`failed` means the check or launch failed. `running` and `testing` announce
+an invocation. A server may still be compiling or binding its port.
+`exited N` reports the command's exit status, or 128 plus the signal
+number on POSIX.
+
+Press Ctrl-C to stop watching. Sunbit terminates the managed process
+group or Windows job, writes [scan and CPU totals](../bench/edit_build/watch/README.md)
+to standard error and exits with status 0. Forced termination can lose
+buffered output. Full or closed pipes can drop supervisor messages.
+On POSIX, an application that calls `process::run_managed` or starts
+`bit test --timeout-ms` creates another process group. Its descendants
+can outlive a restart or Ctrl-C. See the [cleanup limits](design/sunbit-dev.md)
+before using nested commands.
 
 ## 5. Options for run, build and check
 

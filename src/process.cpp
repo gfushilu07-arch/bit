@@ -26,6 +26,7 @@
     #include <dlfcn.h>
     #include <fcntl.h>
     #include <sys/file.h>
+    #include <poll.h>
     #include <sys/stat.h>
 #endif
 #include "process_group.h"
@@ -178,6 +179,62 @@ ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,
     result.timed_out = !done;
     if (done) result.code = code;
     return result;
+}
+
+struct WatchProcess::State {
+    gs_group group {};
+    bool active = false;
+    ~State() {
+        if (!active) return;
+        int code, sig;
+        gs_group_finish(&group, &code, &sig);
+    }
+};
+
+WatchProcess::WatchProcess() = default;
+WatchProcess::~WatchProcess() = default;
+
+void WatchProcess::Start(const vector<string> &argv, const string &cwd) {
+    assert(!state && !argv.empty());
+    vector<char *> args;
+    for (const auto &arg : argv) args.push_back(const_cast<char *>(arg.c_str()));
+    args.push_back(nullptr);
+    // No relay pipe. If a reader stalls, only the child blocks. The
+    // supervisor can still poll the project and dispose of the whole group.
+#ifdef _WIN32
+    auto out = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stdout)));
+    auto err = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stderr)));
+#else
+    int out = STDOUT_FILENO, err = STDERR_FILENO;
+#endif
+    auto next = make_unique<State>();
+    auto error = gs_group_start(&next->group, args.data(), cwd.c_str(), out, err);
+    if (error) throw CompileError { cat("cannot start ", argv.front(), " (error ", error, ")") };
+    next->active = true;
+    state = std::move(next);
+}
+
+optional<int> WatchProcess::Poll() {
+    if (!state) return nullopt;
+    int done = 0;
+#ifdef _WIN32
+    auto error = gs_group_wait(&state->group, 0, &done);
+#else
+    auto error = gs_group_poll(&state->group, &done);
+#endif
+    if (error) throw CompileError { cat("cannot poll development worker (error ", error, ")") };
+    if (!done) return nullopt;
+    return Stop();
+}
+
+int WatchProcess::Stop() {
+    if (!state) return 0;
+    int code = -1, sig = 0;
+    state->active = false;
+    auto error = gs_group_finish(&state->group, &code, &sig);
+    state.reset();
+    if (error) throw CompileError { cat("cannot stop development worker (error ", error, ")") };
+    return sig ? 128 + sig : code;
 }
 
 void RunProcessSession(const vector<string> &argv, const function<void(FILE *, FILE *)> &exchange) {
@@ -511,6 +568,63 @@ string CommandLineText(const vector<string> &argv) {
         s += '"';
     }
     return s;
+}
+
+#ifdef _WIN32
+struct WatchPipeWrite {
+    HANDLE pipe;
+    const string &text;
+};
+
+static DWORD WINAPI WriteWatchPipe(void *arg) {
+    auto &write = *static_cast<WatchPipeWrite *>(arg);
+    string_view remaining = write.text;
+    while (!remaining.empty()) {
+        DWORD n;
+        // A cancelled oversized write can discard the entire diagnostic.
+        // Deliver its prefix even when the reader stops draining the pipe.
+        auto size = (DWORD)min<size_t>(remaining.size(), 512);
+        if (!WriteFile(write.pipe, remaining.data(), size, &n, nullptr) || !n) break;
+        remaining.remove_prefix(n);
+    }
+    return 0;
+}
+#endif
+
+void WatchMessage(const string &text, FILE *stream) {
+    // Do not change blocking flags: a child may inherit the same
+    // open file description. Never queue output behind a stalled reader.
+#ifdef _WIN32
+    auto fd = _fileno(stream);
+    if (fd < 0) return;
+    auto sink = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+    if (GetFileType(sink) != FILE_TYPE_PIPE) {
+        fwrite(text.data(), 1, text.size(), stream);
+        fflush(stream);
+        return;
+    }
+    WatchPipeWrite write { sink, text };
+    auto writer = CreateThread(nullptr, 0, WriteWatchPipe, &write, 0, nullptr);
+    if (!writer) return;
+    // Cancellation can race the start of WriteFile. Retry until the writer
+    // has stopped using the message, even if the first request found no I/O.
+    if (WaitForSingleObject(writer, 20) == WAIT_TIMEOUT) {
+        do {
+            CancelSynchronousIo(writer);
+        } while (WaitForSingleObject(writer, 1) == WAIT_TIMEOUT);
+    }
+    CloseHandle(writer);
+#else
+    // No worker is writing. Keep each write within the POSIX minimum
+    // PIPE_BUF and check for space again before writing another chunk.
+    pollfd sink { fileno(stream), POLLOUT, 0 };
+    string_view remaining = text;
+    while (!remaining.empty() && poll(&sink, 1, 0) == 1 && sink.revents == POLLOUT) {
+        auto n = write(sink.fd, remaining.data(), min<size_t>(remaining.size(), 512));
+        if (n <= 0) break;
+        remaining.remove_prefix((size_t)n);
+    }
+#endif
 }
 
 }  // namespace goose

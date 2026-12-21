@@ -269,6 +269,10 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
     auto sidecar = [&](Package &pkg, bool isprogram, bool local) {
         auto data = inputs && local ? &inputs->Capture(cat(pkg.root, pkg.name, ".build")) : nullptr;
         LoadSidecar(pkg, isprogram, data);
+        if (inputs && local && inputs->native) {
+            for (const auto &path : pkg.csources) inputs->Track(path);
+            for (const auto &path : pkg.cheaders) inputs->Track(path);
+        }
     };
     sidecar(ast.packages[0], true, true);
     auto stdlibpkg = [&](const string &dir) {
@@ -1233,11 +1237,14 @@ Options:
   --apply ID            Recreate and retest this preview before adopting it.
 )";
     if (sunbit_driver && topic == "dev") return
-R"(usage: bit dev --check [--project FILE] [--locked] [--offline] [--vendored[=DIR]]
+R"(usage: bit dev [--project FILE] [--locked] [--offline] [--vendored[=DIR]] [-- ARG ...]
+       bit dev (--check | --test) [--project FILE] [--locked] [--offline] [--vendored[=DIR]]
 
-Check now and after local edits. Continue after errors. Ctrl-C stops watching.
+Run in the project directory. Stop the previous process tree before checking
+a save. Errors and exits wait for another edit. Ctrl-C stops watching.
 
   --check               Check the application without running it.
+  --test                Check and run the project tests after edits.
   --project FILE        Read this manifest (default: ./bit.project).
   --locked              Require an up-to-date bit.lock (always in effect).
   --offline             Use local sources only (always in effect).
@@ -1454,7 +1461,7 @@ static string DriverText(string text) {
     substitute("@cmd@", DriverName());
     substitute("@projectcommands@", sunbit_driver ? "  init       Create an executable or library project.\n"
                                                  "  lock       Record exact project dependencies in bit.lock.\n"
-                                                  "  dev        Check the project after local edits.\n"
+                                                  "  dev        Run, check or test the project after edits.\n"
                                                   "  test       Run the project tests.\n"
                                                   "  deps       Inspect the locked dependency graph.\n"
                                                   "  doc        Query declarations, signatures and examples.\n"
@@ -2124,12 +2131,14 @@ int Main(int argc, char **argv) {
     if (verb == "doc") return RunProjectDoc(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "add" || verb == "remove")
         return RunProjectEdit(exe, verb, vector<string>(argv + firstarg, argv + argc));
-    if (verb == "test" || verb == "upgrade") {
+    string driver;
+    if (verb == "test" || verb == "upgrade" || verb == "dev") {
         // A bit symlink may resolve to goose; keep the name that selects the Sunbit driver.
-        auto driver = LowerNoExe(BaseName(exe)) == "bit" ? exe : FindOnPath(argv[0]);
+        driver = LowerNoExe(BaseName(exe)) == "bit" ? exe : FindOnPath(argv[0]);
         if (driver.empty()) { fprintf(stderr, "bit %s: cannot locate bit executable\n", verb.c_str()); return 1; }
-        if (verb == "upgrade") return RunProjectUpgrade(AbsolutePath(driver), vector<string>(argv + firstarg, argv + argc));
-        return RunProjectTests(AbsolutePath(driver), vector<string>(argv + firstarg, argv + argc));
+        driver = AbsolutePath(driver);
+        if (verb == "upgrade") return RunProjectUpgrade(driver, vector<string>(argv + firstarg, argv + argc));
+        if (verb == "test") return RunProjectTests(driver, vector<string>(argv + firstarg, argv + argc));
     }
     // Private worker invocation so that a JIT assertion or exit ends only one test.
     string testentry;
@@ -2144,6 +2153,7 @@ int Main(int argc, char **argv) {
     if (verb == "lsp") return RunLsp(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "format") return RunFormat(vector<string>(argv + firstarg, argv + argc));
     string outname, headername, stdlibdir, shaderfile, shadersource, dumpfile, projectpath, vendored;
+    ProjectWatch watch;
     const bool watching = verb == "dev";
     if (watching) verb = "check";
     bool projectcommand = sunbit_driver && (verb == "check" || verb == "build" || verb == "run" ||
@@ -2172,11 +2182,19 @@ int Main(int argc, char **argv) {
     set<string> lockupdates, watchoptions;
     for (int i = firstarg; i < argc; i++) {
         string arg = argv[i];
-        if (watching && (!watchoptions.insert(arg).second ||
-                         (arg != "--check" && arg != "--project" && arg != "--locked" &&
-                          arg != "--offline" && arg != "--vendored" && !arg.starts_with("--vendored=")))) {
-            fprintf(stderr, "unexpected bit dev argument: %s\n", arg.c_str());
-            return 1;
+        if (watching) {
+            bool mode = arg == "--check" || arg == "--test";
+            if (!watchoptions.insert(arg).second || (mode && watch.mode != ProjectWatch::RunApp) ||
+                (arg == "--" && watch.mode != ProjectWatch::RunApp) ||
+                (!mode && arg != "--" && arg != "--project" && arg != "--locked" &&
+                 arg != "--offline" && arg != "--vendored" && !arg.starts_with("--vendored="))) {
+                fprintf(stderr, "unexpected bit dev argument: %s\n", arg.c_str());
+                return 1;
+            }
+            if (mode) {
+                watch.mode = arg == "--check" ? ProjectWatch::Check : ProjectWatch::Test;
+                continue;
+            }
         }
         if (verb == "lock" && arg != "--project" && arg != "--offline" && arg != "--update" &&
             arg != "--recover" && arg != "--diagnostics" && arg != "--color") {
@@ -2338,7 +2356,6 @@ int Main(int argc, char **argv) {
         else files.push_back(arg);
     }
     if (watching) {
-        if (!nocgen) { fputs("bit dev requires --check\n", stderr); return 1; }
         projectpath = ProjectManifestPath(projectpath);
         package_nofetch = true;
     }
@@ -2495,7 +2512,6 @@ int Main(int argc, char **argv) {
     // The compile's diagnostics as data (--diagnostics json): the warnings
     // as they come, then the error's.
     vector<Diagnostic> found;
-    ProjectWatch watch;
     SourceProvider snapshot;
     if (watching) snapshot = [&](const string &path) { return watch.inputs.Lookup(path); };
     auto compile = [&]() -> int {
@@ -2506,7 +2522,14 @@ int Main(int argc, char **argv) {
         astp = make_unique<Ast>();
         auto &ast = *astp;
         if (jsondiag) ast.sink = [&](const Diagnostic &d) { found.push_back(d); };
-        if (watching) ast.embedded_input = [&](const string &path) { return watch.inputs.Track(path); };
+        if (watching) {
+            ast.embedded_input = [&](const string &path) { return watch.inputs.Track(path); };
+            ast.cancel = &watch_interrupted;
+            ast.sink = [&](const Diagnostic &d) {
+                // A child reports warnings from its own compilation.
+                if (!d.warning || watch.mode == ProjectWatch::Check) watch.Diagnostic(d.text);
+            };
+        }
         auto stdlibdirs = StdlibDirs(stdlibdir, exe);
         if ((verb == "lock" || verb == "fetch") && !projectpath.empty())
             return ResolveProjectGraphs(ast, project, stdlibdirs, DirOf(exe), verb == "lock", lockupdates);
@@ -2833,7 +2856,8 @@ int Main(int argc, char **argv) {
         try {
             code = attempt();
         } catch (CompileError &e) {
-            if (!jsondiag) PrintDiagnosticText(e.msg);
+            if (watching) watch.Diagnostic(e.msg);
+            else if (!jsondiag) PrintDiagnosticText(e.msg);
             // A driver's error has no place in the program: its text is all
             // there is to report.
             if (e.diags.empty()) {
@@ -2848,10 +2872,23 @@ int Main(int argc, char **argv) {
         if (jsondiag) fputs(DiagnosticsJson(found, astp.get()).c_str(), stdout);
         return code;
     };
-    if (watching) return watch.Run(projectpath, vendored, [&]() {
+    if (watching) return watch.Run(driver, projectpath, vendored, progargs, [&]() {
         project = ReadProject(projectpath, [&](const string &path) { return watch.inputs.Track(path); });
+        // No user code runs in this process. Reuse the normal front end
+        // for each root to collect the inputs of both dependency scopes.
+        testentry.clear();
         auto result = run(project.entry);
         astp.reset();
+        if (!result && watch.mode == ProjectWatch::Test) {
+            const auto root = DirOf(project.path);
+            for (const auto &name : watch.inputs.DiscoverTests(root)) {
+                testentry = name;
+                auto path = cat(root, "tests/", name);
+                watch.inputs.Track(path);
+                if (run(path)) result = 1;
+                astp.reset();
+            }
+        }
         return result;
     });
     if (!multitest) return run(files[0]);
@@ -2918,7 +2955,9 @@ static bool InstallWatchInterrupt() {
     action.sa_handler = [](int) { watch_interrupted = true; };
     sigemptyset(&action.sa_mask);
     action.sa_flags = SA_RESTART;
-    return sigaction(SIGINT, &action, nullptr) == 0 && sigaction(SIGTERM, &action, nullptr) == 0;
+    if (sigaction(SIGINT, &action, nullptr) || sigaction(SIGTERM, &action, nullptr)) return false;
+    action.sa_handler = SIG_IGN;
+    return sigaction(SIGPIPE, &action, nullptr) == 0;
 }
 
 static long long WatchCpuMicros() {

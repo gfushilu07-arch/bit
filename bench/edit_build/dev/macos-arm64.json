@@ -1,0 +1,31 @@
+{
+  "platform": "macOS-27.0-arm64-arm-64bit",
+  "python": "3.12.4",
+  "version": "Sunbit 0.1.0 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build v2026.4-565-g261b3e48-dirty, runtime fc8df77b0efe)",
+  "run": {
+    "edit": {
+      "detect_ns": 27032041,
+      "check_ns": 7611417,
+      "compile_startup_ns": 19020417,
+      "takeover_ns": 49811750
+    },
+    "repair": {
+      "detect_ns": 51714000,
+      "check_ns": 8671708,
+      "compile_startup_ns": 23437042,
+      "takeover_ns": 55739709
+    },
+    "interrupt_ns": 1294500
+  },
+  "blocked_interrupt_ns": 8875791,
+  "diagnostic_interrupt_ns": 38490208,
+  "test": {
+    "edit": {
+      "detect_ns": 50141000,
+      "check_ns": 9264500,
+      "compile_startup_ns": 30794209,
+      "takeover_ns": 56749500
+    },
+    "interrupt_ns": 37663583
+  }
+}

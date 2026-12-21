@@ -17,6 +17,21 @@ struct ProjectInputs {
         bool operator==(const Snapshot &) const = default;
     };
     map<string, Snapshot> files;
+    bool native = false;
+    string tests_root;
+    optional<vector<string>> tests;
+
+    const vector<string> &DiscoverTests(const string &root) {
+        tests_root = root;
+        tests = ProjectTestsIn(root);
+        return *tests;
+    }
+
+    void Reset() {
+        files.clear();
+        tests_root.clear();
+        tests.reset();
+    }
 
     static Snapshot Read(const string &path, bool follow) {
         Snapshot result { filesystem::file_type::none, nullopt, follow };
@@ -51,6 +66,16 @@ struct ProjectInputs {
 
     bool Changed() {
         bool changed = false;
+        if (!tests_root.empty()) {
+            optional<vector<string>> current;
+            try { current = ProjectTestsIn(tests_root); }
+            catch (const CompileError &) {} // Diagnosed again on the next check.
+            catch (const filesystem::filesystem_error &) {}
+            if (current != tests) {
+                tests = std::move(current);
+                changed = true;
+            }
+        }
         for (auto &[path, old] : files) {
             auto now = Read(path, old.follow);
             if (now == old) continue;
@@ -69,42 +94,74 @@ struct ProjectWatch {
         return chrono::duration_cast<chrono::microseconds>(elapsed).count();
     }
 
-    bool WaitForSave() {
+    enum Mode { RunApp, Check, Test } mode = RunApp;
+
+    void Diagnostic(const string &message) const {
+        WatchMessage(cat(stderrcolor ? ColorDiagnostics(message) : message, "\n"));
+    }
+
+    bool Scan() {
+        auto before = Clock::now();
+        bool changed = inputs.Changed();
+        ++scans;
+        scan_us += Micros(Clock::now() - before);
+        return changed;
+    }
+
+    bool WaitForSave(WatchProcess &worker, bool dirty) {
         auto start = Clock::now();
         auto cpu = WatchCpuMicros();
         optional<Clock::time_point> deadline;
         while (!watch_interrupted) {
-            auto before = Clock::now();
-            auto changed = inputs.Changed();
+            // A natural exit also tears down any remaining descendants.
+            // Neither success nor failure starts another invocation.
+            if (auto code = worker.Poll()) WatchMessage(cat("bit dev: exited ", *code, "\n"));
+            auto changed = Scan();
             auto now = Clock::now();
-            ++scans;
-            scan_us += Micros(now - before);
-            if (changed) deadline = now + chrono::milliseconds(20);
+            if (dirty || changed) deadline = now + chrono::milliseconds(20);
+            dirty = false;
             if (deadline && now >= *deadline) break;
             auto next = now + chrono::milliseconds(25);
             this_thread::sleep_until(deadline ? min(next, *deadline) : next);
         }
         idle_cpu_us += WatchCpuMicros() - cpu;
         idle_us += Micros(Clock::now() - start);
+        worker.Stop();
         return !watch_interrupted;
     }
 
-    int Run(const string &manifest, const string &vendored, const function<int()> &check) {
+    int Run(const string &driver, const string &manifest, const string &vendored,
+            const vector<string> &arguments, const function<int()> &check) try {
         if (!InstallWatchInterrupt()) {
             fputs("bit dev: cannot install interrupt handler\n", stderr);
             return 1;
         }
+        inputs.native = mode != Check;
+        const auto root = DirOf(manifest);
+        vector<string> command { driver, mode == Test ? "test" : "run", "--project", manifest, "--locked", "--offline" };
+        if (!vendored.empty()) command.push_back("--vendored=" + vendored);
+        if (!arguments.empty()) {
+            command.push_back("--");
+            command.insert(command.end(), arguments.begin(), arguments.end());
+        }
+        if (mode != Check) {
+            SetEnvVar(HomeVariable(), AbsolutePath(GooseHome()));
+            if (auto stdlib = getenv("GOOSE_STDLIB"); stdlib && *stdlib)
+                SetEnvVar("GOOSE_STDLIB", AbsolutePath(stdlib));
+        }
+        WatchProcess worker;
         auto start = Clock::now();
         auto cpu = WatchCpuMicros();
+        bool dirty;
         do {
-            puts("bit dev: checking");
-            fflush(stdout);
-            inputs.files.clear();
+            WatchMessage("bit dev: checking\n", mode == Check ? stdout : stderr);
+            inputs.Reset();
             int code = 1;
+            dirty = false;
             try {
                 inputs.Track(manifest);
                 inputs.Track(ProjectEditJournal(manifest));
-                inputs.Track(DirOf(manifest) + "bit.lock");
+                inputs.Track(root + "bit.lock");
                 if (!vendored.empty()) {
                     auto dir = VendorDirectory(manifest, vendored);
                     // The export verifier rejects links even if their target
@@ -115,18 +172,34 @@ struct ProjectWatch {
                     inputs.Track(dir + "/objects", false);
                 }
                 code = check();
+                if (mode != Check && !code && !watch_interrupted) {
+                    // Do not start a generation already superseded during the
+                    // check. Another edit during launch is caught by WaitForSave.
+                    dirty = Scan();
+                    if (!dirty && !watch_interrupted) {
+                        WatchMessage(mode == Test ? "bit dev: testing\n" : "bit dev: running\n");
+                        worker.Start(command, root);
+                    }
+                }
+            } catch (const Cancelled &) {
+                break;
             } catch (const CompileError &e) {
-                PrintDiagnosticText(e.msg);
+                Diagnostic(e.msg);
+                code = 1;
             } catch (const filesystem::filesystem_error &e) {
-                PrintDiagnosticText(e.what());
+                Diagnostic(e.what());
+                code = 1;
             }
-            fflush(stderr);
-            puts(code ? "bit dev: failed" : "bit dev: ok");
-            fflush(stdout);
-        } while (WaitForSave());
-        fprintf(stderr, "bit dev: scans=%lld scan_us=%lld cpu_us=%lld elapsed_ms=%lld idle_us=%lld idle_cpu_us=%lld\n",
-                scans, scan_us, WatchCpuMicros() - cpu, Micros(Clock::now() - start) / 1000, idle_us, idle_cpu_us);
+            if (mode == Check) WatchMessage(code ? "bit dev: failed\n" : "bit dev: ok\n", stdout);
+            else if (code) WatchMessage("bit dev: failed\n");
+        } while (WaitForSave(worker, dirty));
+        WatchMessage(cat("bit dev: scans=", scans, " scan_us=", scan_us, " cpu_us=", WatchCpuMicros() - cpu,
+                         " elapsed_ms=", Micros(Clock::now() - start) / 1000, " idle_us=", idle_us,
+                         " idle_cpu_us=", idle_cpu_us, "\n"));
         return 0;
+    } catch (const CompileError &e) {
+        Diagnostic(e.msg);
+        return 1;
     }
 };
 

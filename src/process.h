@@ -32,6 +32,19 @@ using ProcessDeadline = chrono::steady_clock::time_point;
 ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,
                               FILE *forward, ProcessDeadline deadline);
 
+// The development loop monitors edits and the group leader on one
+// thread. The process tree must have a single owner, even on exceptions.
+class WatchProcess {
+    struct State;
+    unique_ptr<State> state;
+public:
+    WatchProcess();
+    ~WatchProcess();
+    void Start(const vector<string> &argv, const string &cwd);
+    optional<int> Poll(); // A completed leader is reaped, including its group.
+    int Stop();
+};
+
 // Exchange framed binary requests and replies. Keep stderr out of the data
 // stream and drain it concurrently even when the child is tracing each read.
 void RunProcessSession(const vector<string> &argv, const function<void(FILE *, FILE *)> &exchange);
@@ -88,5 +101,9 @@ string MacSdkPath();
 // argv as one line a shell would read back as argv, for printing a command
 // (-v, --dry-run): arguments with spaces or shell characters are quoted.
 string CommandLineText(const vector<string> &argv);
+
+// Best-effort output between workers. Include the newline in text.
+// The POSIX supervisor must ignore SIGPIPE.
+void WatchMessage(const string &text, FILE *stream = stderr);
 
 }  // namespace goose
