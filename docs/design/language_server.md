@@ -497,9 +497,40 @@ follow, and cancels an analysis with a change. It is a section of
 gains the JSON path. The extension-host test, which runs in a VS Code
 instance, asks for a hover and a definition through
 `vscode.executeHoverProvider` and `vscode.executeDefinitionProvider` and
-checks what the server returned. CI does not run the extension's tests
-today; with a server to keep in step, it needs a job that runs `npm test`
-on Linux.
+checks what the server returned. The [CI workflow](../../.github/workflows/ci.yml)
+runs `npm test` against the freshly built compiler.
+
+### Protocol client deadlines
+
+[SUNB-131](https://multica.ai/sunbit/issues/01a2932d-ff8c-7e15-ad01-29b7958edac0)
+covers the Python client used by the protocol, project and diagnostic tests.
+The server still speaks [LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/).
+The client hands complete frames to the test thread. It rejects short
+bodies even if their bytes happen to form valid JSON. The test reader
+limits a header line to 8 KiB and a body to 64 MiB.
+
+[VS Code JSON-RPC at protocol 3.17.5](https://github.com/microsoft/vscode-languageserver-node/blob/release/protocol/3.17.5/jsonrpc/src/common/messageReader.ts)
+tracks partial messages. A peer that never starts a message also needs a
+deadline. Like [rust-analyzer 2025-11-10](https://github.com/rust-lang/rust-analyzer/blob/2025-11-10/lib/lsp-server/src/stdio.rs),
+the test client uses separate reader and writer threads and joins them at
+exit. A third thread drains stderr and retains the last 8 KiB. These
+standard-library threads work with Windows pipes and avoid [a deadlock
+when both ends write](https://devblogs.microsoft.com/oldnewthing/20110707-00/?p=10223).
+The test thread alone updates pending replies and diagnostic state.
+
+Each operation has one monotonic deadline. Automatic answers to server
+requests, unrelated messages and rejected diagnostic versions all use the
+remaining time. A timeout aborts the session and reports the awaited
+request, method or URI. A normal shutdown waits for the reply and process
+exit within the same budget. The client reaps its direct child on either
+path. Callers close the client on assertion failures too.
+
+[Research on flaky Rust tests](https://arxiv.org/abs/2502.02760) identifies
+asynchronous waiting as a source of failures. The [controlled peer](../../test/lsp_protocol_timeout.py)
+signals readiness before the client starts measuring. It exercises broken
+and delayed messages, out-of-order replies, full pipes and an ignored exit,
+then checks that the child and I/O threads have stopped.
+[Reproduction commands](../testing.md#running-the-suite)
 
 ## 9. The plan
 

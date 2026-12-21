@@ -207,11 +207,9 @@ def check_editor(bit, work, checks, encoding):
                     check_range(work / "model.goose", QUERY, name, note, info["location"], encoding)
                 else:
                     check_range(path, source, name, note, info["location"], encoding)
+        client.shutdown()
     finally:
-        client.request("shutdown", None)
-        client.send("exit", request=False)
-        if client.p.wait(timeout=30):
-            raise RuntimeError(client.p.stderr.read())
+        client.close()
 
 
 def check_query(bit, work):

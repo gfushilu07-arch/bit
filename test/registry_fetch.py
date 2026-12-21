@@ -32,13 +32,9 @@ def definition(bit, app, env, expected, *args):
                                 "position": {"line": 1, "character": code.splitlines()[1].index("answer")}})
         assert result and result["uri"] == uri_of(expected), (result, client.published)
         assert not client.published.get(uri_of(doc).lower()), client.published
-        client.request("shutdown", None)
-        client.send("exit", None, request=False)
-        assert client.p.wait(timeout=10) == 0
+        client.shutdown(timeout=10)
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
 
 def check(bit, work, server):

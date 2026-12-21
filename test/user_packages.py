@@ -93,13 +93,9 @@ def definition(bit, env, app, source, package, function, revision):
                                 "position": {"line": position[0], "character": position[1]}})
         cached, = Path(env["SUNBIT_CACHE_DIR"]).glob(f"pkg/locked/*/*/sha1/{revision}/{package}.goose")
         assert result and result["uri"] == uri_of(cached) and not client.published.get(uri.lower()), (result, client.published)
-        client.request("shutdown", None)
-        client.send("exit", None, request=False)
-        assert client.p.wait(timeout=10) == 0
+        client.shutdown(timeout=10)
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
 
 def libraries(examples, repos):

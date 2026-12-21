@@ -22,6 +22,22 @@
 
 ## Running the suite
 
+To check the language server test client independently, run the first
+command below. The next two commands exercise a built Sunbit server.
+Use `build/Debug/bit.exe` with the Windows Debug configuration.
+
+```sh
+python -I test/lsp_protocol_timeout.py
+python test/project_lsp.py --exe build/bit
+python -I test/thread_diagnostics.py --exe build/bit
+```
+
+The [protocol deadline checks](design/language_server.md#protocol-client-deadlines)
+start a local Python peer and wait for its ready notification before timing
+each exchange. A stalled read has a 100 ms budget plus 350 ms for scheduling
+and cleanup. The worker has an independent 40 s limit. The full server
+fixture suite runs as part of `test/run_tests.py`.
+
 The deterministic language server test sends saved call hierarchy items
 through `Server::Handle` directly after a document change. No background
 analysis runs between the messages. Build and run it with:

@@ -198,6 +198,7 @@ jobs:
           python test/project_edit.py --exe "$compiler"
           python test/project_vendored.py --exe "$compiler" --delivery
           python test/project_vendor.py --exe "$compiler"
+          python -I test/lsp_protocol_timeout.py
           python test/project_lsp.py --exe "$compiler"
           python -I test/thread_diagnostics.py --exe "$compiler"
           python test/project_lock.py --exe "$compiler"

@@ -31,14 +31,10 @@ def definition(bit, app, env, doc, expected, *, entry="main.goose"):
                              "position": {"line": line, "character": call.index("::answer") + 2}})
         assert loc and loc["uri"] == uri_of(expected), (loc, client.published)
         assert not client.published[uri.lower()], client.published
-        client.request("shutdown", None)
-        client.send("exit", None, request=False)
-        assert client.p.wait(timeout=10) == 0
+        client.shutdown(timeout=10)
         return loc["range"]["start"]
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
 
 def check(bit, work):

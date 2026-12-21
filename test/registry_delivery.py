@@ -41,13 +41,9 @@ def definition(bit, app, env, package, oid):
                                 "position": {"line": line, "character": text.index(function) + 2}})
         cached, = Path(env["SUNBIT_CACHE_DIR"]).glob(f"pkg/locked/*/*/sha1/{oid}/{package}.goose")
         assert result and result["uri"] == uri_of(cached), result
-        client.request("shutdown", None)
-        client.send("exit", None, request=False)
-        assert client.p.wait(timeout=10) == 0
+        client.shutdown(timeout=10)
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
 
 def state(app):

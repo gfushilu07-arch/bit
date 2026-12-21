@@ -95,14 +95,9 @@ def check_diagnostics(bit, project, env):
         client.request("workspace/symbol", {"query": "sqlite"})
         if client.published.get(uri.lower()):
             raise AssertionError(client.published[uri.lower()])
-        client.request("shutdown", None)
-        client.send("exit", None, request=False)
-        if client.p.wait(timeout=10):
-            raise RuntimeError(client.p.stderr.read())
+        client.shutdown(timeout=10)
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
 
 def check_scopes(bit, work, env):

@@ -102,13 +102,9 @@ def check_diagnostic(bit, cwd, run):
         lsp = next(item for item in reported if "missing" in item["message"])
         assert lsp["range"]["start"] == {"line": 1, "character": len(prefix.encode("utf-16-le")) // 2}, lsp
         check_borrow_locations(bit, cwd, run, client)
-        client.request("shutdown", None)
-        client.send("exit", request=False)
-        assert client.p.wait(timeout=30) == 0
+        client.shutdown(timeout=30)
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
 
 def check_dev_fast(bit, source, binary, run):

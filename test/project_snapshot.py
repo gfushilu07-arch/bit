@@ -33,13 +33,9 @@ def editor(bit, env, app, target):
                                         "position": {"line": len(lines) - 1, "character": lines[-1].index("value")}})
             assert definition and definition["uri"] == uri_of(target), (definition, client.published)
             assert not client.published[uri.lower()]
-        client.request("shutdown", None)
-        client.send("exit", None, request=False)
-        assert client.p.wait(timeout=10) == 0
+        client.shutdown(timeout=10)
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
 
 def registry(bit, env, offline, work, extra, expected):

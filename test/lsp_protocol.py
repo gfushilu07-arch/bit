@@ -19,9 +19,12 @@ in both programs. Then a client per offer of position encodings opens
 encodings.goose and checks its columns are UTF-8 bytes where it offered
 those, else UTF-16 units. Each server is seen out. The row of
 docs/testing.md on this file has the details."""
+from contextlib import closing
 import json
+import queue
 import re
 import subprocess
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -43,106 +46,239 @@ def uri_of(path):
     return "file:///" + urllib.parse.quote(p.lstrip("/"), safe="/")
 
 
+def _read_frame(stream):
+    """Blocking reads belong only to the reader thread, never to the timed wait."""
+    length = None
+    while True:
+        line = stream.readline(8193)
+        if not line:
+            raise EOFError("the server closed its output")
+        if not line.endswith(b"\n"):
+            raise ValueError("incomplete or oversized LSP header")
+        if line in (b"\r\n", b"\n"):
+            break
+        name, sep, value = line.partition(b":")
+        if not sep:
+            raise ValueError(f"invalid LSP header {line[:120]!r}")
+        if name.strip().lower() == b"content-length":
+            if length is not None or not value.strip().isdigit():
+                raise ValueError("invalid or duplicate Content-Length")
+            length = int(value)
+    if length is None or not 0 < length <= 64 * 1024 * 1024:
+        raise ValueError(f"missing or out-of-range Content-Length: {length}")
+    body = stream.read(length)
+    if len(body) != length:
+        raise EOFError(f"incomplete LSP body ({len(body)} of {length} bytes)")
+    message = json.loads(body)
+    if not isinstance(message, dict):
+        raise ValueError("expected a JSON-RPC object")
+    return message
+
+
 class Client:
     def __init__(self, exe, cwd, *options):
         self.p = subprocess.Popen([exe, "lsp", *options], cwd=cwd, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.seq = 0
-        self.pending = []    # Notifications read while waiting for a reply.
-        self.requests = []   # The methods of the server's requests, each answered with null.
-        self.published = {}  # The diagnostics last published for each URI (lower case), as an editor has them.
+        self.pending = []    # Notifications and replies in arrival order.
+        self.requests = []   # Server requests, each answered with null.
+        self.published = {}  # Last diagnostics per URI, as seen by the caller.
+        self._incoming = queue.Queue(maxsize=64)
+        self._outgoing = queue.SimpleQueue()
+        self._stopped = threading.Event()
+        self._stderr = b""
+        self._threads = []
+        try:
+            for fn in (self._read, self._write, self._drain):
+                thread = threading.Thread(target=fn, name="lsp" + fn.__name__, daemon=True)
+                thread.start()
+                self._threads.append(thread)
+        except BaseException:
+            self.close()
+            raise
 
-    def send(self, method, params=None, request=True):
+    def _read(self):
+        while not self._stopped.is_set():
+            try:
+                item = _read_frame(self.p.stdout)
+            except (OSError, EOFError, ValueError, RecursionError) as error:
+                item = error
+            # Bound read-ahead even if a faulty peer floods stdout. Closing
+            # the client must also unblock a reader waiting for queue space.
+            while not self._stopped.is_set():
+                try:
+                    self._incoming.put(item, timeout=0.02)
+                    break
+                except queue.Full:
+                    pass
+            if isinstance(item, Exception):
+                return
+
+    def _write(self):
+        # A server can keep requesting refreshes without reading our replies.
+        # Never block the caller on a pipe write, including automatic replies.
+        while (job := self._outgoing.get()) is not None:
+            frame, done = job
+            try:
+                self.p.stdin.write(frame)
+                self.p.stdin.flush()
+            except OSError as error:
+                done.put(error)
+                return
+            done.put(None)
+
+    def _drain(self):
+        while data := self.p.stderr.read1(16384):
+            self._stderr = (self._stderr + data)[-8192:]
+
+    def close(self):
+        """Abort an unfinished exchange and release the pipes, also on timeout."""
+        if self._stopped.is_set():
+            return
+        self._stopped.set()
+        self._outgoing.put(None)
+        if self.p.poll() is None:
+            self.p.kill()
+        self.p.wait(timeout=2)
+        for thread in self._threads:
+            thread.join(timeout=2)
+            if thread.is_alive():
+                raise RuntimeError(f"{thread.name} did not stop after server exit")
+        for stream in (self.p.stdin, self.p.stdout, self.p.stderr):
+            try:
+                stream.close()
+            except BrokenPipeError:
+                pass
+
+    def _failure(self, reason):
+        self.close()
+        return RuntimeError(f"{reason} (exit {self.p.returncode}):\n{tc.decode(self._stderr)}")
+
+    def _get(self, messages, deadline, what):
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            try:
+                item = messages.get(timeout=remaining)
+            except queue.Empty:
+                pass
+            else:
+                if isinstance(item, Exception):
+                    # A pipe can close just before the exit code becomes available.
+                    try:
+                        self.p.wait(timeout=max(0, min(0.05, deadline - time.monotonic())))
+                    except subprocess.TimeoutExpired:
+                        pass
+                    raise self._failure(f"{what}: {item}") from item
+                return item
+        raise self._failure(f"timeout waiting for {what}")
+
+    def write(self, msg, deadline, what):
+        if self._stopped.is_set():
+            raise RuntimeError("the LSP client is closed")
+        body = json.dumps(msg).encode()
+        done = queue.SimpleQueue()
+        self._outgoing.put((b"Content-Length: %d\r\n\r\n" % len(body) + body, done))
+        self._get(done, deadline, what)
+
+    def send(self, method, params=None, request=True, *, deadline=None):
+        if deadline is None:
+            deadline = time.monotonic() + 30
         msg = {"jsonrpc": "2.0", "method": method}
         if params is not None:
             msg["params"] = params
         if request:
             self.seq += 1
             msg["id"] = self.seq
-        self.write(msg)
+        self.write(msg, deadline, f"writing {method}")
         return self.seq if request else None
 
-    def write(self, msg):
-        body = json.dumps(msg).encode()
+    def _take(self, match, deadline, what, accept=lambda message: True):
+        # Scan pending just once even when a burst of edits produced many
+        # obsolete diagnostics. Preserve every unrelated message in order.
+        pending = iter(self.pending)
+        self.pending = []
         try:
-            self.p.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
-            self.p.stdin.flush()
-        except OSError:
-            raise RuntimeError(f"the server is gone (exit {self.p.wait()}):\n"
-                               f"{tc.decode(self.p.stderr.read())}")
-
-    def read(self):
-        """The next message from the server other than a request of its."""
+            for message in pending:
+                if time.monotonic() >= deadline:
+                    raise self._failure(f"timeout waiting for {what}")
+                if not match(message):
+                    self.pending.append(message)
+                elif accept(message):
+                    return message
+        finally:
+            self.pending.extend(pending)
         while True:
-            m = self.read_one()
-            if "method" in m and "id" in m:
-                self.requests.append(m["method"])
-                self.write({"jsonrpc": "2.0", "id": m["id"], "result": None})
+            message = self._get(self._incoming, deadline, what)
+            if "method" in message and "id" in message:
+                self.requests.append(message["method"])
+                self.write({"jsonrpc": "2.0", "id": message["id"], "result": None}, deadline, what)
                 continue
-            if m.get("method") == "textDocument/publishDiagnostics":
-                self.published[m["params"]["uri"].lower()] = m["params"]["diagnostics"]
-            return m
+            if message.get("method") == "textDocument/publishDiagnostics":
+                params = message["params"]
+                self.published[params["uri"].lower()] = params["diagnostics"]
+            if not match(message):
+                self.pending.append(message)
+            elif accept(message):
+                return message
 
-    def read_one(self):
-        headers = {}
-        while True:
-            line = self.p.stdout.readline()
-            if not line:
-                raise RuntimeError(f"the server closed its output (exit {self.p.wait()}):\n"
-                                   f"{tc.decode(self.p.stderr.read())}")
-            line = line.strip()
-            if not line:
-                break
-            name, value = line.decode().split(":", 1)
-            headers[name.strip()] = value.strip()
-        return json.loads(self.p.stdout.read(int(headers["Content-Length"])))
+    def _reply(self, rid, deadline, raw):
+        msg = self._take(lambda m: m.get("id") == rid, deadline, f"reply to request {rid}")
+        if raw:
+            return msg
+        if "error" in msg:
+            raise RuntimeError(f"request {rid} failed: {msg['error']}")
+        return msg.get("result")
 
     def reply(self, rid, timeout=30, raw=False):
-        """The reply to request rid; the notifications before it wait in
-        `pending`. Raw: the whole message, an error reply included."""
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            m = self.read()
-            if m.get("id") == rid:
-                if raw:
-                    return m
-                if "error" in m:
-                    raise RuntimeError(f"request {rid} failed: {m['error']}")
-                return m.get("result")
-            self.pending.append(m)
-        raise RuntimeError(f"no reply to request {rid} in {timeout}s")
+        """Return a reply by id, including a reply seen while waiting for another."""
+        return self._reply(rid, time.monotonic() + timeout, raw)
 
-    def request(self, method, params, raw=False):
-        return self.reply(self.send(method, params), raw=raw)
+    def request(self, method, params, raw=False, timeout=30):
+        deadline = time.monotonic() + timeout
+        rid = self.send(method, params, deadline=deadline)
+        return self._reply(rid, deadline, raw)
 
     def notification(self, method, timeout=30):
-        """The next notification of that method, pending or arriving."""
-        for i, m in enumerate(self.pending):
-            if m.get("method") == method:
-                return self.pending.pop(i)["params"]
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            m = self.read()
-            if m.get("method") == method:
-                return m["params"]
-            self.pending.append(m)
-        raise RuntimeError(f"no {method} in {timeout}s")
+        deadline = time.monotonic() + timeout
+        return self._take(lambda m: m.get("method") == method, deadline, method)["params"]
 
     def diagnostics_for(self, uri, accept=lambda diags: True, timeout=30):
-        """The next diagnostics published for uri that `accept` takes:
-        the ones of the text as it stands, after those of the versions a
-        burst of changes went through."""
-        deadline = time.time() + timeout
+        """Consume rejected versions only for this URI, within one time budget."""
+        deadline = time.monotonic() + timeout
+        key = uri.lower()
+
+        def matches(message):
+            return (message.get("method") == "textDocument/publishDiagnostics" and
+                    message["params"]["uri"].lower() == key)
+
         last = None
-        while time.time() < deadline:
-            params = self.notification("textDocument/publishDiagnostics", timeout)
-            if params["uri"].lower() != uri.lower():
-                continue
-            last = params["diagnostics"]
-            if accept(last):
-                return last
-        raise RuntimeError(f"no accepted diagnostics for {uri} in {timeout}s; the last were\n"
-                           f"{json.dumps(last, indent=1)[:2000]}")
+
+        def accepted(message):
+            nonlocal last
+            last = message["params"]["diagnostics"]
+            return accept(last)
+
+        try:
+            self._take(matches, deadline, f"diagnostics for {uri}", accepted)
+            return last
+        except RuntimeError as error:
+            raise RuntimeError(f"{error}\nlast diagnostics for {uri}:\n{json.dumps(last, indent=1)[:2000]}") from error
+
+    def shutdown(self, timeout=30):
+        """Complete the LSP shutdown handshake, or abort without a second wait."""
+        deadline = time.monotonic() + timeout
+        try:
+            rid = self.send("shutdown", deadline=deadline)
+            self._reply(rid, deadline, False)
+            self.send("exit", request=False, deadline=deadline)
+            try:
+                code = self.p.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired as error:
+                raise self._failure("timeout waiting for server exit") from error
+            if code:
+                raise self._failure("language server failed")
+        finally:
+            self.close()
 
 
 def check_builtin_docs_sync(repo):
@@ -366,6 +502,21 @@ def check_builtin_docs_sync(repo):
                             if dt and dt != ct:
                                 raise RuntimeError(f"{name} param {idx} ({cp}) type drift vs {doc_src}: {ct!r} != {dt!r}")
 
+
+def _apply_edits(text, edits):
+    lines = text.split("\n")
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line) + 1)
+    def offset(pos):
+        line = pos["line"]
+        prefix = (lines[line] if line < len(lines) else "").encode("utf-16-le")[:pos["character"] * 2]
+        return min(starts[line] + len(prefix.decode("utf-16-le")), len(text))
+    for e in sorted(edits, key=lambda e: offset(e["range"]["start"]), reverse=True):
+        text = text[:offset(e["range"]["start"])] + e["newText"] + text[offset(e["range"]["end"]):]
+    return text
+
+
 def check_lsp_protocol(exe, base):
     """Raises RuntimeError on a failure."""
     check_builtin_docs_sync(HERE.parent)
@@ -375,10 +526,6 @@ def check_lsp_protocol(exe, base):
     if code != 0 or not out.startswith("goose lsp 3."):
         raise RuntimeError(f"goose lsp --probe (exit {code}):\n{out}{err}")
     fixtures = HERE / "lsp"
-    main = fixtures / "basics.goose"
-    helper = fixtures / "helper.goose"
-    text = main.read_text(encoding="utf-8")
-    main_uri, helper_uri = uri_of(main), uri_of(helper)
 
     def position(spec):
         line, col = (int(x) for x in spec.split(":"))
@@ -387,7 +534,22 @@ def check_lsp_protocol(exe, base):
     def fail(what, got):
         raise RuntimeError(f"lsp {what}:\n{json.dumps(got, indent=1)[:3000]}")
 
-    client = Client(exe, fixtures)
+    with closing(Client(exe, fixtures)) as client:
+        _check_fixtures(client, exe, fixtures, position, fail)
+        client.shutdown()
+    with closing(Client(exe, fixtures)) as two:
+        _check_shared_module(two, exe, fixtures, base, position, fail)
+        two.shutdown()
+    check_buffer_imports(exe, base / "buffer_imports")
+    check_position_encodings(exe, fixtures, fail)
+
+
+def _check_fixtures(client, exe, fixtures, position, fail):
+    main = fixtures / "basics.goose"
+    helper = fixtures / "helper.goose"
+    text = main.read_text(encoding="utf-8")
+    main_uri, helper_uri = uri_of(main), uri_of(helper)
+
     # The client has the commands of the VS Code extension's that code
     # lenses name.
     client.request("initialize", {"processId": None, "rootUri": uri_of(fixtures),
@@ -814,19 +976,6 @@ def check_lsp_protocol(exe, base):
     hover_has(helper, "4:4", "fn helper::twice", "once basics.goose is no entry file")
 
     # Formatting, of the editor's text, which is not on disk.
-    def apply(text, edits):
-        lines = text.split("\n")
-        starts = [0]
-        for line in lines:
-            starts.append(starts[-1] + len(line) + 1)
-        def offset(pos):
-            line = pos["line"]
-            prefix = (lines[line] if line < len(lines) else "").encode("utf-16-le")[:pos["character"] * 2]
-            return min(starts[line] + len(prefix.decode("utf-16-le")), len(text))
-        for e in sorted(edits, key=lambda e: offset(e["range"]["start"]), reverse=True):
-            text = text[:offset(e["range"]["start"])] + e["newText"] + text[offset(e["range"]["end"]):]
-        return text
-
     unsaved = fixtures / "format_unsaved.goose"
     messy = ("fn  f(a:i64)->i64 {\r\n    a+1\r\n}\r\n\r\n\r\n\r\nfn g() {}\r\n"
              "fn h() {\r\n    let x = 1;\r\n    x\r\n}\r\nfn  k() {}")
@@ -835,7 +984,7 @@ def check_lsp_protocol(exe, base):
     fmt = lambda: client.request("textDocument/formatting", {"textDocument": {"uri": uri_of(unsaved)},
                                                              "options": {"tabSize": 4, "insertSpaces": True}})
     edits = fmt()
-    if not edits or apply(messy, edits).replace("\r\n", "\n") != formatted:
+    if not edits or _apply_edits(messy, edits).replace("\r\n", "\n") != formatted:
         fail("formatting a document", edits)
     # Only the lines that change: the first two, the blank lines, the last.
     touched = {line for e in edits
@@ -863,12 +1012,8 @@ def check_lsp_protocol(exe, base):
         fail(f"a diagnostic after a lone surrogate is not at column {col}", diags)
     close_doc(surrogates)
 
-    client.request("shutdown", None)
-    client.send("exit", request=False)
-    code = client.p.wait(timeout=30)
-    if code != 0:
-        raise RuntimeError(f"goose lsp exited with {code}:\n{tc.decode(client.p.stderr.read())}")
 
+def _check_shared_module(two, exe, fixtures, base, position, fail):
     # Two programs importing one module, both entry files of a client of
     # their own (docs/design/language_server.md §10): the module's twice is
     # renamed, and its references and callers found, in both programs, each
@@ -876,7 +1021,6 @@ def check_lsp_protocol(exe, base):
     # module; and its second half, which only a generic function the second
     # program alone instantiates calls, is found called there.
     shared = fixtures / "two_shared.goose"
-    two = Client(exe, fixtures)
     two.request("initialize", {"processId": None, "rootUri": uri_of(fixtures), "capabilities": {},
                                "initializationOptions": {"entryFiles": [str(fixtures / "two_a.goose"),
                                                                         str(fixtures / "two_b.goose")]}})
@@ -936,12 +1080,12 @@ def check_lsp_protocol(exe, base):
     edits = result.get("changes", {}).get(uri, [])
     if len(edits) != 2:
         fail("safe Unicode-position rename has wrong edits", result)
-    renamed_body = apply(body, edits)
+    renamed_body = _apply_edits(body, edits)
     before = body[:body.index("unrelated")]
     function_params = {"textDocument": {"uri": uri}, "position": {
         "line": before.count("\n"), "character": len(before.rsplit("\n", 1)[-1].encode("utf-16-le")) // 2}}
     result = two.request("textDocument/rename", {**function_params, "newName": "x"})
-    function_body = apply(body, result.get("changes", {}).get(uri, []))
+    function_body = _apply_edits(body, result.get("changes", {}).get(uri, []))
     if function_body != body.replace("fn unrelated(", "fn x("):
         fail("function rename to a stdlib parameter name has wrong edits", result)
     result = two.request("textDocument/rename", {**function_params, "newName": "abs"}, raw=True)
@@ -953,13 +1097,6 @@ def check_lsp_protocol(exe, base):
         code, out, err = tc.run_capture([exe, "run", str(safety), "--offline"])
         if code or out != expected:
             fail("rename runtime output", {"exit": code, "out": out, "err": err, "expected": expected})
-    two.request("shutdown", None)
-    two.send("exit", request=False)
-    code = two.p.wait(timeout=30)
-    if code != 0:
-        raise RuntimeError(f"goose lsp exited with {code}:\n{tc.decode(two.p.stderr.read())}")
-    check_buffer_imports(exe, base / "buffer_imports")
-    check_position_encodings(exe, fixtures, fail)
 
 
 def check_buffer_imports(exe, base):
@@ -988,8 +1125,7 @@ def check_buffer_imports(exe, base):
             package.mkdir(exist_ok=True)
             (package / f"{name}.goose").write_text(declaration, encoding="utf-8")
             text = f'import {name} from "./package";\nimport {name};\nfn main() {{}}\n'
-        client = Client(exe, directory)
-        try:
+        with closing(Client(exe, directory)) as client:
             client.request("initialize", {"capabilities": {}, "initializationOptions": options})
             client.send("initialized", {}, request=False)
             for path, body in ((module, declaration), (root, text)):
@@ -1003,12 +1139,7 @@ def check_buffer_imports(exe, base):
                     raise RuntimeError(f"unsaved package conflict was not diagnosed: {errors}")
             elif errors or not target or target["uri"].lower() != uri_of(module).lower():
                 raise RuntimeError(f"{case} buffer import: errors={errors}, definition={target}")
-        finally:
-            client.request("shutdown", None)
-            client.send("exit", request=False)
-            code = client.p.wait(timeout=30)
-            if code != 0:
-                raise RuntimeError(f"buffer import server exited with {code}:\n{tc.decode(client.p.stderr.read())}")
+            client.shutdown()
 
 
 def check_position_encodings(exe, fixtures, fail):
@@ -1026,8 +1157,7 @@ def check_position_encodings(exe, fixtures, fail):
         """The 1-based line holding needle."""
         return next(i + 1 for i, line in enumerate(lines) if needle in line)
 
-    for offered, want in ((None, "utf-16"), (["utf-16"], "utf-16"), (["utf-32"], "utf-16"),
-                          (["utf-8", "utf-16"], "utf-8"), (["utf-32", "utf-16", "utf-8"], "utf-8")):
+    def check_offer(client, offered, want):
         what = f"offering {offered}"
 
         def col(line, needle, nth=0):
@@ -1042,7 +1172,6 @@ def check_position_encodings(exe, fixtures, fail):
             return {"line": line - 1, "character": col(line, needle, nth)}
 
         caps = {} if offered is None else {"general": {"positionEncodings": offered}}
-        client = Client(exe, fixtures)
         init = client.request("initialize", {"processId": None, "rootUri": uri_of(fixtures), "capabilities": caps,
                                              "initializationOptions": {"entryFiles": [str(path)]}})
         got = init["capabilities"].get("positionEncoding")
@@ -1095,8 +1224,8 @@ def check_position_encodings(exe, fixtures, fail):
             if got:
                 fail(f"{what}: a hover inside 🦆", got)
 
-        client.request("shutdown", None)
-        client.send("exit", request=False)
-        code = client.p.wait(timeout=30)
-        if code != 0:
-            raise RuntimeError(f"goose lsp exited with {code}:\n{tc.decode(client.p.stderr.read())}")
+    for offered, want in ((None, "utf-16"), (["utf-16"], "utf-16"), (["utf-32"], "utf-16"),
+                          (["utf-8", "utf-16"], "utf-8"), (["utf-32", "utf-16", "utf-8"], "utf-8")):
+        with closing(Client(exe, fixtures)) as client:
+            check_offer(client, offered, want)
+            client.shutdown()

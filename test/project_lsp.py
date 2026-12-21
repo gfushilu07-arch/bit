@@ -41,13 +41,9 @@ def check_stdlib_reset(bit, work):
                 assert not errors and loc and loc["uri"] == uri_of(full / "datetime.goose"), (settings, loc, errors)
             else:
                 assert not loc and any("cannot find the module datetime" in e["message"] for e in errors), errors
-        client.request("shutdown", None)
-        client.send("exit", None, request=False)
-        assert client.p.wait(timeout=10) == 0
+        client.shutdown(timeout=10)
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
 
 def check(bit, work):
@@ -228,13 +224,9 @@ def check(bit, work):
         assert any("bit fetch" in d["message"] and d["range"]["start"]["line"] == 0
                    for d in client.published[uri.lower()]), client.published
         assert not (work / "empty cache").exists()
-        client.request("shutdown", None)
-        client.send("exit", None, request=False)
-        assert client.p.wait(timeout=10) == 0
+        client.shutdown(timeout=10)
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
     # Both the application and its test must use the validated Git checkout.
     repo = work / "first"
@@ -276,13 +268,9 @@ def check(bit, work):
             changed(lockfile)
             points_to(checkout.with_name(oid + ".repair1"))
             assert lockfile.read_bytes() == original
-            client.request("shutdown", None)
-            client.send("exit", None, request=False)
-            assert client.p.wait(timeout=10) == 0
+            client.shutdown(timeout=10)
         finally:
-            if client.p.poll() is None:
-                client.p.kill()
-                client.p.wait()
+            client.close()
 
 
 def check_trial_diagnostics(bit, work):
@@ -478,13 +466,9 @@ def check_trial_diagnostics(bit, work):
             lock_changed()
             assert not published(manifest) and not published(lockfile)
             cli()
-            client.request("shutdown", None)
-            client.send("exit", None, request=False)
-            assert client.p.wait(timeout=10) == 0
+            client.shutdown(timeout=10)
         finally:
-            if client.p.poll() is None:
-                client.p.kill()
-                client.p.wait()
+            client.close()
 
 
 if __name__ == "__main__":

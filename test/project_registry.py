@@ -309,13 +309,9 @@ def check(bit, work):
                                   "position": {"line": line, "character": text.index("::open") + 2}})
         cached, = (projects / "caches" / root.name).glob(f"pkg/locked/*/*/sha1/{source_oid}/packindex.goose")
         assert location and location["uri"] == uri_of(cached), location
-        client.request("shutdown", None)
-        client.send("exit", None, request=False)
-        assert client.p.wait(timeout=10) == 0
+        client.shutdown(timeout=10)
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
 
 if __name__ == "__main__":

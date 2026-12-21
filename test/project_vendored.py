@@ -113,13 +113,9 @@ def editor(bit, env, app, other, directory, cli=False):
             configure(directory)
             definition(main, extra)
             definition(test, helper)
-        client.request("shutdown", None)
-        send("exit", None)
-        assert client.p.wait(timeout=10) == 0
+        client.shutdown(timeout=10)
     finally:
-        if client.p.poll() is None:
-            client.p.kill()
-            client.p.wait()
+        client.close()
 
 
 def mirrors(bit, work):
