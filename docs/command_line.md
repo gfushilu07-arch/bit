@@ -134,6 +134,7 @@ It takes no `-o`: the flag form `goose -o out.c` writes C instead
 ```bash
 goose build hello.goose && ./hello
 goose build -o out/hello hello.goose     # the executable elsewhere
+bit build --profile dev-fast hello.goose # quick native edit and rebuild
 goose build --debug hello.goose          # checked, with debug information
 goose build -g hello.goose               # checked, for stepping it in a debugger
 goose build --dry-run hello.goose        # print the commands and run none
@@ -164,13 +165,35 @@ build would use, and why. Setting up Visual Studio's environment takes a
 second or two, so `goose` keeps the result in `GOOSE_HOME/toolchain` and
 `goose toolchain --refresh` sets it up again.
 
-The C is always compiled optimized (`/O2` or `-O2`), whatever `-O` level
-the Goose compiler used, except under `--debug`. The options of a build,
-beyond those in [§5](#5-options-for-run-build-and-check):
+By default, the C compiler uses `/O2` or `-O2` at every language inlining
+level. For native edit cycles, try `bit build --profile dev-fast` in a
+project or pass the source file explicitly. The `goose build` compatibility
+entry accepts the same option. Use `--dry-run` to inspect the actual commands.
+
+Only the final invocation compiling the generated C switches to `/Od` or
+`-O0`. This includes headers compiled into that file. Separately compiled
+runtime and package objects and the program's own C sources retain their
+ordinary flags and can be reused. The profile keeps the usual runtime checks
+and inlining policy. An explicit `-O0`, `-O1` or `-O2` still selects the
+language inlining level, in either order with the profile.
+
+The profile takes effect for one executable build. Specify it once. Debug
+options (`--debug`, `-g`, `--debug-info`) use a different check and symbol
+policy. Standalone builds (`--standalone`, including `--shared`) embed the
+runtime in the generated C. These options and `--jit` are rejected with
+`dev-fast`. No manifest, lock, JIT or default build setting changes.
+
+The executable may be larger and slower, and very small programs may take
+longer to build. Omit the profile for distribution or with an older compiler.
+Use separate `-o` destinations to keep both executables.
+
+Additional build options beyond [§5](#5-options-for-run-build-and-check)
+are listed below.
 
 | Option | What it does |
 |---|---|
 | `-o exe` | Where the executable goes. Its directory is made if needed. |
+| `--profile dev-fast` | Disable host C optimization for the generated program during this executable build. |
 | `--debug` | Turn on the overflow, range and tag checks (`GS_DEBUG=1`), and build the C without optimization and with debug information (`/Od /Zi`, or `-O0 -g`), for a debugger. |
 | `-g`, `--debug-info` | `--debug`, and the C built for stepping the Goose source in a debugger: `#line` directives, so a debugger shows, steps and stops on the Goose source, one breakpoint location to a line; a `<stem>.debug.json` beside the C, which gives a debugger's Goose support the Goose names, types and scopes of functions and locals and the fields and variants of their types; and, unless an `-O` says otherwise, no inlining (`-O0`), so every function keeps a frame of its own. [Debugging](debugger.md) has how to use it. |
 | `--cc name\|path` | The C compiler, as above. |
@@ -182,7 +205,9 @@ beyond those in [§5](#5-options-for-run-build-and-check):
 Everything a build makes along the way goes under `GOOSE_HOME`. The program's
 C, objects and logs go in `build/prog/<name>-<hash>/`, one directory per
 root file. With `-g`, the generated C and source map sit together at the top of
-that directory. Other native builds write their C under `generated/`. The
+that directory. The fast profile uses `dev-fast/generated/` with its own
+link log and MSVC intermediates under `dev-fast/`. Other native builds
+write their C under `generated/`. The
 runtime object is compiled the first time a C compiler is
 used, once per compiler and per release or debug configuration, into
 `build/runtime/`. When a compile or link fails, the error shows the command
@@ -209,7 +234,7 @@ These options have the same meaning for `goose run`, `goose build`,
 
 | Option | What it does |
 |---|---|
-| `-O0`, `-O1`, `-O2` | How much the Goose compiler inlines: nothing, a little, or the most (the default; `-O0` with `-g`). Constant folding and propagation run at every level, and a build's C compiler optimizes at every level. |
+| `-O0`, `-O1`, `-O2` | How much the Goose compiler inlines: nothing, a little, or the most (the default; `-O0` with `-g`). Constant folding and propagation run at every level. For host C optimization see [§3](#3-building-an-executable). |
 | `--debug` | Turn on the overflow checks, the range checks of `as` casts and the tag checks (`GS_DEBUG=1`). Each failure names its source line, and an overflow or a cast names the values involved. A build also gets debug information ([§3](#3-building-an-executable)). |
 | `-g`, `--debug-info` | `--debug`, and a program built for a debugger ([§3](#3-building-an-executable)). Under `goose run`, a failure or a crash also prints the Goose functions that led to it, innermost first, each with its line; a crash then exits with 255. |
 | `-D NAME[=VALUE]` | Define a C macro in the generated program, as `-DNAME[=VALUE]` does too. The define is written into the C itself, so a run and a build see the same source. The value is 1 when none is given. |

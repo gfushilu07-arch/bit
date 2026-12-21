@@ -18,6 +18,7 @@ struct BuildOptions {
     bool standalone = false;  // --standalone: no runtime object
     bool shared = false;      // --shared: build a self-contained shared library
     string exe;               // -o: the executable/library; "" puts it beside the root source
+    bool devfast = false;     // --profile dev-fast: skip C optimization only for the generated program
 };
 
 inline string AbsolutePath(const string &path) {
@@ -59,19 +60,20 @@ struct Builder {
     const BuildOptions &opts;
     FILE *msgs;
 
-    // The compile flags of both styles: optimization, or debug information
-    // and none of it, then the toolchain's own cflags. Defines go into the C
-    // itself (main.cpp), never here.
-    vector<string> CFlags() const {
+    // Only the final link compiles the generated program. Keep cached runtime
+    // and native objects byte-compatible across ordinary and dev-fast builds.
+    enum class Input { Object, Program };
+    vector<string> CFlags(Input input) const {
+        bool fast = input == Input::Program && opts.devfast;
         vector<string> f;
         if (tc.style == "msvc") {
             f = { "/nologo" };
             if (opts.debug) f.push_back("/Od"), f.push_back("/Zi");
-            else f.push_back("/O2");
+            else f.push_back(fast ? "/Od" : "/O2");
         } else if (opts.debug) {
             f = { "-O0", "-g" };
         } else {
-            f = { "-O2" };
+            f = { fast ? "-O0" : "-O2" };
         }
         for (auto &c : tc.cflags) f.push_back(c);
         return f;
@@ -127,7 +129,7 @@ struct Builder {
     bool CompileObject(const string &src, const string &obj, const string &what,
                        const string &logfile, const vector<string> &extra = {}) const {
         auto argv = tc.CompilerCommand();
-        for (auto &f : CFlags()) argv.push_back(f);
+        for (auto &f : CFlags(Input::Object)) argv.push_back(f);
         for (auto &f : extra) argv.push_back(f);
         if (tc.style == "msvc") {
             argv.push_back("/c");
@@ -175,7 +177,7 @@ struct Builder {
     bool Link(const string &src, const vector<string> &objects, const vector<string> &rsps,
               const string &exe, const string &builddir, const string &logfile) const {
         auto argv = tc.CompilerCommand();
-        for (auto &f : CFlags()) argv.push_back(f);
+        for (auto &f : CFlags(Input::Program)) argv.push_back(f);
         if (tc.style == "msvc") {
             if (opts.shared) argv.push_back("/LD");
             else argv.push_back("/F67108864");

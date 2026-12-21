@@ -111,6 +111,40 @@ def check_diagnostic(bit, cwd, run):
             client.p.wait()
 
 
+def check_dev_fast(bit, source, binary, run):
+    fast = ["--profile", "dev-fast"]
+    for option in ("--debug", "-g", "--debug-info", "--shared", "--standalone", "--jit"):
+        for flags in ([option, *fast], [*fast, option]):
+            run([bit, "build", *flags, source.name], status=1, stderr_contains="cannot be combined")
+    for flags in (["--profile"], ["--profile", "other"], [*fast, *fast]):
+        run([bit, "build", source.name, *flags], status=1, stderr_contains="--profile dev-fast")
+    for verb in ("run", "check", "toolchain"):
+        run([bit, verb, *fast, source.name], status=1, stderr_contains="--profile")
+    assert run([bit, "run", source.name, "--", *fast]) == "hello\n--profile\ndev-fast\n"
+
+    # The language-level inliner is independent of the host C profile.
+    for level in ("-O0", "-O1", "-O2"):
+        flags = [level, *fast] if level == "-O0" else [*fast, level]
+        stats = run([bit, "build", "--stats", *flags, "-o", binary, source.name])
+        assert f"optimized {level}:" in stats, stats
+        assert run([binary]) == "hello\n"
+
+    # Release overflow wraps, but a zero divisor must still fail. Check the
+    # ordinary and fast native paths against the same expected results.
+    fixture = source.with_name("arithmetic.goose")
+    fixture.write_text("""import os;
+fn main() {
+    var values: i32[>..] = [2000000000, 1000000000, 0];
+    if args().len == 1 { print(values[0] + values[1]); }
+    else { print(values[0] / values[2]); }
+}
+""", encoding="utf-8")
+    for flags in ([], ["-O0"], fast):
+        run([bit, "build", *flags, "-o", binary, fixture.name])
+        assert run([binary]) == "-1294967296\n"
+        assert run([binary, "zero"], status=1, stderr_contains="division by zero") == ""
+
+
 def check(bin_dir, root, *, unpacked):
     bit, goose = (bin_dir / (name + EXE_SUFFIX) for name in ("bit", "goose"))
     cwd = root / "client project"
@@ -139,6 +173,8 @@ def check(bin_dir, root, *, unpacked):
         assert f"usage: {command.stem} " in help_text and variable in help_text, help_text
         assert f"~/{default}" in help_text and "file.goose" in help_text
         run_help = run([command, "help", "run"])
+        assert "--profile dev-fast" in run([command, "help", "build"])
+        assert "--profile" not in run_help
         assert "without an external C compiler" in run_help, run_help
         assert f"Use {command.stem} build for C initialization hooks" in run_help, run_help
         assert run([command, "help", "--man"]).startswith(f".TH {command.stem.upper()} 1")
@@ -178,6 +214,7 @@ def check(bin_dir, root, *, unpacked):
     expected = "hello\n" + "".join(arg + "\n" for arg in arguments)
     assert run([binary, *arguments]) == expected
     assert run([bit, "run", source.name, "--", *arguments]) == expected
+    check_dev_fast(bit, source, binary, run)
     run([bit, "build", "--cc", "sunbit-no-such-cc", source.name], status=1,
         stderr_contains="sunbit-no-such-cc")
     check_diagnostic(bit, cwd, run)

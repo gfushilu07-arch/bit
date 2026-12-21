@@ -44,17 +44,22 @@ def verify_inputs(inputs):
         raise ValueError(f"expected original logq and finite countd at {REV}, plus the hello template")
 
 
-def schedule(rounds):
-    """One cache per app × operation × tool. Each hot operation follows its own warm-up."""
+def edits(rounds):
     for app in BASE:
         for case, count in (("cold", 1), ("unchanged", 3), ("leaf", rounds), ("prepare", 1),
                             ("dependency", rounds), ("error", 1), ("repair", 1)):
             for pair in range(count):
-                for tool in TOOLS if pair % 2 == 0 else reversed(TOOLS):
-                    for op in OPS:
-                        yield app, case, pair, tool, op
-                        if op.startswith("build") and case != "error":
-                            yield app, case, pair, tool, op.replace("build", "start")
+                yield app, case, pair
+
+
+def schedule(rounds):
+    """One cache per app × operation × tool. Each hot operation follows its own warm-up."""
+    for app, case, pair in edits(rounds):
+        for tool in TOOLS if pair % 2 == 0 else reversed(TOOLS):
+            for op in OPS:
+                yield app, case, pair, tool, op
+                if op.startswith("build") and case != "error":
+                    yield app, case, pair, tool, op.replace("build", "start")
 
 
 def edit(base, app, case, pair):

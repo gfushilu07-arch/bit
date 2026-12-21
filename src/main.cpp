@@ -1045,8 +1045,10 @@ go under the cache directory.
 
 Options:
   -o exe                Where the executable goes.
-  -O0, -O1, -O2         Inlining level (default -O2; -O0 with -g). The C
-                        compiler optimizes at every level, unless --debug.
+  -O0, -O1, -O2         Inlining level (default -O2; -O0 with -g).
+  --profile dev-fast    Skip C optimization for the generated program only.
+                        Keeps normal checks and inlining. Incompatible with
+                        --debug, -g, --debug-info, --standalone and --shared.
   --debug               Overflow, range and tag checks that name the source
                         line they fail on, and C debug information.
   -g, --debug-info      --debug, and the C built for stepping the @language@ source
@@ -2088,13 +2090,14 @@ int Main(int argc, char **argv) {
     auto stacks = false;
     auto stats = false;
     auto forcejit = false, standalone = false, shared = false;
+    bool devfast = false;
     auto json = false, refresh = false, debug = false, verbose = false, dryrun = false;
     auto debuginfo = false;   // -g: --debug, and the C built for stepping the Goose source.
     auto jsondiag = false;
     string ccrequest;
     // The inlining at its highest: what a run or build defaults to
     // (DEFAULTOPTLEVEL, optimize.h). The C compiler optimizes whatever the
-    // level, unless --debug (Builder::CFlags).
+    // level, unless --debug or --profile dev-fast (Builder::CFlags).
     // -g keeps every function as a frame of its own: no inlining,
     // unless an -O asks for it.
     auto optlevel = -1;
@@ -2164,6 +2167,18 @@ int Main(int argc, char **argv) {
         else if (arg == "--jit") forcejit = true;
         else if (arg == "--standalone") standalone = true;
         else if (arg == "--shared") shared = true;
+        else if (arg == "--profile") {
+            if (verb != "build") {
+                fprintf(stderr, "--profile is an option of %s build\n", DriverName());
+                return 1;
+            }
+            if (devfast || i + 1 == argc || string(argv[i + 1]) != "dev-fast") {
+                fprintf(stderr, "%s build accepts --profile dev-fast once\n", DriverName());
+                return 1;
+            }
+            i++;
+            devfast = true;
+        }
         else if (arg == "--multi-test") multitest = true;
         else if (arg == "--gen-runtime-header") {
             try {
@@ -2287,13 +2302,18 @@ int Main(int argc, char **argv) {
         // fetched as its entry is reached.
         parseonly = true;
     } else if (verb == "build") {
+        if (devfast && (debug || shared || standalone || forcejit)) {
+            fprintf(stderr, "--profile dev-fast cannot be combined with --debug, -g, "
+                            "--debug-info, --shared, --standalone or --jit\n");
+            return 1;
+        }
         if (multitest || (!headername.empty() && !shared)) {
             fprintf(stderr, "%s build takes one program, and --header only with --shared; "
                             "the flag form (-o out.c) writes the C for a C host\n", DriverName());
             return 1;
         }
         if (shared) standalone = true;
-        buildopts = BuildOptions { debug, verbose, dryrun, standalone, shared, outname };
+        buildopts = BuildOptions { debug, verbose, dryrun, standalone, shared, outname, devfast };
         outname.clear();
     }
     if (files.size() > 1 && !multitest) {
@@ -2639,6 +2659,9 @@ int Main(int argc, char **argv) {
         auto attempt = [&]() -> int {
             if (verb == "build") {
                 builddir = ProgramBuildDir(file);
+                // Different profiles can build the same entry point concurrently.
+                // Keep their generated C, MSVC intermediates and link logs apart.
+                if (devfast) builddir += "/dev-fast";
                 CreateCacheDirectory(builddir);
                 // A previously built executable may still refer to the -g C and its
                 // adjacent map. Keep that path even when rebuilding without -g.

@@ -113,6 +113,15 @@ def run(argv, cwd, env, *, service=False, timeout=120):
                     os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+                except PermissionError:
+                    # On macOS an exiting group leader can still be waitable
+                    # when killpg reports EPERM. Preserve the original error
+                    # only if we can actually reap it.
+                    try:
+                        proc.wait(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        raise
                 proc.wait()
 
     if service and first_ns is None and proc.returncode == 0:

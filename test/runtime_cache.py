@@ -8,6 +8,8 @@ import time
 
 import toolchain as tc
 
+FAST = ("--profile", "dev-fast")
+
 
 def check_runtime_cache(exe, cc, base):
     base = Path(base).resolve()
@@ -31,12 +33,14 @@ def check_runtime_cache(exe, cc, base):
 
 def _check_case(exe, compiler, base, debug):
     home = base / "home"
-    env = dict(os.environ, GOOSE_HOME=str(home), GOOSE_CACHE_TEST=str(base))
+    env = dict(os.environ, GOOSE_HOME=str(home), SUNBIT_HOME=str(home),
+               SUNBIT_CACHE_DIR="", GOOSE_CACHE_TEST=str(base))
     flags = ["--debug"] if debug else []
 
-    def command(name, extra=()):
-        source = base / f"{name}.goose"
-        tc.write_text(source, 'fn main() { print("cache"); }\n')
+    def command(name, extra=(), program=None):
+        source = base / f"{program or name}.goose"
+        if not source.exists():
+            tc.write_text(source, 'fn main() { print("cache"); }\n')
         return [str(arg) for arg in (exe, "build", "--cc", compiler, *flags, *extra,
                                     "-o", base / (name + tc.EXE_SUFFIX), source)]
 
@@ -58,9 +62,21 @@ def _check_case(exe, compiler, base, debug):
             require(time.monotonic() < deadline, message)
             time.sleep(0.01)
 
-    dry = run("dry", ["--dry-run"])
-    require(dry.returncode == 0 and "goose_runtime" in dry.stdout + dry.stderr,
-            dry.stdout + dry.stderr)
+    # Only the final invocation compiles the generated program. -O0 on the
+    # language driver alone never changes either host optimization flag.
+    release, off, info = (("/O2", "/Od", "/Zi") if compiler.stem == "clang-cl"
+                          else ("-O2", "-O0", "-g"))
+    normal = [off, info] if debug else [release]
+    cases = [((), normal), (("-O0",), normal)]
+    if not debug:
+        cases.append((FAST, [off]))
+    for extra, program_flags in cases:
+        dry = run("dry", ["--dry-run", *extra])
+        output = dry.stdout + dry.stderr
+        require(dry.returncode == 0, output)
+        commands = [line.split() for line in output.splitlines() if "goose_runtime." in line]
+        got = [[w for w in words if w in (release, off, info)] for words in commands]
+        require(got == [normal, program_flags], f"unexpected host flags for {extra}: {output}")
     require(not (home / "build/runtime").exists(), "dry run changed the runtime cache")
 
     (base / "fail").touch()
@@ -85,9 +101,14 @@ def _check_case(exe, compiler, base, debug):
                  "runtime compiler did not start")
         require(not cached_objects(), "an unfinished object became a cache hit")
         for i in range(1, 4):
-            workers.append(subprocess.Popen(command(f"concurrent_{i}"), cwd=base, env=env,
+            # Two invocations of the same source with distinct output names
+            # must share only the runtime, not the generated program's C.
+            fast = not debug and i % 2 == 1
+            cmd = command(f"concurrent_{i}", FAST if fast else (),
+                          "concurrent_0" if fast and i == 1 else None)
+            workers.append(subprocess.Popen(cmd, cwd=base, env=env,
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT))
-        wait_for(lambda: len(list(home.glob("build/prog/*/generated/concurrent_*.c"))) == 4,
+        wait_for(lambda: len(list(home.glob("build/prog/*/**/generated/concurrent_*.c"))) == 4,
                  "concurrent builders did not generate their programs")
         (base / "release").touch()
         for worker in workers:
@@ -109,8 +130,9 @@ def _check_case(exe, compiler, base, debug):
         require((base / (f"concurrent_{i}" + tc.EXE_SUFFIX)).read_text() == "linked",
                 "a concurrent program did not link")
     stamp = objects[0].stat().st_mtime_ns
-    warm = run("warm")
-    require(warm.returncode == 0, warm.stdout + warm.stderr)
+    for extra, _ in reversed(cases):
+        warm = run("warm", extra)
+        require(warm.returncode == 0, warm.stdout + warm.stderr)
     require(objects[0].stat().st_mtime_ns == stamp and
             len(set(base.glob("started-*")) - before) == 1,
             "a warm build recompiled the runtime")

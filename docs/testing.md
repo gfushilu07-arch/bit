@@ -514,7 +514,17 @@ cleanup and the compiler timer. No toolchain download is needed for replay.
 python3 -B -m unittest discover -s bench/edit_build
 python3 -B bench/edit_build/measure.py report bench/edit_build/macos-arm64.json
 python3 -B bench/edit_build/measure.py report bench/edit_build/linux-x64.json
+python3 -B bench/edit_build/profiles.py report bench/edit_build/dev-fast/macos-arm64.json
+python3 -B bench/edit_build/profiles.py report bench/edit_build/dev-fast/linux-x64.json
 ```
+
+For a single compiler, the [dev-fast experiment](../bench/edit_build/dev-fast/README.md)
+rotates ordinary builds, explicit `-O0` and `--profile dev-fast` on identical
+edits. Replay checks the actual host flags, the lock, failed builds, two
+launches per successful build and a larger log scan. Run
+`python3 -B test/sunbit_cli.py --bin-dir build` for the profile's CLI and
+arithmetic checks. The main test runner exercises concurrent runtime and
+native cache reuse across profiles with both cc and MSVC flag spellings.
 
 For a new paired run, follow the [edit and build protocol](../bench/edit_build/README.md).
 It needs the original accepted archive and a separate Release build for

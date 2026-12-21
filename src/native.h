@@ -455,7 +455,8 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
     auto &p = ast.packages[pkg];
     // A package is built release whatever the program is (§5.5), one build
     // serving every program, and so is a CMake part. The program's own C
-    // sources follow --debug, built apart.
+    // sources follow --debug, built apart. dev-fast changes only the final
+    // compile/link, so none of these cached objects need a profile suffix.
     auto opts = program.opts;
     opts.debug = opts.debug && pkg == 0 && p.cmake_target.empty();
     Builder b { program.tc, opts, program.msgs };

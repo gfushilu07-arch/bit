@@ -29,10 +29,12 @@ def collect(env: dict):
     calls = []
     with Path(env["EDIT_BUILD_TRACE"]).open("r+", encoding="ascii") as stream:
         for line in stream:
-            m = re.fullmatch(r"(probe|compile|link|compile_link) ([1-9][0-9]*) ([0-9]+)\n", line)
+            m = re.fullmatch(r"(probe|compile|link|compile_link) ([1-9][0-9]*) ([0-9]+)(?: (-O\w*))?\n", line)
             if not m or int(m[3]) > 255:
                 raise ValueError(f"invalid cc trace row {line!r}")
             calls.append(dict(phase=m[1], ns=int(m[2]), code=int(m[3])))
+            if m[4]:
+                calls[-1]["opt"] = m[4]
         stream.truncate(0)
     return calls
 

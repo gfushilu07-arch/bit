@@ -53,9 +53,9 @@ def load(path):
     return json.loads(path.read_bytes(), object_pairs_hook=unique, parse_constant=invalid)
 
 
-def save(data, path):
+def save(data, path, *, validator=None):
     """One complete sample per line keeps raw recordings diffable."""
-    validate(data)
+    (validator or validate)(data)
     metadata = {k: v for k, v in data.items() if k != "rows"}
     with path.open("x", encoding="utf-8", newline="\n") as stream:
         stream.write(json.dumps(metadata, indent=2).removesuffix("\n}") + ',\n  "rows": [\n')
@@ -116,7 +116,9 @@ def command(op, app):
         return ["./app", *args]
     cmd = ["bit", op.split("-")[0], "--locked", "--offline"]
     if op.startswith("build-"):
-        cmd.extend(["-" + op.split("-")[1], "-o", "app"])
+        flags = {"build-default": [], "build-dev-fast": ["--profile", "dev-fast"],
+                 "build-O0": ["-O0"], "build-O2": ["-O2"]}
+        cmd.extend([*flags[op], "-o", "app"])
     if op == "run" and args:
         cmd.extend(["--", *args])
     return cmd
@@ -258,11 +260,10 @@ def validate(data):
         raise ValueError(f"malformed record: {error}") from error
 
 
-def _validate(data):
+def validate_environment(data):
     rounds = data["rounds"]
-    require(positive(rounds) and rounds <= 1000 and type(data["format"]) is int and data["format"] == 1,
-            "invalid experiment")
-    require(data["target"] in PREVIOUS and data["cache"] == CACHE and data["revision"] == workloads.REV,
+    require(positive(rounds) and rounds <= 1000, "invalid rounds")
+    require(data["target"] in PREVIOUS and data["revision"] == workloads.REV,
             "incorrect platform or input revision")
     cc = data["cc"]
     require(data["clock"] == "monotonic_ns" and data["rss"] == RSS and positive(data["cpu_count"])
@@ -270,10 +271,17 @@ def _validate(data):
             and digest(cc["trace_sha256"]), "missing machine or compiler information")
     require(datetime.datetime.fromisoformat(data["started"]) < datetime.datetime.fromisoformat(data["finished"]),
             "invalid run timestamps")
-    require(len(data["load"]) == len(workloads.BASE) * (7 + 2 * rounds)
+    workloads.verify_inputs(data["inputs"])
+    require(len(data["load"]) == sum(1 for _ in workloads.edits(rounds))
             and all(len(row) == 3 and all(type(x) in (int, float) and math.isfinite(x) and x >= 0 for x in row)
                     for row in data["load"]), "invalid load readings")
-    workloads.verify_inputs(data["inputs"])
+
+
+def _validate(data):
+    validate_environment(data)
+    rounds = data["rounds"]
+    require(type(data["format"]) is int and data["format"] == 1 and data["cache"] == CACHE,
+            "invalid experiment")
     tools = data["tools"]
     distinct = all(tools["candidate"][key] != tools["previous"][key]
                    for key in ("version", "archive_sha256", "bit_sha256"))
@@ -303,11 +311,15 @@ def _validate(data):
     require(len(rows) == n + 1, "extra samples")
 
 
-def collect(args, root):
-    inputs = workloads.read_inputs(args.examples)
+def environment(root):
     env = dict(PATH="/usr/bin:/bin:/usr/sbin:/sbin", HOME=str(root), TMPDIR=str(root),
                LC_ALL="C", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="")
-    env, cc = host.prepare(root, env)
+    return host.prepare(root, env)
+
+
+def collect(args, root):
+    inputs = workloads.read_inputs(args.examples)
+    env, cc = environment(root)
     tools, bits = {}, {}
     for label, archive, expected in (("previous", args.previous, PREVIOUS[target()]),
                                      ("candidate", args.candidate, args.candidate_sha256)):

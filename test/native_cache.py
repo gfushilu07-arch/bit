@@ -13,6 +13,7 @@ import time
 
 import toolchain as tc
 
+FAST = ("--profile", "dev-fast")
 WAITING = "waiting for another goose building the package shared's C"
 
 
@@ -37,7 +38,8 @@ def check_native_cache(exe, cc, base):
 def _check_case(exe, compiler, base):
     home = base / "home"
     # A live progress line on the pipe as well, which says what a build waits for.
-    env = dict(os.environ, GOOSE_HOME=str(home), GOOSE_CACHE_TEST=str(base),
+    env = dict(os.environ, GOOSE_HOME=str(home), SUNBIT_HOME=str(home),
+               SUNBIT_CACHE_DIR="", GOOSE_CACHE_TEST=str(base),
                GOOSE_PROGRESS="live", COLUMNS="200")
     pkg = base / "pkgs" / "shared"
     pkg.mkdir(parents=True)
@@ -46,11 +48,11 @@ def _check_case(exe, compiler, base):
     tc.write_text(pkg / "shared.c", "/* What the controlled compiler compiles. */\n")
     tc.write_text(pkg / "shared.build", 'c_sources = ["shared.c"];\n')
 
-    def start(name):
+    def start(name, flags=()):
         source = base / f"{name}.goose"
         tc.write_text(source, 'import std;\nimport shared from "./pkgs/shared";\n'
                               "fn main() { print(shared::one()); }\n")
-        argv = [str(a) for a in (exe, "build", "--cc", compiler, "-o",
+        argv = [str(a) for a in (exe, "build", "--cc", compiler, *flags, "-o",
                                  base / (name + tc.EXE_SUFFIX), source)]
         p = subprocess.Popen(argv, cwd=base, env=env, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT)
@@ -81,12 +83,27 @@ def _check_case(exe, compiler, base):
             require(time.monotonic() < deadline, message)
             time.sleep(0.01)
 
+    def compiled(worker):
+        # Check actual commands as well as cache hits. A wrong profile for
+        # a cached object can otherwise go unnoticed until a different build.
+        result = []
+        for line in "".join(worker.text).splitlines():
+            words = line.split()
+            if "-c" in words or "/c" in words:
+                src = next((s for s in ("shared.c", "local.c", "goose_runtime.c") if s in line), None)
+                require(src, f"unexpected object compilation: {line}")
+                opts = [w for w in words if w in ("-O2", "/O2", "-O0", "/Od")]
+                result.append((src, opts))
+        return sorted(result)
+
     workers = []
     try:
-        workers.append(start("first"))
-        wait_for(lambda: package_compiles(), "the package's C did not start compiling")
+        workers.append(start("first", (*FAST, "-v")))
+        wait_for(lambda: package_compiles() or workers[0].poll() is not None,
+                 "the package's C did not start compiling")
+        require(package_compiles(), "".join(workers[0].text))
         for i in range(3):
-            workers.append(start(f"concurrent_{i}"))
+            workers.append(start(f"concurrent_{i}", FAST if i == 1 else ()))
         # Each waits for the first build, unless it compiles the C itself.
         wait_for(lambda: len(package_compiles()) > 1 or
                  all(WAITING in "".join(w.text) for w in workers[1:]),
@@ -107,9 +124,20 @@ def _check_case(exe, compiler, base):
     for name in ["first"] + [f"concurrent_{i}" for i in range(3)]:
         require((base / (name + tc.EXE_SUFFIX)).read_text() == "linked",
                 f"{name} did not link")
-    before = len(compiles())
-    warm = start("warm")
-    warm.wait(timeout=60)
-    warm.reader.join(timeout=60)
-    require(warm.returncode == 0, "".join(warm.text))
-    require(len(compiles()) == before, "a warm build compiled again")
+    # Compile the program's own sidecar under dev-fast first. Only --debug
+    # needs a different sidecar object and runtime. The package stays shared.
+    tc.write_text(base / "warm.build", 'c_sources = ["local.c"];\n')
+    tc.write_text(base / "local.c", "/* Program sidecar. */\n")
+    optimized, debug = (["/O2"], ["/Od"]) if compiler.stem == "clang-cl" else (["-O2"], ["-O0"])
+    first = compiled(workers[0])
+    require(("shared.c", optimized) in first, f"unexpected package compilation: {first}")
+    for flags, want in ((FAST, [("local.c", optimized)]), ((), []),
+                        (("--debug",), [("goose_runtime.c", debug), ("local.c", debug)]),
+                        (FAST, []), ((), [])):
+        warm = start("warm", (*flags, "-v"))
+        warm.wait(timeout=60)
+        warm.reader.join(timeout=60)
+        require(warm.returncode == 0, "".join(warm.text))
+        require(package_compiles() == built, f"rebuilt the shared package with {flags}")
+        got = compiled(warm)
+        require(got == want, f"unexpected object builds with {flags}: {got}, expected {want}")

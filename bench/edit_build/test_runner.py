@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 if __package__:
     from .runner import run
@@ -92,6 +93,10 @@ print('later')
         failure = self.child("import sys; sys.exit(7)", service=True)
         self.assertEqual(failure["code"], 7)
         self.assertIsNone(failure["first_ns"])
+
+    def test_exiting_process_group(self):
+        with patch("os.killpg", side_effect=PermissionError), self.assertRaisesRegex(RuntimeError, "countd"):
+            self.child("print('READY 0')", service=True)
 
     def test_output_limit(self):
         with self.assertRaisesRegex(RuntimeError, "output exceeded"):

@@ -64,7 +64,12 @@ int main(int argc, char **argv) {
     int64_t elapsed = now_ns() - start;
     int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
     char row[96];
-    int n = snprintf(row, sizeof row, "%s %" PRId64 " %d\n", phase(argv + 1), elapsed, code);
+    const char *opt = "";
+    for (char **p = argv + 1; *p; ++p) {
+        if (strncmp(*p, "-O", 2) == 0) opt = *opt ? "multiple" : *p;
+    }
+    int n = snprintf(row, sizeof row, "%s %" PRId64 " %d%s%s\n", phase(argv + 1),
+                     elapsed, code, *opt ? " " : "", opt);
     if (n <= 0 || (size_t)n >= sizeof row || write(fd, row, n) != n || close(fd)) {
         fprintf(stderr, "cannot record cc trace\n");
         return 125;
