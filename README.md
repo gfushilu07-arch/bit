@@ -51,6 +51,11 @@ The app prints `42`. The test reports `1 passed, 0 failed`. Both call
 [Try a change that fails the test](docs/packages.md#start-an-application-with-a-test).
 For just the manifest, entry point and lock, use `build/bit init hello` instead.
 
+To [check on save](docs/command_line.md#bit-dev), run
+`build/bit dev --check --project hello/bit.project`. Save a typo in
+`hello/logic.goose`, then fix it. The same terminal shows the diagnostic
+and the next successful check. Press Ctrl-C to stop.
+
 To [start a reusable library](docs/packages.md#create-and-consume-a-library),
 run `build/bit init --lib calc`. It creates `calc/calc.goose` and a test.
 Run `build/bit test --project calc/bit.project --locked --offline`.

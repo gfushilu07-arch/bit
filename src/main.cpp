@@ -76,6 +76,7 @@
 #include "project_edit.h"
 #include "project_vendor.h"
 #include "project_doc.h"
+#include "project_watch.h"
 
 extern "C" char **gs_cli_args(int *argc, char **argv);
 
@@ -248,7 +249,12 @@ static Diagnostic ImportDiagnostic(const string &file, const Import &imp, const 
 // they are used.
 void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlibdirs,
                   const string &exedir, const SourceProvider &sources, const ProjectManifest *project,
-                  ProjectResolution *resolution) {
+                  ProjectResolution *resolution, ProjectInputs *inputs) {
+    auto track = [&](int index, const string &path) {
+        if (!inputs) return;
+        const auto &pkg = ast.packages[index];
+        if (!pkg.stdlib && pkg.cachekey.empty() && pkg.builtin < 0) inputs->Track(path);
+    };
     const auto vendor = resolution && !resolution->vendor.directory.empty() ? &resolution->vendor : nullptr;
     const auto vendor_prefix = vendor ? vendor->directory + "/src/" : string();
     auto available = [&](const string &path) {
@@ -260,7 +266,11 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
     const auto &entry = project ? project->entry : rootpath;
     auto rootdir = DirOf(entry);
     ast.packages.push_back(Package { PathStem(entry), rootdir, false });
-    LoadSidecar(ast.packages[0], true);
+    auto sidecar = [&](Package &pkg, bool isprogram, bool local) {
+        if (inputs && local) inputs->Track(cat(pkg.root, pkg.name, ".build"));
+        LoadSidecar(pkg, isprogram);
+    };
+    sidecar(ast.packages[0], true, true);
     auto stdlibpkg = [&](const string &dir) {
         for (size_t i = 0; i < ast.packages.size(); i++)
             if (ast.packages[i].stdlib && ast.packages[i].root == dir) return (int)i;
@@ -274,10 +284,10 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
     // Tests replace the application entry. Restore its source-only direct imports
     // from the checked lock, resolving path selections relative to the manifest.
     if (resolution && resolution->IncludesTestPackages()) {
-        auto &inputs = resolution->application_inputs ? *resolution->application_inputs : resolution->previous;
-        for (const auto &edge : inputs.roots) {
+        auto &application = resolution->application_inputs ? *resolution->application_inputs : resolution->previous;
+        for (const auto &edge : application.roots) {
             if (declared.contains(edge.name)) continue;
-            const auto &node = inputs.packages.at(edge.name);
+            const auto &node = application.packages.at(edge.name);
             PackageSource source;
             if (!node.path.empty()) {
                 source.ispath = true;
@@ -307,12 +317,13 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
     auto materialize = [&](const string &name, DeclaredPackage &p) {
         if (p.pkg >= 0) return p.pkg;
         select_release(name, p);
+        if (inputs && p.source.ispath) inputs->Track(cat(p.source.dir, name, ".goose"));
         string cachekey;
         auto root = resolution ? resolution->Load(p.source, name, cachekey) : PackageRoot(p.source, name);
         checkroot(name, root);
         Package package { name, root, false };
         if (!p.source.ispath) package.cachekey = resolution ? cachekey : GitCacheKey(p.source);
-        LoadSidecar(package, false);
+        sidecar(package, false, p.source.ispath);
         ast.packages.push_back(std::move(package));
         return p.pkg = (int)ast.packages.size() - 1;
     };
@@ -505,6 +516,7 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
                     // its sub.goose); a blessed name, its package loaded as if
                     // the root had declared it (§4.5); the standard library.
                     auto local = cat(ast.packages[pkg].root, imp.path, ".goose");
+                    track(pkg, local); // Also a missing file that would shadow a package or stdlib.
                     auto first = imp.path.substr(0, imp.path.find('/'));
                     auto rest = imp.path.size() > first.size() ? imp.path.substr(first.size() + 1)
                                                                : first;
@@ -578,6 +590,7 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
                     if (std::find(req.begin(), req.end(), imppkg) == req.end())
                         req.push_back(imppkg);
                 }
+                track(imppkg, imppath);
                 importsof[fileidx].push_back(imppath);
                 ast.imports.push_back({ imp.line, imp.end, imppath });
                 if (loaded.insert(imppath).second) {
@@ -1219,6 +1232,17 @@ Options:
   --timeout-ms N        Limit each JIT and native test file as in bit test.
   --apply ID            Recreate and retest this preview before adopting it.
 )";
+    if (sunbit_driver && topic == "dev") return
+R"(usage: bit dev --check [--project FILE] [--locked] [--offline] [--vendored[=DIR]]
+
+Check now and after local edits. Continue after errors. Ctrl-C stops watching.
+
+  --check               Check the application without running it.
+  --project FILE        Read this manifest (default: ./bit.project).
+  --locked              Require an up-to-date bit.lock (always in effect).
+  --offline             Use local sources only (always in effect).
+  --vendored            Verify vendor/ beside the manifest, or use --vendored=DIR.
+)";
     if (sunbit_driver && topic == "test") return
 R"(usage: bit test [--project FILE] [--locked] [--offline] [--vendored[=DIR]] [--jit | --native] [-O0 | -O1 | -O2]
                 [--debug | -g | --debug-info] [--stats] [--list | --timeout-ms N]
@@ -1430,6 +1454,7 @@ static string DriverText(string text) {
     substitute("@cmd@", DriverName());
     substitute("@projectcommands@", sunbit_driver ? "  init       Create an executable or library project.\n"
                                                  "  lock       Record exact project dependencies in bit.lock.\n"
+                                                  "  dev        Check the project after local edits.\n"
                                                   "  test       Run the project tests.\n"
                                                   "  deps       Inspect the locked dependency graph.\n"
                                                   "  doc        Query declarations, signatures and examples.\n"
@@ -1582,7 +1607,7 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
 // The commands, in the order the help lists them.
 static vector<string> DriverVerbs() {
     vector<string> verbs { "run", "build", "check", "fetch" };
-    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "test", "deps", "doc", "vendor", "upgrade",
+    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "dev", "test", "deps", "doc", "vendor", "upgrade",
                                                  "add", "remove", "cache", "registry", "search", "info", "publish", "yank" });
     verbs.insert(verbs.end(), { "format", "toolchain", "version", "lsp", "completion", "help" });
     return verbs;
@@ -2119,6 +2144,8 @@ int Main(int argc, char **argv) {
     if (verb == "lsp") return RunLsp(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "format") return RunFormat(vector<string>(argv + firstarg, argv + argc));
     string outname, headername, stdlibdir, shaderfile, shadersource, dumpfile, projectpath, vendored;
+    const bool watching = verb == "dev";
+    if (watching) verb = "check";
     bool projectcommand = sunbit_driver && (verb == "check" || verb == "build" || verb == "run" ||
                                             verb == "lock" || verb == "fetch");
     bool locked = false, recover = false;
@@ -2142,9 +2169,15 @@ int Main(int argc, char **argv) {
     // unless an -O asks for it.
     auto optlevel = -1;
     vector<string> cdefines, progargs, includenames, files;
-    set<string> lockupdates;
+    set<string> lockupdates, watchoptions;
     for (int i = firstarg; i < argc; i++) {
         string arg = argv[i];
+        if (watching && (!watchoptions.insert(arg).second ||
+                         (arg != "--check" && arg != "--project" && arg != "--locked" &&
+                          arg != "--offline" && arg != "--vendored" && !arg.starts_with("--vendored=")))) {
+            fprintf(stderr, "unexpected bit dev argument: %s\n", arg.c_str());
+            return 1;
+        }
         if (verb == "lock" && arg != "--project" && arg != "--offline" && arg != "--update" &&
             arg != "--recover" && arg != "--diagnostics" && arg != "--color") {
             fprintf(stderr, "unexpected bit lock argument: %s\n", arg.c_str());
@@ -2304,6 +2337,11 @@ int Main(int argc, char **argv) {
         }
         else files.push_back(arg);
     }
+    if (watching) {
+        if (!nocgen) { fputs("bit dev requires --check\n", stderr); return 1; }
+        projectpath = ProjectManifestPath(projectpath);
+        package_nofetch = true;
+    }
     if (verbose || dryrun) ProgressPlain();
     if (verb == "toolchain") {
         try {
@@ -2376,7 +2414,7 @@ int Main(int argc, char **argv) {
         fprintf(stderr, "%s requires a Sunbit project\n", vendored.empty() ? "--locked" : "--vendored");
         return 1;
     }
-    if (!projectpath.empty()) {
+    if (!watching && !projectpath.empty()) {
         if (!files.empty() || multitest) {
             fprintf(stderr, "--project cannot be combined with input files or --multi-test\n");
             return 1;
@@ -2412,7 +2450,7 @@ int Main(int argc, char **argv) {
         }
         files.push_back(testentry.empty() ? project.entry : cat(DirOf(project.path), "tests/", testentry));
     }
-    if (files.empty()) {
+    if (!watching && files.empty()) {
         auto help = HelpText(verb);
         fprintf(stderr, "%s\n%s%s\n", help.substr(0, help.find("\n\n") + 1).c_str(), DriverName(),
                 verb.empty() ? " --help lists the commands and common options."
@@ -2457,6 +2495,9 @@ int Main(int argc, char **argv) {
     // The compile's diagnostics as data (--diagnostics json): the warnings
     // as they come, then the error's.
     vector<Diagnostic> found;
+    ProjectWatch watch;
+    SourceProvider snapshot;
+    if (watching) snapshot = [&](const string &path) { return watch.inputs.Lookup(path); };
     auto compile = [&]() -> int {
         if (tokens && projectpath.empty()) {
             DumpTokens(filename);
@@ -2473,7 +2514,8 @@ int Main(int argc, char **argv) {
             ProjectResolution resolution(project, testentry.empty() ? ProjectResolution::UseLock : ProjectResolution::TestLock);
             resolution.vendor.directory = VendorDirectory(project.path, vendored);
             resolution.Read();
-            ParseProgram(ast, filename, stdlibdirs, DirOf(exe), {}, &project, &resolution);
+            ParseProgram(ast, filename, stdlibdirs, DirOf(exe), snapshot, &project, &resolution,
+                         watching ? &watch.inputs : nullptr);
             if (!ast.errors.empty()) return 1;
             resolution.VerifyGraph();
             if (tokens) { DumpTokens(filename); return 0; }
@@ -2805,6 +2847,12 @@ int Main(int argc, char **argv) {
         if (jsondiag) fputs(DiagnosticsJson(found, astp.get()).c_str(), stdout);
         return code;
     };
+    if (watching) return watch.Run(projectpath, vendored, [&]() {
+        project = ReadProject(projectpath, [&](const string &path) { return watch.inputs.Track(path); });
+        auto result = run(project.entry);
+        astp.reset();
+        return result;
+    });
     if (!multitest) return run(files[0]);
     // Each file has an Ast and a compile thread of its own, which is all the
     // state a compile has. The mark goes after a line break of its own, so a
@@ -2843,6 +2891,41 @@ int Main(int argc, char **argv) {
 #endif
 
 namespace goose {
+
+// Signal handlers only set a lock-free flag. Finish the current check and
+// release compiler state on the main thread before leaving the driver.
+#ifdef _WIN32
+static BOOL WINAPI WatchConsoleEvent(DWORD event) {
+    if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) return FALSE;
+    watch_interrupted = true;
+    return TRUE;
+}
+
+static bool InstallWatchInterrupt() {
+    return SetConsoleCtrlHandler(WatchConsoleEvent, TRUE) != 0;
+}
+
+static long long WatchCpuMicros() {
+    FILETIME created, exited, kernel, user;
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return 0;
+    auto ticks = [](FILETIME t) { return ((uint64_t)t.dwHighDateTime << 32) | t.dwLowDateTime; };
+    return (long long)((ticks(kernel) + ticks(user)) / 10);
+}
+#else
+static bool InstallWatchInterrupt() {
+    struct sigaction action {};
+    action.sa_handler = [](int) { watch_interrupted = true; };
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESTART;
+    return sigaction(SIGINT, &action, nullptr) == 0 && sigaction(SIGTERM, &action, nullptr) == 0;
+}
+
+static long long WatchCpuMicros() {
+    timespec t {};
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
+    return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+#endif
 
 // Init runs on the main thread without workers. Defer ordinary interrupts
 // until the new files are complete or the failed writes have been undone.

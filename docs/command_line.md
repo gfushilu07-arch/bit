@@ -232,6 +232,47 @@ and exit code 1 when it is not. It takes the options in
 editor or another tool the errors as data ([§6](#6-what-goose-prints)), and
 with `--stacks` a check also reports the program's data stacks.
 
+### bit dev
+
+```sh
+bit dev --check
+bit dev --check --project examples/logq/bit.project --locked --offline
+bit dev --check --vendored=local-export
+```
+
+Sunbit checks the saved application immediately, then checks again after
+edits. Each check uses the same front end as `bit check`. No application or
+test runs. A missing project or a failed check keeps the watcher alive.
+The default manifest is `bit.project` in the current directory. Use
+`--project FILE` to select another manifest. Individual source arguments
+are invalid.
+
+Both `--locked` and `--offline` are always in effect. The watcher never
+writes the lock or fetches packages. Run `bit lock` explicitly to adopt
+dependency changes. For a missing checkout run `bit fetch`, then restart
+the watcher or edit a tracked file. With `--vendored`, each check verifies
+the export in `vendor` beside the manifest. `--vendored=DIR` selects another
+directory, with relative paths resolved from the manifest.
+
+The watcher compares file contents, including the manifest, lock, entry,
+imported local modules, reached path packages and their `.build` files.
+Missing import candidates stay on the list. A check rebuilds the list,
+so replacing a dependency drops its old files. Polling runs at roughly
+25 ms intervals with a 20 ms quiet period after a change. Multiple saves
+can produce one result. A save during a check can produce two results,
+with the last one reflecting the new contents.
+
+Build outputs, editor backups, unrelated projects, test files outside the
+application graph, the standard library and package caches are outside this
+watch set. For exports it tracks `FORMAT` and the presence of `src` and
+`objects`. Restart after replacing the contents of an export in place.
+
+Standard output reports `bit dev: checking` followed by `bit dev: ok` or
+`bit dev: failed`. Diagnostics go to standard error. Ctrl-C lets the current
+check finish, prints [scan and CPU totals](../bench/edit_build/watch/README.md)
+on standard error and exits with status 0. Use `bit check` for a one-shot
+exit status in CI.
+
 ## 5. Options for run, build and check
 
 These options have the same meaning for `goose run`, `goose build`,

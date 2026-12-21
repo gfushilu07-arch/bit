@@ -521,6 +521,13 @@ in the workflow. Windows uses a ZIP archive and a standalone `logq.exe`.
 
 ### Replay edit and build measurements
 
+Run `python3 -I test/project_dev.py --exe build/bit` to check the watch
+loop with real saves, dependency changes, redirected diagnostics and
+interrupts. On Windows use `build/Release/bit.exe` or `build/Debug/bit.exe`.
+The [watch measurements](../bench/edit_build/watch/README.md) use a
+Release build and separate copies of `examples/logq` for manual and
+automatic checks. The Windows scripts use a private console for Ctrl-Break.
+
 On macOS or Linux, use Python 3.10+ and the system C compiler. The tests
 recompute the two reports from their stored samples and reject stale outputs,
 missing pairs, lock drift and failed commands. They also check subprocess

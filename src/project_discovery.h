@@ -4,6 +4,10 @@
 
 namespace goose {
 
+inline string ProjectManifestPath(const string &path) {
+    return ForwardSlashes(AbsolutePath(path.empty() ? "bit.project" : path));
+}
+
 struct RegistryQuery {
     bool info, offline = false, json = false;
     string term, url, alias, version, project;
@@ -53,7 +57,7 @@ struct RegistryQuery {
             alias = "index";
         } else {
             if (!RegistryName(alias)) throw CompileError { "invalid registry alias" };
-            auto manifest = ReadProject(project.empty() ? "bit.project" : project, {}, ProjectFiles::ManifestOnly);
+            auto manifest = ReadProject(ProjectManifestPath(project), {}, ProjectFiles::ManifestOnly);
             auto found = manifest.registries.find(alias);
             if (found == manifest.registries.end()) throw CompileError { cat("unknown registry alias: ", alias) };
             url = found->second;
