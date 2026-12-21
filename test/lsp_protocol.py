@@ -69,9 +69,28 @@ def _read_frame(stream):
     body = stream.read(length)
     if len(body) != length:
         raise EOFError(f"incomplete LSP body ({len(body)} of {length} bytes)")
-    message = json.loads(body)
-    if not isinstance(message, dict):
-        raise ValueError("expected a JSON-RPC object")
+    message = json.loads(body.decode("utf-8"))
+    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+        raise ValueError("expected a JSON-RPC 2.0 object")
+    # Match the envelopes emitted by Server::Respond and Workspace::Request.
+    # Python otherwise treats a JSON true as the integer request id 1.
+    if "id" in message and type(message["id"]) not in (str, int):
+        raise ValueError("invalid JSON-RPC id")
+    if "method" in message:
+        if not isinstance(message["method"], str) or "result" in message or "error" in message:
+            raise ValueError("invalid JSON-RPC method message")
+        if message["method"] == "textDocument/publishDiagnostics":
+            params = message.get("params")
+            if ("id" in message or not isinstance(params, dict) or not isinstance(params.get("uri"), str)
+                    or not isinstance(params.get("diagnostics"), list)):
+                raise ValueError("invalid publishDiagnostics notification")
+    elif "id" not in message or ("result" in message) == ("error" in message):
+        raise ValueError("expected an id and exactly one of result or error")
+    elif "error" in message:
+        error = message["error"]
+        if (not isinstance(error, dict) or type(error.get("code")) is not int
+                or not isinstance(error.get("message"), str)):
+            raise ValueError("invalid JSON-RPC error")
     return message
 
 
@@ -200,6 +219,7 @@ class Client:
         try:
             for message in pending:
                 if time.monotonic() >= deadline:
+                    self.pending.append(message)
                     raise self._failure(f"timeout waiting for {what}")
                 if not match(message):
                     self.pending.append(message)
@@ -240,7 +260,7 @@ class Client:
 
     def notification(self, method, timeout=30):
         deadline = time.monotonic() + timeout
-        return self._take(lambda m: m.get("method") == method, deadline, method)["params"]
+        return self._take(lambda m: m.get("method") == method, deadline, method).get("params")
 
     def diagnostics_for(self, uri, accept=lambda diags: True, timeout=30):
         """Consume rejected versions only for this URI, within one time budget."""
@@ -256,7 +276,10 @@ class Client:
         def accepted(message):
             nonlocal last
             last = message["params"]["diagnostics"]
-            return accept(last)
+            accepted_in_time = accept(last)
+            if time.monotonic() >= deadline:
+                raise self._failure(f"timeout waiting for diagnostics for {uri}")
+            return accepted_in_time
 
         try:
             self._take(matches, deadline, f"diagnostics for {uri}", accepted)

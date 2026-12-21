@@ -13,6 +13,13 @@ URI = "file:///Workspace/Main.goose"
 OTHER = "file:///other"
 DIAGNOSTICS = "textDocument/publishDiagnostics"
 SLACK = 0.35  # Allow for scheduler latency and process reaping, not another response budget.
+MALFORMED = {
+    "boolean-id": {"id": True, "result": "not reply 1"},
+    "missing-result": {"id": 1},
+    "both": {"id": 1, "result": None, "error": {"code": -32601, "message": "unknown"}},
+    "bad-uri": {"method": DIAGNOSTICS, "params": {"uri": 12, "diagnostics": []}},
+    "missing-diagnostics": {"method": DIAGNOSTICS, "params": {"uri": URI}},
+}
 
 
 def peer(case):
@@ -59,6 +66,8 @@ def peer(case):
         dst.write(b'Content-Length: 99\r\n\r\n{"id":')
     elif case == "invalid":
         dst.write(b"Content-Length: -1\r\n\r\n")
+    elif case in MALFORMED:
+        emit(**MALFORMED[case])
     elif case == "noise":
         while True:
             emit(method="noise", params={})
@@ -72,13 +81,14 @@ def peer(case):
         time.sleep(0.50)
         diagnostics(URI.upper(), "old")
         diagnostics(OTHER, "unrelated")
-    elif case == "pending":
+    elif case in ("pending", "late-accept"):
         diagnostics(URI, "old")
         diagnostics(URI, "new")
         emit(id=rid, result=None)
     elif case == "interleave":
         second = receive()["id"]
         emit(method="note", params=[1])
+        emit(method="ping")
         emit(id=second, result="second")
         emit(method="refresh", id="server", params={})
         ack = receive()
@@ -124,6 +134,7 @@ def check(client, case):
         assert client.requests == ["refresh"]
         assert client.reply(second, timeout=1) == "second"
         assert client.notification("note") == [1]
+        assert client.notification("ping") is None
         assert client.diagnostics_for(URI, lambda ds: ds[0]["message"] == "new") == [{"message": "new"}]
         assert client.published[URI.lower()] == [{"message": "new"}]
         assert client.diagnostics_for(OTHER, timeout=1) == [{"message": "unrelated"}]
@@ -134,22 +145,23 @@ def check(client, case):
     elif case in ("stderr", "late"):
         assert client.reply(rid, timeout=0.8) == case
     else:
-        if case == "pending":
+        if case in ("pending", "late-accept"):
             client.reply(rid, timeout=3)  # Both versions are already in pending.
 
         def accept(ds):
-            if case == "pending" and ds[0]["message"] == "old":
-                time.sleep(0.12)  # Evaluating a rejected version used up the budget.
+            if case in ("pending", "late-accept") and ds[0]["message"] == "old":
+                time.sleep(0.12)  # A late decision cannot accept either queued version.
+                return case == "late-accept"
             return ds[0]["message"] == "new"
 
-        budget = {"rejected": 0.7, "stuck-exit": 0.4}.get(case, 0.10)
+        budget = 1 if case in MALFORMED else {"rejected": 0.7, "stuck-exit": 0.4}.get(case, 0.10)
         expected = [str(rid)]
         start = time.monotonic()
         try:
             if case == "stuck-exit":
                 expected = ["ignoring-exit"]
                 client.shutdown(timeout=budget)
-            elif case in ("rejected", "pending"):
+            elif case in ("rejected", "pending", "late-accept"):
                 expected = [URI, "old"]
                 client.diagnostics_for(URI, accept, timeout=budget)
             elif case in ("noise", "silent"):
@@ -162,6 +174,8 @@ def check(client, case):
             assert elapsed <= budget + SLACK, (case, elapsed, error)
             if case == "exit":
                 expected = ["7"]
+            elif case in MALFORMED:
+                assert elapsed < budget, (case, error)  # Protocol error, not a timeout.
             elif case in ("truncated", "invalid"):
                 expected = []
             else:
@@ -182,8 +196,9 @@ def worker():
         # Client runs [exe, "lsp", case]. Python reads this script as its entry.
         shutil.copyfile(__file__, Path(tmp) / "lsp")
         threads = set(threading.enumerate())
-        for case in ("silent", "header", "body", "noise", "requests", "rejected", "pending", "exit",
-                     "truncated", "invalid", "stderr", "late", "interleave", "interleave", "stuck-exit", "close"):
+        for case in (*MALFORMED, "silent", "header", "body", "noise", "requests", "rejected",
+                     "pending", "late-accept", "exit", "truncated", "invalid", "stderr", "late",
+                     "interleave", "interleave", "stuck-exit", "close"):
             client = Client(sys.executable, tmp, case)
             try:
                 check(client, case)

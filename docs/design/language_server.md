@@ -507,7 +507,12 @@ covers the Python client used by the protocol, project and diagnostic tests.
 The server still speaks [LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/).
 The client hands complete frames to the test thread. It rejects short
 bodies even if their bytes happen to form valid JSON. The test reader
-limits a header line to 8 KiB and a body to 64 MiB.
+limits a header line to 8 KiB and a body to 64 MiB. It validates the
+[JSON-RPC 2.0 envelope](https://www.jsonrpc.org/specification#response_object)
+before dispatch. Replies must contain exactly one of `result` or `error`.
+This catches a missing result while allowing a successful null result.
+The test client also rejects boolean IDs and malformed diagnostic
+notifications before they can change the published diagnostics.
 
 [VS Code JSON-RPC at protocol 3.17.5](https://github.com/microsoft/vscode-languageserver-node/blob/release/protocol/3.17.5/jsonrpc/src/common/messageReader.ts)
 tracks partial messages. A peer that never starts a message also needs a
@@ -523,7 +528,10 @@ requests, unrelated messages and rejected diagnostic versions all use the
 remaining time. A timeout aborts the session and reports the awaited
 request, method or URI. A normal shutdown waits for the reply and process
 exit within the same budget. The client reaps its direct child on either
-path. Callers close the client on assertion failures too.
+path. Callers close the client on assertion failures too. Synchronous
+diagnostic filters must return promptly. The client checks the deadline
+again when they return. A test peer must keep its protocol pipes private
+so that no descendant holds them open after it exits.
 
 [Research on flaky Rust tests](https://arxiv.org/abs/2502.02760) identifies
 asynchronous waiting as a source of failures. The [controlled peer](../../test/lsp_protocol_timeout.py)
