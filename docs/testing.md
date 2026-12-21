@@ -538,7 +538,13 @@ Run `python3 -I -B test/project_dev_process.py --exe build/bit --output build/de
 with a fresh output path to record [restart and shutdown timings](design/sunbit-dev.md).
 The test uses an OS-assigned TCP port on loopback, checks the reply after
 each handover and interrupts the watcher with unread output pipes. Omit
-`--output` to run without saving a report.
+`--output` to run without saving a report. The same test runs application
+and test listeners inside `process::run_managed`, checks a shorter inner
+timeout and an early caller exit, and verifies that an unrelated listener
+still replies. The timings cover the ordinary runner only.
+Run `python3 test/project_test_timeout.py --exe build/bit` to exercise the
+opposite deadline order. The outer capture expires while a timed test
+worker is still running. A file released after return detects late writes.
 
 The [watch measurements](../bench/edit_build/watch/README.md) use a
 Release build and separate copies of `examples/logq` for manual and

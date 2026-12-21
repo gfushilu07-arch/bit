@@ -305,10 +305,11 @@ Press Ctrl-C to stop watching. Sunbit terminates the managed process
 group or Windows job, writes [scan and CPU totals](../bench/edit_build/watch/README.md)
 to standard error and exits with status 0. Forced termination can lose
 buffered output. Full or closed pipes can drop supervisor messages.
-On POSIX, an application that calls `process::run_managed` or starts
-`bit test --timeout-ms` creates another process group. Its descendants
-can outlive a restart or Ctrl-C. See the [cleanup limits](design/sunbit-dev.md)
-before using nested commands.
+A nested `process::run_managed` or `bit test --timeout-ms` keeps its own
+deadline. On POSIX a guard stops the nested group if its caller exits
+during a restart or interrupt. This cleanup is asynchronous. Windows uses
+nested jobs. See the [cleanup limits](design/sunbit-dev.md#嵌套受管进程)
+for detached programs and older executables.
 
 ## 5. Options for run, build and check
 

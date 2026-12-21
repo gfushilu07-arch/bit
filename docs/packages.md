@@ -237,6 +237,9 @@ On timeout the runner stops the managed processes, counts the file as failed
 and continues in filename order. It exits 1 even if the remaining files pass.
 Workers use a POSIX process group or a Windows job. Descendants still in the
 group or job are stopped when the worker finishes, including on normal exit.
+If an enclosing managed command times out first, its exit triggers cleanup
+of the nested test worker even if the file still has time left. On POSIX a
+guard performs that cleanup [asynchronously](design/sunbit-dev.md#嵌套受管进程).
 Programs that detach into a separate POSIX session or process group are outside
 that scope. Forced termination may leave files incomplete and buffered output
 unwritten. Changes to the manifest or lock still invalidate the entire report.

@@ -2,7 +2,7 @@
 
 [SUNB-90](https://multica.ai/sunbit/issues/01a278bc-593c-76f9-a810-05019e08becb) · 2026-12-15 · [命令、退出码和完整报告](../../examples/projtest/README.md#两级时限)
 
-## 失效条件
+## 旧版失效条件
 
 在 macOS arm64 上用 [snapshot-6196c60](https://github.com/gfushilu07-arch/sunbit/actions/runs/49498896281) 做了两次隔离试验。测试先创建启动标记，只有在调用者返回后才放行写入第二个标记。工程时限设为 1150 毫秒。
 
@@ -12,6 +12,8 @@
 | 临时将调用改成 `bit test --json=2 --timeout-ms 6000` | `timed_out` | 是 |
 
 [工程测试驱动](../../src/project_test.h)只在有文件截止时间时走 `RunProcessUntil`。[POSIX 进程组](../../src/process_group.h)把每个受管命令放进新组。这样嵌套两层后，外层结束工程所在的组，内层文件已经在另一个组中。两次报告看起来一样，检查启动标记和退出后行为才能发现差别。
+
+2026-12-21 的[嵌套进程回收](sunbit-dev.md#嵌套受管进程)让新版 `bit test` 在调用者退出时也能结束文件进程组。[反向时限测试](../../test/project_test_timeout.py)用 3 秒外层时限打断 30 秒文件时限，确认已启动的后代没有在放行后继续写入。旧版内层执行者仍受上面的限制。`projtest` 继续由一个执行者计算两级预算，避免给每次启动重新分配整份工程时限。
 
 ## 一个执行者负责两个时限
 

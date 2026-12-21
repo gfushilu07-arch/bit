@@ -108,5 +108,22 @@ int main(int argc, char **argv) {
         assert(bytes == expected);
         fclose(sink);
     }
+#ifndef _WIN32
+    // A control socket must never substitute for a closed output stream.
+    int saved_out = dup(STDOUT_FILENO);
+    assert(saved_out >= 0 && close(STDOUT_FILENO) == 0);
+    bool refused = false;
+    try {
+        WatchProcess worker;
+        worker.Start({exe, "--stdin-first"}, "");
+    } catch (const CompileError &) {
+        refused = true;
+    }
+    assert(dup2(saved_out, STDOUT_FILENO) == STDOUT_FILENO);
+    close(saved_out);
+    assert(refused);
+    // Even a failed spawn must leave no running or unreaped guard.
+    assert(waitpid(-1, nullptr, WNOHANG) == -1 && errno == ECHILD);
+#endif
     puts("process stdin EOF and output capture: passed");
 }

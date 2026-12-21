@@ -154,15 +154,114 @@ static int gs_group_finish(gs_group *g, int *code, int *sig) {
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <poll.h>
+#include <pthread.h>
+#include <sys/socket.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <AvailabilityMacros.h>
+#include <libproc.h>
+#elif defined(__linux__)
+#include <sys/syscall.h>
 #endif
 extern char **environ;
 typedef int gs_group_stream;
-typedef struct { pid_t pid; } gs_group;
+typedef struct { pid_t pid, guard; int owner; } gs_group;
+
+static int gs_group_reap(pid_t child, int *status) {
+    pid_t result;
+    do { result = waitpid(child, status, 0); } while (result < 0 && errno == EINTR);
+    return result < 0 ? errno : 0;
+}
+
+/* The guard never execs. Even CLOEXEC descriptors from concurrent captures
+   would keep pipes and listeners open. Only its control socket at fd 0 stays. */
+static int gs_guard_close_fds(long limit) {
+#ifdef __APPLE__
+    (void)limit;
+    /* XNU's proc_pidinfo wraps the proc_info syscall. A sparse descriptor
+       table can have a million slots. Drain the live descriptors in batches. */
+    struct proc_fdinfo fds[64];
+    for (;;) {
+        int bytes = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, fds, sizeof fds);
+        if (bytes <= 0) return errno ? errno : EIO;
+        int count = bytes / (int)sizeof(fds[0]);
+        for (int i = 0; i < count; i++)
+            if (fds[i].proc_fd > 0 && close(fds[i].proc_fd) < 0 && errno != EBADF) return errno;
+        if (count < 64) return 0;
+    }
+#else
+#ifdef SYS_close_range
+    if (syscall(SYS_close_range, 1u, ~0u, 0u) == 0) return 0;
+#endif
+    if (limit < 0) return ENOTSUP;
+    for (long fd = 1; fd < limit; fd++) close((int)fd);
+    return 0;
+#endif
+}
+
+/* Create the group before launching the command. Its leader is a second
+   waitable child, so the command remains a direct child with its own status.
+   EOF means the owner died, including when an enclosing group was killed.
+   The guard only ever signals its own group after setpgid succeeded. */
+static int gs_group_guard(gs_group *g) {
+    int pair[2];
+#ifdef SOCK_CLOEXEC
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair)) return errno;
+#else
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) return errno;
+    if (fcntl(pair[0], F_SETFD, FD_CLOEXEC) || fcntl(pair[1], F_SETFD, FD_CLOEXEC)) {
+        int error = errno;
+        close(pair[0]);
+        close(pair[1]);
+        return error;
+    }
+#endif
+    /* Do not run the host's handlers on the forked stack. In particular
+       SIGPIPE during the handshake must not interrupt the guard. */
+    pid_t owner = getpid();
+    long limit = sysconf(_SC_OPEN_MAX);
+    sigset_t all, previous;
+    sigfillset(&all);
+    int rc = pthread_sigmask(SIG_BLOCK, &all, &previous);
+    if (!rc) {
+        g->guard = fork();
+        if (!g->guard) {
+            close(pair[0]);
+            if (pair[1] != 0 && dup2(pair[1], 0) < 0) _exit(1);
+            int setup = setpgid(0, 0) ? errno : gs_guard_close_fds(limit);
+            if (write(0, &setup, sizeof setup) != sizeof setup || setup) _exit(1);
+            /* Normally EOF wakes us immediately. A sibling fork that
+               has not exec'd can still hold a copy of the owner's socket. */
+            struct pollfd life = { 0, POLLIN, 0 };
+            while (getppid() == owner) {
+                int ready = poll(&life, 1, 50);
+                if (ready > 0 || (ready < 0 && errno != EINTR)) break;
+            }
+            kill(0, SIGKILL);
+            _exit(1);
+        }
+        if (g->guard < 0) rc = errno;
+        pthread_sigmask(SIG_SETMASK, &previous, NULL);
+    }
+    close(pair[1]);
+    if (!rc) {
+        int setup;
+        ssize_t n;
+        do { n = read(pair[0], &setup, sizeof setup); } while (n < 0 && errno == EINTR);
+        if (n == sizeof setup && !setup) {
+            g->owner = pair[0];
+            return 0;
+        }
+        rc = n < 0 ? errno : n == sizeof setup ? setup : EIO;
+        kill(g->guard, SIGKILL);
+        gs_group_reap(g->guard, NULL);
+    }
+    close(pair[0]);
+    return rc;
+}
 
 static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
                           int out, int err) {
@@ -170,6 +269,9 @@ static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
     !defined(POSIX_SPAWN_SETSIGMASK) || !defined(WNOWAIT) || defined(SUNBIT_TEST_NO_PROCESS_GROUP)
     return ENOTSUP;
 #else
+    /* Check before opening the control socket, which could otherwise
+       occupy a closed output descriptor and be inherited as a stream. */
+    if (fcntl(out, F_GETFD) < 0 || fcntl(err, F_GETFD) < 0) return errno;
     /* Group identity depends on retaining our waitable child. */
     struct sigaction action;
     if (sigaction(SIGCHLD, NULL, &action) < 0) return errno;
@@ -185,8 +287,7 @@ static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
         sigset_t defaults, blocked;
         sigfillset(&defaults);
         sigemptyset(&blocked);
-        rc = posix_spawnattr_setpgroup(&attr, 0);
-        if (!rc) rc = posix_spawnattr_setsigdefault(&attr, &defaults);
+        rc = posix_spawnattr_setsigdefault(&attr, &defaults);
         if (!rc) rc = posix_spawnattr_setsigmask(&attr, &blocked);
         if (!rc) rc = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP |
                                                POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
@@ -202,7 +303,16 @@ static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
         if (!rc) rc = posix_spawn_file_actions_addopen(&io, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
         if (!rc) rc = posix_spawn_file_actions_adddup2(&io, out, STDOUT_FILENO);
         if (!rc) rc = posix_spawn_file_actions_adddup2(&io, out == err ? STDOUT_FILENO : err, STDERR_FILENO);
-        if (!rc) rc = posix_spawn(&g->pid, argv[0], &io, &attr, argv, environ);
+        if (!rc) rc = gs_group_guard(g);
+        if (!rc) {
+            rc = posix_spawnattr_setpgroup(&attr, g->guard);
+            if (!rc) rc = posix_spawn(&g->pid, argv[0], &io, &attr, argv, environ);
+            if (rc) {
+                kill(g->guard, SIGKILL);
+                close(g->owner);
+                gs_group_reap(g->guard, NULL);
+            }
+        }
         posix_spawn_file_actions_destroy(&io);
     }
     posix_spawnattr_destroy(&attr);
@@ -210,43 +320,41 @@ static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
 #endif
 }
 
-/* Keep the leader waitable until finish. Its PID cannot be reused for
-   an unrelated group while descendants still hold the capture pipes. */
-static int gs_group_poll(gs_group *g, int *done) {
+/* Leave both children waitable. The guard pins the group ID and the
+   command supplies the actual status after any pipe drain. */
+static int gs_group_peek(pid_t pid, int *done) {
 #ifdef WNOWAIT
+    if (pid <= 0) return ECHILD;
     siginfo_t info;
     info.si_pid = 0;
-    if (waitid(P_PID, g->pid, &info, WEXITED | WNOHANG | WNOWAIT) < 0) {
-        if (errno == EINTR) { *done = 0; return 0; }
-        if (errno == ECHILD) g->pid = 0;
-        return errno;
+    while (waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT) < 0) {
+        if (errno != EINTR) return errno;
     }
-    *done = info.si_pid == g->pid;
+    *done = info.si_pid == pid;
     return 0;
 #else
     return ENOTSUP;
 #endif
 }
 
+static int gs_group_poll(gs_group *g, int *done) {
+    return gs_group_peek(g->pid, done);
+}
+
 static int gs_group_finish(gs_group *g, int *code, int *sig) {
-    if (g->pid <= 0) return ECHILD;
-    int rc = 0;
-    if (kill(-g->pid, SIGKILL) < 0 && errno != ESRCH) rc = errno;
-#ifdef __APPLE__
-    /* Darwin reports EPERM for a group with only the waitable leader.
-       Check that it actually exited before accepting an empty group. */
-    if (rc == EPERM) {
-        int done = 0;
-        int error = gs_group_poll(g, &done);
-        if (error) return error;
-        if (done) rc = 0;
-    }
-#endif
-    if (kill(g->pid, SIGKILL) < 0 && errno != ESRCH && !rc) rc = errno;
+    /* Never signal an ID which an embedding host already reaped. */
+    int done = 0;
+    int rc = gs_group_peek(g->guard, &done);
+    if (!rc && kill(-g->guard, SIGKILL) < 0 && errno != ESRCH) rc = errno;
+    close(g->owner);
+    int error = gs_group_reap(g->guard, NULL);
+    if (!rc) rc = error;
+    error = gs_group_peek(g->pid, &done);
+    if (error) return error;
+    if (!done && kill(g->pid, SIGKILL) < 0 && errno != ESRCH && !rc) rc = errno;
     int status;
-    pid_t child;
-    do { child = waitpid(g->pid, &status, 0); } while (child < 0 && errno == EINTR);
-    if (child < 0) return errno;
+    error = gs_group_reap(g->pid, &status);
+    if (error) return error;
     *code = WIFEXITED(status) ? WEXITSTATUS(status) : EXIT_FAILURE;
     *sig = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
     return rc;

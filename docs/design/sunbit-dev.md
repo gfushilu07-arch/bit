@@ -15,9 +15,9 @@
 
 ## 中断与回收范围
 
-[Watchexec 2.3.2](https://github.com/watchexec/watchexec/blob/v2.3.2/doc/watchexec.1.md) 将合并事件和重启策略分开，[Air 1.63.0](https://github.com/air-verse/air/blob/v1.63.0/runner/util_linux.go) 在 Linux 向进程组发信号。Sunbit 复用[现有进程组实现](../../src/process_group.h)，无需另装文件监听器。POSIX 保留可等待的组长，结束整组后回收直接子进程。Windows 在创建时把进程分配给[作业对象](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)，关闭作业句柄结束成员。即使组长刚刚自然退出，也会清理同组后代。
+[Watchexec 2.3.2](https://github.com/watchexec/watchexec/blob/v2.3.2/doc/watchexec.1.md) 将合并事件和重启策略分开，[Air 1.63.0](https://github.com/air-verse/air/blob/v1.63.0/runner/util_linux.go) 在 Linux 向进程组发信号。Sunbit 复用[现有进程组实现](../../src/process_group.h)，无需另装文件监听器。POSIX 由可等待的守护进程担任组长，结束整组后回收守护进程和实际命令。Windows 在创建时把进程分配给[作业对象](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)，关闭作业句柄结束成员。即使组长刚刚自然退出，也会清理同组后代。
 
-[嵌套时限实验](sunbit-projtest-timeouts.md)表明，POSIX 上外层进程组不能终止另起一组的后代。开发命令因此调用普通 `bit test`，不接受 `--timeout-ms`。应用自己调用 `process::run_managed` 或带时限的 `bit test` 仍会建立独立组。macOS 实测让子进程先写标记，等 400 毫秒再写文件，在第一个标记出现后中断监听。普通 `process::run` 没有第二次写入，`run_managed` 仍能写入，见 [SUNB-136](https://multica.ai/sunbit/issues/01a2980d-2720-7d57-99f1-d08ae711b304)。主动脱离组或作业的程序不在回收保证内。
+开发命令调用普通 `bit test`，不接受 `--timeout-ms`。应用或测试可以自行调用 `process::run_managed` 或带时限的 `bit test`。内层超时只结束内层，外层仍能继续执行。保存或中断会结束旧程序，触发[嵌套受管进程](#嵌套受管进程)的清理。
 
 [Sameer Ajmani 的管道取消分析](https://go.dev/blog/pipelines)讨论下游停止读取时上游阻塞的问题。这里让子进程直接继承输出，监督循环无需等待转发线程读到结尾。监督消息按 512 字节分块，POSIX 每次先轮询可写状态，Windows 对管道写入等待 20 毫秒后请求取消。满管道可能截断诊断。Windows 独立复验中，整块取消曾丢掉全部错误文本，分块后仍能读到出错函数名。
 
@@ -66,6 +66,35 @@ python3 -I -B test/project_dev_process.py --exe build/bit --output build/dev-new
 
 现在每轮预检重新选择一次缓存，同一轮内的应用与测试根共用选择。只改设置不会触发重启。参考 [CPython 3.14 的 Path.absolute](https://github.com/python/cpython/blob/v3.14.0/Lib/pathlib/__init__.py#L824-L843)，在切换工作目录前固定 `SUNBIT_HOME` 的绝对路径，保留符号链接之后的 `..`。校验后遇到含父目录分量的检出路径，先解析真实目录，再交给编译器拼接源码和构建配置。普通测试和升级预览也共用这项工作目录处理。
 
-[Go 1.25 的 Cmd.Cancel 与 WaitDelay](https://github.com/golang/go/blob/go1.25.0/src/os/exec/exec.go#L247-L298) 分别处理取消和管道等待。这里为监督进程自己的 Git 校验复用同一套进程组和作业对象。取消标记随依赖解析进入子模块检查。POSIX 非阻塞读取，Windows 由单个读取方用 [PeekNamedPipe](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-peeknamedpipe) 查询可读字节。空闲时每隔约 2 毫秒查询一次，持续输出时每个块之间也检查取消。普通构建和单次 Git 调用沿用原路径。这个改动只覆盖监督进程直接发起的校验，不改变应用自行创建独立进程组时的回收边界。
+[Go 1.25 的 Cmd.Cancel 与 WaitDelay](https://github.com/golang/go/blob/go1.25.0/src/os/exec/exec.go#L247-L298) 分别处理取消和管道等待。这里为监督进程自己的 Git 校验复用同一套进程组和作业对象。取消标记随依赖解析进入子模块检查。POSIX 非阻塞读取，Windows 由单个读取方用 [PeekNamedPipe](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-peeknamedpipe) 查询可读字节。空闲时每隔约 2 毫秒查询一次，持续输出时每个块之间也检查取消。普通构建和单次 Git 调用沿用原路径。
 
 [进程单测](../../test/compiler_process.cpp)核对取消、空输入、合并读取 512 KiB 输出和退出码。[命令回归](../../test/project_dev.py)建立本地 Git 仓库并切换缓存，POSIX 还覆盖跨符号链接的相对路径和挂起的 Git 后代。中断后才允许后代写入，用文件是否出现检验回收。
+
+## 嵌套受管进程
+
+2026-12-21 · [SUNB-136](https://multica.ai/sunbit/issues/01a2980d-2720-7d57-99f1-d08ae711b304) · [受管进程 API](../stdlib.md) · [工程和文件时限](sunbit-projtest-timeouts.md)
+
+旧版在 macOS 上可以复现一次丢失的取消。应用启动子进程，子进程写下标记，等 400 毫秒再写第二个文件。看到首个标记后中断监听，普通 `process::run` 没有第二次写入，`process::run_managed` 仍能写入。内层需要独立进程组才能单独超时，但外层发送的组信号到不了它。
+
+[CPython 3.14.0](https://github.com/python/cpython/blob/v3.14.0/Lib/multiprocessing/popen_fork.py#L62-L80) 和 [Kragen Sitaker 的分析](https://dercuano.github.io/notes/cleanup-child.html)展示了通过私有管道观察父进程退出的做法。[Go 1.25.0 的 Pdeathsig](https://github.com/golang/go/blob/go1.25.0/src/syscall/exec_linux.go#L87-L91) 依赖 [Linux 的创建线程退出通知](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html)，启动线程可能先于进程退出。这里选用 macOS 和 Linux 都支持的本地套接字对，双向传递建组结果和存活状态。
+
+1. [进程管理代码](../../src/process_group.h)在 POSIX 每次受管启动时额外 `fork` 一个守护进程。它自建组，只保留控制端。macOS 用 [XNU 的 proc_pidinfo](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.c#L94-L103) 分批枚举描述符，Linux 优先用 [close_range](https://man7.org/linux/man-pages/man2/close_range.2.html)。这样不会因守护进程持有输出管道或监听套接字而迟迟收不到 EOF 或无法复用端口。
+2. 调用者收到建组成功的确认后才用 `posix_spawn` 启动实际命令。命令仍是直接子进程，组号改为守护进程的 PID。调用者保留两者的等待权，结束整组后分别回收，报告实际命令的状态。建组失败直接报错。嵌入宿主需允许创建和等待子进程，不能代为回收。
+3. 调用者提前退出时，守护进程通常直接读到 EOF 并终止本组。若并发 `fork` 继承了控制端，每隔约 50 毫秒还会检查父进程是否变化。逐层清理是异步的，外层返回时不保证所有后代均已退出。不能撤回已完成的写入，也无法保证清理主动脱组、脱离作业或调用者与守护进程同时被强制结束的情形。
+4. Windows 沿用[嵌套作业](https://learn.microsoft.com/en-us/windows/win32/procthread/nested-jobs)。创建进程时即分配作业，只继承指定句柄，最后一个作业句柄关闭时结束成员。
+
+普通 `process::run` 仍只管理直接子进程。受管调用保留输出上限、双流捕获、直接子进程退出码和原有时限。CLI、标准库签名和工程锁均未变。升级时一同更新 `bit` 和 `sunbit-io.a`，重新构建调用受管 API 的原生程序。旧版内层执行文件仍会创建缺少守护进程的独立组。
+
+### 验证结果
+
+[监听回归](../../test/project_dev_process.py)在应用和测试中分别用两类 API 启动真实 TCP 服务。短时限到期后，同一调用者要能绑定原端口。提前退出、连续保存、外层中断后，旧服务不能再写放行标记，同一可执行文件启动的无关服务仍须应答。[文件时限回归](../../test/project_test_timeout.py)反过来让外层先到期，旧版出现延迟写入。复验命令见[测试指南](../testing.md#replay-edit-and-build-measurements)。
+
+三平台 Release 均通过 `project_dev_process`、`project_dev`、`project_dev_embed`、`project_test_timeout`、`project_test_cli`、`process_capture` 和 `projtest_cli`。下表为 [process_capture](../../test/process_capture.py) 的 JIT 和原生模式在 `-O0`、`-O2` 下的观察值，含回收开销。资源列比较 1 轮与 8 轮调用后的描述符或句柄数。
+
+| 平台 | 2000 毫秒时限的实测耗时（毫秒） | 资源数 |
+| --- | ---: | ---: |
+| macOS arm64 | 2001.5–2002.4 | 3 → 3 |
+| Ubuntu 22.04 x64（WSL 2） | 2001.7–2019.1 | 3 → 3 |
+| Windows 11 x64 | 2006.2–2012.0 | 150 → 150 |
+
+macOS 早期复验中，普通运行路径在快速保存后曾出现迟写标记。最终版本连续 10 轮监听回归未复现，尚未确定该次迟写的原因。[进程单测](../../test/compiler_process.cpp)还检查关闭标准输出时拒绝启动，以及调用结束后没有未回收的直接子进程。

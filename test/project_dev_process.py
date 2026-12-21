@@ -8,6 +8,7 @@ import platform
 import queue
 import signal
 import socket
+from string import Template
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -18,21 +19,32 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from project_dev import replace
 
-# Use ordinary process::run to keep descendants in the supervisor's group.
 # The version is compiled into the source, never read from the edited file.
-SOURCE = """import os;
+SOURCE = Template("""import os;
 import process;
+$setup
 fn main() {
-    assert(write_file("entered-VERSION", "ready"));
+    assert(write_file("entered-$version", "ready"));
     var python: u8[>..] = [];
     assert(env("SUNBIT_TEST_PYTHON", python));
     var out: u8[1024] = [0; 1024];
     var err: u8[1024] = [0; 1024];
-    let result = process::run(python, ["-I", "server.py", "VERSION"], "", 60000, out, err);
+    $before
+    let result = process::$runner(python, ["-I", "server.py", "$version"], "", 60000, out, err);
     write_stderr(err[..result.stderr_len]);
     exit(1);
 }
-"""
+""")
+
+# The timeout must leave the caller alive to start its real listener.
+TIMEOUT = """let short = process::run_managed(python, ["-I", "server.py", "short"], "", 2000, out, err);
+    assert(short.status == process::Status.TimedOut);"""
+
+# Exit while another thread (main) is inside the synchronous capture.
+EARLY_EXIT = """thread_fn quit() {
+    while !file_exists("quit") { sleep_ms(10); }
+    exit(0);
+}"""
 
 # The first generation reserves an OS-assigned loopback port. Later generations
 # must bind the same port. Clients half-close first to keep TIME_WAIT off it.
@@ -44,6 +56,8 @@ def guard():
     for _ in range(2000):
         if Path("release-" + version).exists():
             Path("survived-" + version).touch()
+            break
+        if Path("abort").exists():
             break
         time.sleep(.02)
     os._exit(2)
@@ -65,8 +79,14 @@ with socket.socket() as server:
 """
 
 
-def source(version):
-    return SOURCE.replace("VERSION", version).encode()
+def source(version, managed=False):
+    setup = before = ""
+    if version == "after-timeout":
+        before = TIMEOUT
+    if version == "early":
+        setup, before = EARLY_EXIT, "let id = thread_spawn(quit);"
+    return SOURCE.substitute(version=version, runner="run_managed" if managed else "run",
+                             setup=setup, before=before).encode()
 
 
 def stop(proc):
@@ -121,10 +141,10 @@ def released(root, address, *versions):
         probe.bind(address)
 
 
-def service(command, root, env, *, tests=False):
+def service(command, root, env, *, tests=False, managed=False):
     entry = root / ("tests/listen_test.goose" if tests else "main.goose")
-    first = "test" if tests else "initial"
-    replace(entry, source(first))
+    first = "after-timeout" if managed else ("test" if tests else "initial")
+    replace(entry, source(first, managed))
     messages = queue.Queue()
     history = []
 
@@ -147,13 +167,19 @@ def service(command, root, env, *, tests=False):
 
     def started(name):
         path = root / "starts"
-        wait_until(proc, lambda: path.exists() and name in path.read_text().splitlines(), name)
+
+        def ready():
+            survivors = list(root.glob("survived-*"))
+            assert not survivors, (name, survivors)
+            return path.exists() and name in path.read_text().splitlines()
+
+        wait_until(proc, ready, name)
 
     def save(version):
-        replace(entry, source(version))
+        replace(entry, source(version, managed))
         return time.monotonic_ns()
 
-    def handover(version):
+    def handover(version, previous=None):
         entered = root / ("entered-" + version)
         assert not entered.exists()
         saved = save(version)
@@ -166,6 +192,8 @@ def service(command, root, env, *, tests=False):
         started(version)
         assert response(address) == version
         received = time.monotonic_ns()
+        if previous:
+            (root / ("release-" + previous)).touch()
         assert saved < checking < running < compiled < received
         return dict(detect_ns=checking - saved, check_ns=running - checking,
                     compile_startup_ns=compiled - running, takeover_ns=received - running)
@@ -175,14 +203,24 @@ def service(command, root, env, *, tests=False):
         thread.start()
         event(b"checking")
         event(b"testing" if tests else b"running")
+        if managed:
+            started("short")
         started(first)
         address = ("127.0.0.1", int((root / "port").read_text()))
         assert response(address) == first
         timings = {}
+        if managed:
+            (root / "release-short").touch()
+            # The worker exits successfully while capture is blocked. The
+            # listener must be gone before we even request the next save.
+            handover("early", first)
+            (root / "quit").touch()
+            event(b"exited 0")
+            released(root, address, first, "early")
+            handover("restart")
         latest = "test-edited" if tests else "edited"
-        timings["edit"] = handover(latest)
-        (root / ("release-" + first)).touch()
-        if not tests:
+        timings["edit"] = handover(latest, "restart" if managed else first)
+        if not tests and not managed:
             # Multiple rapid saves and another edit during restart. Both
             # generations might start, but the final response must be current.
             for i in range(8):
@@ -256,14 +294,33 @@ def blocked_diagnostic(command, root, env):
         return elapsed
 
 
+@contextmanager
+def unrelated_server(work):
+    # An independent process with the same command must survive cancellation.
+    other = work / "unrelated"
+    other.mkdir()
+    (other / "server.py").write_text(SERVER, encoding="utf-8")
+    with subprocess.Popen([sys.executable, "-I", "server.py", "other"], cwd=other) as peer:
+        try:
+            wait_until(peer, (other / "starts").exists, "unrelated server")
+            address = ("127.0.0.1", int((other / "port").read_text()))
+            assert response(address) == "other"
+            yield
+            assert response(address) == "other"
+        finally:
+            if peer.poll() is None:
+                peer.kill()
+            peer.wait(timeout=5)
+
+
 def check(bit, work):
     env = dict(os.environ, SUNBIT_HOME=str(work / "cache"), GIT_ALLOW_PROTOCOL="",
                SUNBIT_TEST_PYTHON=sys.executable)
     env.pop("SUNBIT_CACHE_DIR", None)
     result = {"platform": platform.platform(), "python": platform.python_version(),
               "version": subprocess.check_output([bit, "version"], timeout=10).decode().strip()}
-    for tests in (False, True):
-        root = work / ("应用 demo" if not tests else "测试 demo")
+    for tests, managed in ((False, False), (True, False), (False, True), (True, True)):
+        root = work / (("managed " if managed else "") + ("测试 demo" if tests else "应用 demo"))
         subprocess.run([bit, "init", root], cwd=work, env=env, check=True, timeout=15)
         (root / "server.py").write_text(SERVER, encoding="utf-8")
         if tests:
@@ -273,8 +330,18 @@ def check(bit, work):
         command = [bit, "dev", "--project", root / "bit.project", "--locked", "--offline"]
         if tests:
             command.append("--test")
-        result["test" if tests else "run"] = service(command, root, env, tests=tests)
-        if not tests:
+        try:
+            if managed:
+                with unrelated_server(root):
+                    service(command, root, env, tests=tests, managed=True)
+            else:
+                result["test" if tests else "run"] = service(command, root, env, tests=tests)
+        except BaseException:
+            # Release any surviving listeners even on an unfixed compiler.
+            (root / "abort").touch()
+            time.sleep(.2)
+            raise
+        if not tests and not managed:
             result["blocked_interrupt_ns"] = blocked_output(command, root, env)
             result["diagnostic_interrupt_ns"] = blocked_diagnostic(command, root, env)
         assert lock.read_bytes() == original

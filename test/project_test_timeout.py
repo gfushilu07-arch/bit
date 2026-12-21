@@ -38,6 +38,26 @@ for _ in range(1000):
 """
 
 
+def nested_timeout(bit, work, root, env, selection):
+    # The outer capture times out while bit test still has almost all of
+    # its per-file budget. Killing only the test driver leaves its worker alive.
+    fixture = Path(__file__).resolve().parent / "runtime/fixtures/process_capture.goose"
+    cmd = [bit, "run", fixture, "--offline", "--", work, bit, root, "3000", "65536",
+           "test", "--locked", "--offline", "--timeout-ms", "30000", "--json=2", selection]
+    (root / "armed").touch()
+    try:
+        result = subprocess.run(cmd, cwd=work, env=dict(env, SUNBIT_FIXTURE_MANAGED="1"),
+                                capture_output=True, timeout=15)
+        assert result.returncode == 0 and result.stdout.split()[:2] == [b"timeout", b"0"], result
+        assert (root / "started").exists(), (work / "stderr.bin").read_bytes()
+    finally:
+        (root / "release").touch()
+    time.sleep(.5)
+    assert not (root / "survived").exists(), "timed worker survived the enclosing deadline"
+    for path in ("started", "release", "armed"):
+        (root / path).unlink()
+
+
 def shared_budget(bit, work, root, env, selection):
     # Interpose on the native builder via the same alias path as
     # project_test_cli.py. Each phase alone fits. Giving the executable
@@ -118,6 +138,7 @@ def check(bit, work):
             (root / path).unlink()
         print(backend, "timeout, ordinary exit 124, pass, child cleanup verified", flush=True)
 
+    nested_timeout(bit, work, root, env, slow)
     # The native build lock is part of the file's budget.
     guard, = (work / "cache").rglob(f"{Path(slow).stem}-*/test.lock")
     with guard.open("r+b") as stream:

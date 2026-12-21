@@ -1606,6 +1606,13 @@ If group ownership cannot be established, the call returns `StartError`
 without starting an unmanaged child. A process that deliberately leaves
 the group is outside this guarantee. Use this API only with trusted programs.
 
+On POSIX each managed call needs permission to fork one extra child.
+This guard leads the group. The command is still a direct child, with
+its own exit status. If the caller dies, the guard stops the group
+asynchronously, even inside `bit dev`. An inner timeout leaves the
+caller running. A host embedding Sunbit must leave both children for
+the runner to reap. See [nested cleanup](design/sunbit-dev.md#嵌套受管进程).
+
 The direct runner uses the bundled libuv 1.53 process and timer APIs.
 The managed runner shares [group creation and cleanup](../src/process_group.h)
 with timed test workers and keeps stdout and stderr separate.
