@@ -398,8 +398,10 @@ process and each program its own executable.
 Use this procedure for [SUNB-122](https://multica.ai/sunbit/issues/01a29329-81c9-7531-8e42-e317a6e63440)
 before submitting a candidate. The inventory accepts `--local-pair TARGET`.
 The project runner takes `--local-pair` and uses its existing `--platform TARGET`.
-Both require exactly the archive and standalone `logq` records for that
-target. Both print the local scope. Never use this manifest for publication.
+Both require the full option name and exactly the archive and standalone
+`logq` records for that target. Both validate all four programs before
+extraction. Keep the inventory step to verify the packaged sources,
+registry tools and libuv. Never use this manifest for publication.
 
 Build a clean checkout at `REV` with the [release configuration](../.github/workflows/release.yml).
 For macOS, set `CPU` to `arm64` or `x86_64`, `TARGET` to `macos-arm64` or
@@ -415,6 +417,7 @@ the test driver or its C fixture.
 
 ```sh
 set -eu
+unset GOOSE_STDLIB GOOSE_TCCLIB GOOSE_HOME SUNBIT_HOME SUNBIT_CACHE_DIR PYTHONOPTIMIZE PYTHONPATH
 REV=$(git rev-parse HEAD)
 VERSION="snapshot-$(printf '%.7s' "$REV")"
 name="sunbit-$VERSION-$TARGET"
@@ -425,12 +428,13 @@ cmake -S . -B build/replay -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHI
 cmake --build build/replay --config Release --parallel 3
 python3 scripts/package_release.py --build build/replay --config Release --out "$PAIR/$name"
 (cd "$PAIR" && tar -czf "$name.tar.gz" "$name" && cp "$name/logq" "logq-$VERSION-$TARGET")
+mv build/replay "$(mktemp -d build/replay-away.XXXXXXXX)/build"
 PKG=$(mktemp -d)
 tar -xzf "$PAIR/$name.tar.gz" -C "$PKG"
-python3 -B test/safety_boundaries.py --exe "$PKG/$name/bit"
+SUNBIT_HOME="$PKG/cache" GOOSE_HOME="$PKG/cache" python3 -B test/safety_boundaries.py --exe "$PKG/$name/bit"
 ```
 
-Move the build checkout and build directory aside. Start in a separate
+Move the build checkout aside. Start in a separate
 acceptance checkout containing `REV` and the workflow's pinned comparison
 commit. Use Python 3.12+ with PyYAML 6. Set `PREVIOUS` to the absolute path of
 the pinned archive for the same CPU and OS, and `HANDOFF` to the absolute

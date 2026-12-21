@@ -2,17 +2,18 @@
 import argparse
 import hashlib
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
 import zipfile
 
-from release_target import RELEASE_TARGETS, check_release_target, standalone_environment
+from release_target import RELEASE_TARGETS, check_executable, check_release_target, standalone_environment
 
 
 def archive_name(version, target):
@@ -53,6 +54,46 @@ def check_assets(assets, version, *, local_target=None):
     if names:
         raise ValueError(f"assets missing from SHA256SUMS: {sorted(names)}")
     return checked
+
+
+def check_archive_programs(src, version, target, logq_digest, *, inspect_extra=None):
+    """Use the same preflight in the sparse project and inventory jobs."""
+    suffix = ".exe" if target == "windows-x64" else ""
+    folder = PurePosixPath(f"sunbit-{version}-{target}")
+    required = {folder / (name + suffix): name for name in ("bit", "goose", "logq", "packidx")}
+    found = {}
+
+    def inspect(path, regular, open_member, entry, *, executable=True):
+        member = PurePosixPath(path)
+        name = required.get(member)
+        if name is None:
+            if inspect_extra is not None:
+                inspect_extra(member, regular, open_member, entry)
+            return
+        if name in found or not regular:
+            raise ValueError(f"{path}: duplicate or non-regular program")
+        if not executable:
+            raise ValueError(f"{path}: missing owner execute permission")
+        with open_member(entry) as stream:
+            check_executable(stream, target, path)
+            stream.seek(0)
+            found[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+
+    if suffix:
+        for item in src.infolist():
+            kind = stat.S_IFMT(item.external_attr >> 16)
+            inspect(item.filename, not item.is_dir() and kind in (0, stat.S_IFREG), src.open, item)
+    else:
+        for item in src:
+            inspect(item.name, item.isfile(), src.extractfile, item, executable=item.mode & stat.S_IXUSR)
+    archive = Path(src.filename if suffix else src.name)
+    missing = set(required.values()) - found.keys()
+    if missing:
+        raise ValueError(f"{archive.name}: missing programs: {sorted(missing)}")
+    if found["bit"] != found["goose"]:
+        raise ValueError(f"{archive.name}: bit and goose differ")
+    if found["logq"] != logq_digest:
+        raise ValueError(f"{archive.name}: logq differs from the standalone download")
 
 
 def run(argv, cwd, env, expected_code=0, timeout=180):
@@ -437,7 +478,7 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--assets", required=True, type=Path)
     parser.add_argument("--platform", required=True, choices=RELEASE_TARGETS)
     parser.add_argument("--local-pair", action="store_true",
@@ -484,13 +525,16 @@ def main():
     if args.local_pair:
         print(f"Local rehearsal for {args.platform} only (two files)", flush=True)
     archive = assets / candidate
+    logq_digest = digests[standalone_name(args.version, args.platform)]
     with tempfile.TemporaryDirectory(prefix="sunbit consumer ") as tmp:
         work = Path(tmp)
         if archive.suffix == ".zip":
             with zipfile.ZipFile(archive) as src:
+                check_archive_programs(src, args.version, args.platform, logq_digest)
                 src.extractall(work)
         else:
             with tarfile.open(archive) as src:
+                check_archive_programs(src, args.version, args.platform, logq_digest)
                 src.extractall(work, filter="data")
         package = work / f"sunbit-{args.version}-{args.platform}"
         exercise(package, work, assets, args.platform, args.version, digests,

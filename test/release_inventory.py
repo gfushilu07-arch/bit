@@ -3,12 +3,11 @@ import argparse
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
-import stat
 import tarfile
 import zipfile
 
-from release_project import archive_name, check_assets, manifest_targets, standalone_name
-from release_target import RELEASE_TARGETS, check_executable
+from release_project import archive_name, check_archive_programs, check_assets, manifest_targets, standalone_name
+from release_target import RELEASE_TARGETS
 
 REGISTRY_FILES = (
     "docs/packages.md", "docs/design/sunbit-registry-delivery.md",
@@ -181,7 +180,6 @@ class LogstoreInputs:
 def check_package(archive, version, target, logq_digest, *, require_registry=False, sources=None):
     suffix = ".exe" if target == "windows-x64" else ""
     folder = PurePosixPath(f"sunbit-{version}-{target}")
-    required = {folder / (name + suffix): name for name in ("bit", "goose", "logq", "packidx")}
     registry = {folder / name for name in REGISTRY_FILES} if require_registry else set()
     inputs = {}
     backend = folder / "tcclib/async/backend.json"
@@ -198,11 +196,10 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
         inputs.update(dict.fromkeys((library, backend, *responses)))
         trees = tuple(folder / name for name in sources.trees)
     seen = set()
-    found = {}
     scope = "logstore and REST" if sources and sources.rest else "logstore"
 
-    def inspect(path, regular, open_member, entry, *, executable=True):
-        member = PurePosixPath(path)
+    def inspect(member, regular, open_member, entry):
+        path = str(member)
         if member in inputs or member in registry:
             size = entry.file_size if suffix else entry.size
             if member in seen or not regular or not size:
@@ -233,39 +230,14 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
         if (sources and sources.rest and member.suffix.lower() in
                 (".dll", ".so", ".dylib", ".lib", ".a") and member.is_relative_to(folder / "examples")):
             raise ValueError(f"{path}: unexpected bundled library")
-        name = required.get(member)
-        if name is None:
-            return
-        if name in found or not regular:
-            raise ValueError(f"{path}: duplicate or non-regular program")
-        if not executable:
-            raise ValueError(f"{path}: missing owner execute permission")
-        with open_member(entry) as stream:
-            check_executable(stream, target, path)
-            stream.seek(0)
-            found[name] = hashlib.file_digest(stream, "sha256").hexdigest()
 
-    if suffix:
-        with zipfile.ZipFile(archive) as src:
-            for item in src.infolist():
-                kind = stat.S_IFMT(item.external_attr >> 16)
-                inspect(item.filename, not item.is_dir() and kind in (0, stat.S_IFREG), src.open, item)
-    else:
-        with tarfile.open(archive, "r:gz") as src:
-            for item in src:
-                inspect(item.name, item.isfile(), src.extractfile, item, executable=item.mode & stat.S_IXUSR)
+    with (zipfile.ZipFile(archive) if suffix else tarfile.open(archive, "r:gz")) as src:
+        check_archive_programs(src, version, target, logq_digest, inspect_extra=inspect)
     if registry - seen:
         raise ValueError(f"{archive.name}: missing registry files: {sorted(map(str, registry - seen))}")
     missing_inputs = inputs.keys() - seen
     if missing_inputs:
         raise ValueError(f"{archive.name}: missing {scope} inputs: {sorted(map(str, missing_inputs))}")
-    missing = set(required.values()) - found.keys()
-    if missing:
-        raise ValueError(f"{archive.name}: missing programs: {sorted(missing)}")
-    if found["bit"] != found["goose"]:
-        raise ValueError(f"{archive.name}: bit and goose differ")
-    if found["logq"] != logq_digest:
-        raise ValueError(f"{archive.name}: logq differs from the standalone download")
 
 
 def inventory(assets, version, *, require_registry=False, logstore_source=None, require_rest=False, local_target=None):
@@ -290,7 +262,7 @@ def inventory(assets, version, *, require_registry=False, logstore_source=None, 
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--assets", required=True, type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--local-pair", choices=RELEASE_TARGETS, metavar="TARGET",

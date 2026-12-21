@@ -14,6 +14,7 @@ from unittest.mock import patch
 import zipfile
 
 import release_rest
+import release_project
 from release_applications import check_missing_tls
 from projtest_cli import check_report_json
 from release_inventory import LogstoreInputs, REGISTRY_FILES, check_io_library, inventory, io_objects
@@ -146,6 +147,38 @@ def check_programs(root):
             raise AssertionError(f"accepted invalid archive: {reason}")
 
     valid = programs(arm)
+    # Running the project command directly must still reject incomplete
+    # packages before the first invocation of any downloaded executable.
+    for target, entries, reason in (
+        ("macos-arm64", valid[:-1], "missing programs"),
+        ("macos-arm64", valid + [valid[0]], "duplicate"),
+        ("macos-arm64", valid[:-1] + [("packidx", x64)], "packidx: expected a macos-arm64"),
+        ("windows-x64", [("bit", pe + b"other")] + programs(pe)[1:], "bit and goose differ"),
+        ("linux-x64", programs(elf)[:2] + [("logq", elf), ("packidx", elf)], "logq differs"),
+    ):
+        archive = write(target, entries)
+        logq = root / standalone_name("test", target)
+        records = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in (archive, logq)]
+        (root / "SHA256SUMS").write_text("".join(records), encoding="ascii")
+        argv = ["release_project.py", "--assets", str(root), "--platform", target, "--version", "test",
+                "--local-pair"]
+        with patch.object(sys, "argv", argv), patch.object(release_project, "exercise") as exercise:
+            try:
+                with redirect_stdout(io.StringIO()):
+                    release_project.main()
+            except ValueError as error:
+                if reason not in str(error):
+                    raise
+            else:
+                raise AssertionError(f"project accepted invalid {target} archive: {reason}")
+            exercise.assert_not_called()
+        write(target, programs(headers[target]))
+    for script, extra in (("release_project.py", ["--platform", "macos-arm64"]),
+                          ("release_inventory.py", ["macos-arm64"])):
+        cli = subprocess.run([sys.executable, Path(__file__).with_name(script), "--assets", root,
+                              "--version", "test", "--local", *extra], capture_output=True)
+        if cli.returncode != 2 or b"unrecognized arguments: --local" not in cli.stderr:
+            raise AssertionError(f"abbreviated rehearsal flag accepted: {cli}")
     reject(valid, "missing owner execute", mode=0o644)
     reject(valid[:-1], "missing programs")
     reject(valid + [valid[0]], "duplicate")
