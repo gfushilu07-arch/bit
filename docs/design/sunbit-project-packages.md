@@ -319,7 +319,17 @@ Go 1.25.0 的 distpack 检查归档里的必需路径，Cargo 随 Rust 1.90.0 �
 
 Cargo 在 `rust-1.90.0` 的 `cargo init` 中会探测现有源文件来选择目标。Gleam 1.19.2 的 `new` 在写入前检查计划生成的文件名，允许目录中已有无关文件。Sunbit 采用后者的冲突约定。同名入口可能依赖包或特定目录布局，自动采纳它会让初始化承担依赖解析，超出这个无依赖模板的约定。[Cargo 初始化实现](https://github.com/rust-lang/cargo/blob/rust-1.90.0/src/cargo/ops/cargo_new.rs) · [Gleam 初始化实现](https://github.com/gleam-lang/gleam/blob/v1.19.2/compiler-cli/src/new.rs)
 
-实现先检查三个目标名，再排他创建入口和锁，防止同时初始化的两个进程互相覆盖。初始化与 `bit lock` 共用锁序列化及原子写入函数，锁就绪后才创建清单。遇到写入错误时清理本次创建的文件。验收在含中文和空格的目录内运行锁定离线检查、JIT 和原生程序，对比重建的锁字节，并覆盖已有文件、悬空符号链接和并发初始化。[工程 CLI 验收](../../test/project_cli.py)
+默认模板先检查三个目标名，再排他创建入口和锁。初始化与 `bit lock` 共用锁序列化逻辑，锁就绪后才创建清单。遇到写入错误时按逆序清理本次创建的文件及空目录。[工程 CLI 验收](../../test/project_cli.py)覆盖中文和空格路径、已有文件、悬空符号链接和并发初始化。
+
+### 让应用和测试共享同一个函数
+
+2026-12-21 · [SUNB-130](https://multica.ai/sunbit/issues/01a2932d-e863-7bd9-961f-8f9a09a69ae9) · [操作示例](../packages.md#start-an-application-with-a-test)
+
+[Zig 0.15.1 的初始化模板](https://github.com/ziglang/zig/blob/0.15.1/lib/init/src/root.zig)用加法函数展示调用与断言。[Gleam 1.12.0 的工程生成器](https://github.com/gleam-lang/gleam/blob/v1.12.0/compiler-cli/src/new.rs)为测试单独建文件。Sunbit 沿用现有的按文件发现规则。`bit init --with-tests` 让应用入口和测试入口都导入 `logic.goose`，在一个测试中检查两组输入。项目清单和锁与同名普通应用一致。已有工程可以手动增加源文件和测试，无需改动清单格式或升级锁。
+
+应用和名为 `logic` 的库都先排他创建 `logic.goose`，避免各自占用对方所需的文件。所有模板都在创建 `tests/` 前写锁，最后写入清单。POSIX 在初始化期间暂缓处理中断、终止、挂断、文件大小超限和管道断开信号，让写入或回滚完成。Windows 控制台在此期间处理 Ctrl+C 和 Ctrl+Break。强制杀进程或断电仍可能留下文件。
+
+[Go 作者的测试示例](https://go.dev/blog/subtests)展示了如何用多组输入检查同一个函数。[2025 年的测试生成预印本](https://arxiv.org/abs/2506.02954)用实现变异衡量测试发现错误的能力。[应用测试验收](../../test/project_test_cli.py)将共享函数里的加法改成减法，要求输出从 `42` 变成 `-4`，并且测试命令明确报告 `tests/logic_test.goose` 失败。恢复后再验证 JIT 与原生结果，并核对锁字节。
 
 ### 应用作者的工程测试
 

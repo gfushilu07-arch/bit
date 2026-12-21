@@ -33,20 +33,55 @@ current directory. The directory name becomes the project name. An explicit
 target may be a new directory in an existing parent. Unrelated files such as
 a README are allowed. If any of the three target names is occupied, including
 by a directory or a dangling symlink, the command exits with status 1 and
-preserves the existing contents. Both initializers also refuse a pending edit
+preserves the existing contents. All templates also refuse a pending edit
 (`.bit.edit.pending`). Resolve the original edit before reusing its directory.
 `bit init` still refuses a literal backslash in a Unix target directory.
 For an existing project, the source driver preserves literal backslashes
 in the POSIX directory passed to `--project`. Inside a manifest, both slash
 spellings remain separators. The lock uses `/` on every target.
 
+### Start an application with a test
+
+If `bit help init` lists `--with-tests`, start in an empty directory.
+With `bit` on your `PATH`, these commands work without Git, network access
+or a C compiler.
+
+```sh
+bit init --with-tests "demo app"
+cd "demo app"
+bit format --check .
+bit check
+bit run
+bit test --locked --offline
+```
+
+The app prints `42`. The test runner reports
+
+```text
+ok tests/logic_test.goose
+1 passed, 0 failed
+```
+
+Both `main.goose` and `tests/logic_test.goose` import `logic.goose`. In that
+file, change `return a + b;` to `return a - b;`. Run the last two commands
+again. The app prints `-4` and the test fails at the first assertion in
+`tests/logic_test.goose`. Restore the addition and rerun the test. The same
+`bit.lock` works throughout. Commit all three source files, `bit.project`
+and `bit.lock` together.
+
+With a C compiler, also run `bit build --locked --offline -o demo` and
+`bit test --native --locked --offline`. The executable prints `42` and
+the native test reports the same passing result.
+
 ### Use an unpacked candidate for a new project
 
 Extract the toolchain for your OS and CPU and add its directory to `PATH`.
-Run `bit version` and record the candidate identifier. In a new working directory,
-run the `bit init hello` example above. Add the arithmetic test below and run
-`bit test --locked --offline` and `bit test --native --locked --offline` in `hello`.
-Each command should print `1 passed, 0 failed`.
+Run `bit version` and record the candidate identifier. Follow the tested
+application example above if the candidate supports `--with-tests`.
+For older candidates, run the `bit init hello` example instead, add the
+arithmetic test below and run `bit test --locked --offline` and
+`bit test --native --locked --offline` in `hello`. Each command should
+print `1 passed, 0 failed`.
 
 To verify a complete candidate, download its separate `SHA256SUMS` and platform
 artifacts from the same workflow run. Extract the outer artifact downloads into

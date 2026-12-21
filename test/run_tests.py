@@ -2636,7 +2636,7 @@ def main():
         checks.append(("bit lock help", code == 0 and out.startswith("usage: bit lock") and
                        "--update PACKAGE" in out and "--project FILE" in out and
                        "bit lock --recover" in out, out + err))
-        init_options = {"--lib", "--name"}
+        init_options = {"--lib", "--name", "--with-tests"}
         code, out, err = tc.run_capture([bit, "init", "--help"])
         checks.append(("bit init help", code == 0 and out.startswith("usage: bit init [DIRECTORY]") and
                        all(flag in out for flag in init_options), out + err))

@@ -32,10 +32,24 @@ In a trusted project, [`bit upgrade NAME`](docs/packages.md#previewing-one-depen
 tries a new selection in a copy, builds the application and runs both test
 backends before offering a preview ID for explicit adoption.
 
-To start your own project with the source-built compiler, run `build/bit init hello`.
-It creates the manifest, entry point and lock for an offline build. Add an entry under
-`hello/tests/` named `*_test.goose`, then run `bit test` from the project directory.
-[Project quick start and tests](docs/packages.md)
+To start an application with a working test, use a source build that lists
+`--with-tests` in `build/bit help init`. From the repository root, run
+
+```sh
+build/bit init --with-tests hello
+(
+    cd hello
+    ../build/bit format --check .
+    ../build/bit check
+    ../build/bit run
+    ../build/bit test --locked --offline
+)
+```
+
+The app prints `42`. The test reports `1 passed, 0 failed`. Both call
+`logic::add` from `hello/logic.goose`.
+[Try a change that fails the test](docs/packages.md#start-an-application-with-a-test).
+For just the manifest, entry point and lock, use `build/bit init hello` instead.
 
 To [start a reusable library](docs/packages.md#create-and-consume-a-library),
 run `build/bit init --lib calc`. It creates `calc/calc.goose` and a test.

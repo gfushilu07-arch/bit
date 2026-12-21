@@ -381,6 +381,35 @@ program that has no C of its own and uses no package with C needs none of
 them. Deleting `GOOSE_HOME` loses nothing that a build cannot recreate
 ([packages.md](packages.md#5-the-cache) shows what is in it).
 
+### bit init
+
+```text
+bit init [DIRECTORY]
+bit init --with-tests [DIRECTORY]
+bit init --lib [--name NAME] [DIRECTORY]
+```
+
+The Sunbit driver creates a project in the current directory by default.
+A new directory needs an existing parent. The plain application contains
+`main.goose`, `bit.project` and `bit.lock`. Only libraries accept `--name`.
+The library already includes a test, so `--lib` and `--with-tests` are
+mutually exclusive.
+
+```sh
+bit init --with-tests hello
+cd hello
+bit format --check .
+bit check
+bit run
+bit test --locked --offline
+```
+
+Expect `42` and one passing test. The [tested application](packages.md#start-an-application-with-a-test)
+adds `logic.goose` and `tests/logic_test.goose`. It refuses existing target
+files and the corresponding native sidecars `main.build`, `logic.build`
+and `tests/logic_test.build`. An existing `tests` must be a directory,
+with no symlink at that path. Unrelated files are preserved.
+
 ### bit doc
 
 In a Sunbit source build, `bit doc` reads the declarations reachable from

@@ -1251,12 +1251,15 @@ Options:
 )";
     if (sunbit_driver && topic == "init") return
 R"(usage: bit init [DIRECTORY]
+       bit init --with-tests [DIRECTORY]
        bit init --lib [--name NAME] [DIRECTORY]
 
 Create bit.project, main.goose and bit.lock for an executable project.
 The default directory is the current one. A new directory needs an existing
 parent. Existing files are never overwritten.
 
+  --with-tests          Add logic.goose and tests/logic_test.goose to the
+                        application. Run bit run and bit test to try both.
   --lib                 Create NAME.goose and tests/NAME_test.goose with
                         a manifest and lock. NAME.build must be absent.
                         Run bit test in the directory.
@@ -1858,27 +1861,34 @@ static string ManPage() {
     return s;
 }
 
-static int RunInit(int argc, char **argv) {
+static int RunInit(int argc, char **argv);
+
+static int InitProject(int argc, char **argv) {
     auto usage = [] {
-        fputs("usage: bit init [DIRECTORY]\n       bit init --lib [--name NAME] [DIRECTORY]\n", stderr);
+        fputs("usage: bit init [DIRECTORY]\n"
+              "       bit init --with-tests [DIRECTORY]\n"
+              "       bit init --lib [--name NAME] [DIRECTORY]\n", stderr);
         return 1;
     };
-    bool library = false;
+    enum class Kind { App, TestedApp, Library };
+    auto kind = Kind::App;
     string target, name;
     for (int i = 0; i < argc; ++i) {
         string_view arg = argv[i];
-        if (arg == "--lib" && !library) library = true;
+        if (arg == "--lib" && kind == Kind::App) kind = Kind::Library;
+        else if (arg == "--with-tests" && kind == Kind::App) kind = Kind::TestedApp;
         else if (arg == "--name" && name.empty()) {
             if (++i == argc || !argv[i][0] || argv[i][0] == '-') return usage();
             name = argv[i];
         } else if (target.empty() && !arg.empty() && arg.front() != '-') target = arg;
         else return usage();
     }
+    const bool library = kind == Kind::Library;
     if (!library && !name.empty()) return usage();
     if (target.empty()) target = ".";
     filesystem::path dir(u8string(target.begin(), target.end()));
     vector<filesystem::path> created;
-    created.reserve(5);
+    created.reserve(6);  // Five files and the tests directory.
     bool created_dir = false;
     try {
         // Keep generated project names portable, including the spelling
@@ -1912,13 +1922,21 @@ static int RunInit(int argc, char **argv) {
         // where the previous manifest and lock have been removed.
         unused(ProjectEditJournal("bit.project"));
         string test;
-        if (library) {
-            // A consumer would load this native sidecar automatically.
-            unused(lock.name + ".build");
+        if (kind != Kind::App) {
             auto tests = filesystem::symlink_status(dir / "tests");
             if (filesystem::exists(tests) && !filesystem::is_directory(tests))
                 throw CompileError { "expected a tests directory" };
-            test = cat("tests/", lock.name, "_test.goose");
+            // Never pick up an existing native sidecar for the sample.
+            if (library) {
+                unused(lock.name + ".build");
+                test = cat("tests/", lock.name, "_test.goose");
+            } else {
+                unused("main.build");
+                unused("logic.goose");
+                unused("logic.build");
+                unused("tests/logic_test.build");
+                test = "tests/logic_test.goose";
+            }
             unused(test);
         }
         string manifest = "format = 1;\nname = ";
@@ -1937,8 +1955,12 @@ static int RunInit(int argc, char **argv) {
             bool written = contents.empty() || fwrite(contents.data(), 1, contents.size(), f) == contents.size();
             if (fclose(f) != 0 || !written) throw CompileError { cat("could not write ", filename) };
         };
-        // Claim the shared lock before creating the test directory. Publish
-        // the manifest last so project commands see a complete project.
+        // A library named logic claims this same module before bit.lock.
+        // Keep that order in both modes so concurrent writers can't each
+        // hold a file the other one needs.
+        if (kind == Kind::TestedApp)
+            write_new("logic.goose", "namespace logic;\n\n"
+                                     "fn add(a: i64, b: i64) -> i64 {\n    return a + b;\n}\n");
         if (library)
             write_new(lock.entry, cat("namespace ", lock.name, ";\n\n"
                                       "// Returns the sample answer.\n"
@@ -1947,15 +1969,24 @@ static int RunInit(int argc, char **argv) {
                                       "// fn main() { print(", lock.name, "::answer()); }\n"
                                       "// ```\n"
                                       "fn answer() -> i64 {\n    return 42;\n}\n"));
+        else if (kind == Kind::TestedApp)
+            write_new(lock.entry, "import logic;\n\nfn main() {\n    print(logic::add(19, 23));\n}\n");
         else
             write_new(lock.entry, "fn main() {\n    print(\"Hello, Sunbit!\");\n}\n");
+        // Claim the shared lock before creating the test directory. Publish
+        // the manifest last so project commands see a complete project.
         write_new("bit.lock", lock.Encode());
-        if (library) {
+        if (!test.empty()) {
             auto tests = dir / "tests";
             if (filesystem::create_directory(tests)) created.push_back(std::move(tests));
             else if (!filesystem::is_directory(filesystem::symlink_status(tests)))
                 throw CompileError { "expected a tests directory" };
-            write_new(test, cat("import ", lock.name, ";\n\nfn main() {\n    assert(", lock.name, "::answer() == 42);\n}\n"));
+            if (library)
+                write_new(test, cat("import ", lock.name, ";\n\nfn main() {\n    assert(", lock.name, "::answer() == 42);\n}\n"));
+            else
+                write_new(test, "import logic;\n\nfn main() {\n"
+                                "    assert(logic::add(19, 23) == 42);\n"
+                                "    assert(logic::add(2, 3) == 5);\n}\n");
         }
         write_new("bit.project", manifest);
         return 0;
@@ -2796,6 +2827,7 @@ int Main(int argc, char **argv) {
     #include <fcntl.h>
 #else
     #include <pthread.h>
+    #include <signal.h>
     #include <unistd.h>
     #ifdef __APPLE__
         #include <mach-o/dyld.h>
@@ -2803,6 +2835,35 @@ int Main(int argc, char **argv) {
 #endif
 
 namespace goose {
+
+// Init runs on the main thread without workers. Defer ordinary interrupts
+// until the new files are complete or the failed writes have been undone.
+#ifdef _WIN32
+static BOOL WINAPI InitConsoleEvent(DWORD event) {
+    return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
+}
+#endif
+
+static int RunInit(int argc, char **argv) {
+#ifdef _WIN32
+    if (!SetConsoleCtrlHandler(InitConsoleEvent, TRUE)) {
+#else
+    sigset_t blocked, saved;
+    sigemptyset(&blocked);
+    for (int sig : { SIGINT, SIGTERM, SIGHUP, SIGXFSZ, SIGPIPE }) sigaddset(&blocked, sig);
+    if (pthread_sigmask(SIG_BLOCK, &blocked, &saved) != 0) {
+#endif
+        fputs("bit init: cannot guard project creation against interruption\n", stderr);
+        return 1;
+    }
+    auto result = InitProject(argc, argv);
+#ifdef _WIN32
+    SetConsoleCtrlHandler(InitConsoleEvent, FALSE);
+#else
+    pthread_sigmask(SIG_SETMASK, &saved, nullptr);
+#endif
+    return result;
+}
 
 // The language server's streams carry bytes with Content-Length counts,
 // which the text mode Windows gives them, translating line breaks, would

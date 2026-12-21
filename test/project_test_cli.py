@@ -7,8 +7,53 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from packidx_cli import run
-from project_test_levels import optimization_levels
+from packidx_cli import EXE_SUFFIX, run
+from project_test_levels import expect_report, optimization_levels
+
+
+def check_test_template(bit, work):
+    project = work / "计算 app"
+    project.mkdir()
+    env = {**os.environ, "SUNBIT_HOME": str(work / "template cache"), "GIT_ALLOW_PROTOCOL": ""}
+    env.pop("SUNBIT_CACHE_DIR", None)
+    pure = {**env, "PATH": "", "GOOSE_CC": str(work / "missing-compiler")}
+    run([bit, "init", "--with-tests"], cwd=project, env=pure)
+    assert {p.relative_to(project).as_posix() for p in project.rglob("*")} == {
+        "bit.project", "bit.lock", "main.goose", "logic.goose", "tests", "tests/logic_test.goose"}
+    lock = project / "bit.lock"
+    original = lock.read_bytes()
+    flags = ["--locked", "--offline"]
+    passed = [b"ok tests/logic_test.goose", b"1 passed, 0 failed"]
+
+    def exercise(expected, *, code=0):
+        output = run([bit, "run", *flags], cwd=project, env=pure)
+        assert (output.stdout, output.stderr) == (expected, b""), output
+        result = run([bit, "test", *flags], cwd=project, env=pure, code=code)
+        if code:
+            expect_report(result, [b"FAIL tests/logic_test.goose (exit 1)", b"0 passed, 1 failed"],
+                          b"logic_test.goose:")
+        else:
+            expect_report(result, passed)
+        assert lock.read_bytes() == original
+
+    run([bit, "format", "--check", "."], cwd=project, env=pure)
+    run([bit, "check", *flags], cwd=project, env=pure)
+    exercise(b"42\n")
+    # Changing the shared function must affect both the app and its test.
+    logic = project / "logic.goose"
+    source = logic.read_bytes()
+    assert source.count(b"return a + b;") == 1
+    logic.write_bytes(source.replace(b"return a + b;", b"return a - b;"))
+    exercise(b"-4\n", code=1)
+    logic.write_bytes(source)
+    exercise(b"42\n")
+
+    binary = work / ("template" + EXE_SUFFIX)
+    run([bit, "build", *flags, "-o", binary], cwd=project, env=env)
+    output = run([binary], cwd=work, env=pure)
+    assert (output.stdout, output.stderr) == (b"42\n", b""), output
+    expect_report(run([bit, "test", "--native", *flags], cwd=project, env=env), passed)
+    assert lock.read_bytes() == original
 
 
 def check(bit, work):
@@ -283,6 +328,7 @@ if __name__ == "__main__":
     parser.add_argument("--exe", type=Path, required=True)
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
+        check_test_template(args.exe.resolve(), Path(tmp).resolve())
         optimization_levels(args.exe.resolve(), Path(tmp).resolve())
         check(args.exe.resolve(), Path(tmp).resolve())
     print("Sunbit application test CLI checks passed")

@@ -34,6 +34,149 @@ def check_execution(bit, work, manifest, cases, env):
             assert (result.stdout, result.stderr) == (expected, b""), (command, result)
 
 
+def check_init_with_tests(bit, work, env):
+    def init(*args, cwd=work, code=0):
+        return run_process([bit, "init", *args], cwd=cwd, env=env, code=code)
+
+    def snapshot(folder):
+        def read(path):
+            if path.is_symlink():
+                return path.readlink()
+            return None if path.is_dir() else path.read_bytes()
+
+        return {p.relative_to(folder).as_posix(): read(p) for p in folder.rglob("*")}
+
+    # Identical basenames let us compare the entire winning template after
+    # a race, including the manifest, lock bytes, and directory layout.
+    app = {"main.goose", "bit.project", "bit.lock"}
+    library = {"calc.goose", "bit.project", "bit.lock", "tests", "tests/calc_test.goose"}
+    tested = app | {"logic.goose", "tests", "tests/logic_test.goose"}
+    with_tests = ("--with-tests",)
+    lib = ("--lib", "--name", "calc")
+    # This library competes for the same module and test as the application.
+    shared_lib = ("--lib", "--name", "logic")
+    templates = {}
+    for parent, options, expected in (("plain", (), app), ("lib", lib, library),
+                                      ("shared", shared_lib, tested - {"main.goose"}), ("tested", with_tests, tested)):
+        root = work / parent / "中文 app"
+        root.parent.mkdir()
+        init(*options, root)
+        templates[options] = snapshot(root)
+        assert set(templates[options]) == expected, templates[options].keys()
+    for name in ("bit.lock", "bit.project"):
+        assert templates[with_tests][name] == templates[()][name]
+    assert b"--with-tests" in init("--help").stdout
+    for shell in ("bash", "zsh", "fish", "powershell"):
+        script = run_process([bit, "completion", shell], cwd=work, env=env).stdout
+        assert any(b"init" in line and b"with-tests" in line for line in script.splitlines()), shell
+
+    for args in (("--lib",), ("--name", "calc"), lib, with_tests, ("--other",), ("extra",)):
+        for options in ((*with_tests, *args), (*args, *with_tests)):
+            assert b"usage:" in init("unused", *options, code=1).stderr
+            assert not (work / "unused").exists()
+
+    root = work / "occupied" / "中文 app"
+    root.mkdir(parents=True)
+    data = b"keep\0\xff\r\n"
+    (root / "README.md").write_bytes(data)
+    tests = root / "tests"
+
+    def reject():
+        before = snapshot(root)
+        init(*with_tests, cwd=root, code=1)
+        assert snapshot(root) == before, before.keys()
+
+    tests.write_bytes(data)
+    reject()
+    tests.unlink()
+    if os.name == "posix":
+        outside = work / "outside"
+        outside.mkdir()
+        tests.symlink_to(outside, target_is_directory=True)
+        reject()
+        assert not list(outside.iterdir())
+        tests.unlink()
+    tests.mkdir()
+    (tests / "notes.txt").write_bytes(data)
+    conflicts = (tested - {"tests"}) | {"main.build", "logic.build", "tests/logic_test.build", ".bit.edit.pending"}
+    for name in sorted(conflicts):
+        path = root / name
+        path.write_bytes(data)
+        reject()
+        path.unlink()
+        path.mkdir()
+        reject()
+        path.rmdir()
+        if os.name == "posix":
+            path.symlink_to(outside / "missing")
+            reject()
+            assert not list(outside.iterdir())
+            path.unlink()
+
+    if os.name == "posix":
+        import resource
+        import signal
+
+        # Also force a late failure when opening the nested test file.
+        if os.geteuid() != 0:
+            tests.chmod(0o555)
+            try:
+                reject()
+            finally:
+                tests.chmod(0o755)
+
+        def short_write(limit, action):
+            def configure():
+                resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+                signal.signal(signal.SIGXFSZ, action)
+            return configure
+
+        # Fail in the first file and then in the lock. With the default signal
+        # disposition the OS can kill the writer before it gets to roll back.
+        before = snapshot(root)
+        for limit, action in ((8, signal.SIG_IGN), (80, signal.SIG_IGN), (80, signal.SIG_DFL)):
+            for target in (root, work / "partial"):
+                result = subprocess.run([bit, "init", *with_tests, target], cwd=work, env=env, capture_output=True,
+                                        preexec_fn=short_write(limit, action), timeout=30)
+                codes = (1, -signal.SIGXFSZ) if action == signal.SIG_DFL else (1,)
+                assert result.returncode in codes and b"could not write" in result.stderr, result
+                assert snapshot(root) == before and not (work / "partial").exists()
+
+        # An early-exiting reader must not interrupt cleanup of a failed write.
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as closed_pipe:
+            result = subprocess.run([bit, "init", *with_tests, "partial"], cwd=work, env=env,
+                                    stderr=closed_pipe, preexec_fn=short_write(80, signal.SIG_IGN), timeout=30)
+        assert result.returncode in (1, -signal.SIGPIPE), result
+        assert not (work / "partial").exists()
+
+    saved = snapshot(root)
+    init(root, *with_tests)
+    assert snapshot(root) == saved | templates[with_tests]
+    reject()
+
+    for i, other in enumerate((with_tests, (), lib, shared_lib)):
+        race = work / f"race-{i}" / "中文 app"
+        race.mkdir(parents=True)
+        (race / "README.md").write_bytes(data)
+        procs = []
+        try:
+            for flags in (with_tests, other):
+                procs.append(subprocess.Popen([bit, "init", *flags], cwd=race, env=env,
+                                              stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+            results = [p.communicate(timeout=30) for p in procs]
+            codes = [p.returncode for p in procs]
+            assert sorted(codes) == [0, 1], results
+            winner = (with_tests, other)[codes.index(0)]
+            assert snapshot(race) == templates[winner] | {"README.md": data}, results
+        finally:
+            for p in procs:
+                if p.poll() is None:
+                    p.kill()
+                p.communicate()
+
+
 def check_init(bit, work, env):
     help_text = run_process([bit, "init", "--help"], cwd=work, env=env).stdout
     assert b"usage: bit init [DIRECTORY]" in help_text
@@ -145,6 +288,7 @@ def check(bit, work):
         return root, path, config
 
     check_init(bit, work, env)
+    check_init_with_tests(bit, work, env)
     # The directory is a host path. The manifest entry is a portable
     # project path. Both spellings of the entry must reuse the same lock.
     host = work / ("mixed paths" if os.name == "nt" else r"host\directory")
