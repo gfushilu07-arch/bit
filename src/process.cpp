@@ -337,6 +337,44 @@ optional<string> ReadFileSnapshot(const string &path) {
     return contents;
 }
 
+filesystem::file_type ReadWatchFile(const string &path, bool follow, optional<string> &bytes) {
+    using Type = filesystem::file_type;
+#ifdef _WIN32
+    filesystem::path name(u8string(path.begin(), path.end()));
+    auto attrs = GetFileAttributesW(name.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES) return Type::not_found;
+    if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) {
+        if (!follow) return Type::symlink;
+        error_code ec;
+        auto type = filesystem::status(name, ec).type();
+        if (type != Type::regular) return type;
+    } else if (attrs & FILE_ATTRIBUTE_DIRECTORY) return Type::directory;
+    try { bytes = ReadFileSnapshot(path); }
+    catch (const CompileError &) {} // Keep the unreadable path to detect recovery.
+#else
+    error_code ec;
+    auto type = (follow ? filesystem::status(path, ec) : filesystem::symlink_status(path, ec)).type();
+    if (type != Type::regular) return type;
+    int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW));
+    if (fd < 0) return Type::none;
+    auto close_fd = [](int *p) { close(*p); };
+    unique_ptr<int, decltype(close_fd)> guard(&fd, close_fd);
+    struct stat opened {};
+    if (fstat(fd, &opened) || !S_ISREG(opened.st_mode)) return Type::none;
+    string data;
+    char chunk[16384];
+    for (;;) {
+        auto n = read(fd, chunk, sizeof chunk);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) return Type::none;
+        if (!n) break;
+        data.append(chunk, (size_t)n);
+    }
+    bytes = std::move(data);
+#endif
+    return Type::regular;
+}
+
 FileLock::FileLock(const string &path, const string &waiting, ProcessDeadline deadline) {
     ProgressStep step(waiting);
     bool timed = deadline != ProcessDeadline::max();

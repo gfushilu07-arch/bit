@@ -4024,6 +4024,13 @@ native graphics library interface are separate compatibility surfaces
 (`src/gfx_blob.h`, and the gfx package's `gfx_api.h` and `docs/gfx.md`), not general Goose
 value layouts.
 
+During a watched check, `Ast::embedded_input` supplies the bytes read by
+both builtins. The shader compiler calls the same provider when resolving
+an include. A missing input stays in the watch set. A watched check uses
+only its own AST's shader cache because a successful result from an earlier
+check could hide an edit to an include. Ordinary builds retain the existing
+file readers and shader cache.
+
 A pool's kind is carried with its provenance as bits: `RU_SLOTS` for
 `reusable` and `RU_SLICES` for `reusable[]` (`Prov::reusable`,
 `RootArg::reusable`). Merging two branches keeps only what both allow (a

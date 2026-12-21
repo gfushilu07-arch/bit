@@ -150,9 +150,15 @@ inline BuildFile ParseBuildFile(const string &path, const string &source) {
 
 // The build file at `path`, or none (an empty one) when there is no such
 // file. A file that does not parse is a CompileError.
-inline BuildFile LoadBuildFile(const string &path, bool &found) {
+inline BuildFile LoadBuildFile(const string &path, bool &found, const optional<string> *snapshot = nullptr) {
     string source;
-    found = LoadSource(path, source);
+    if (snapshot) {
+        found = snapshot->has_value();
+        if (found) {
+            source = **snapshot;
+            StripBom(source);
+        }
+    } else found = LoadSource(path, source);
     if (!found) {
         BuildFile bf;
         bf.path = path;

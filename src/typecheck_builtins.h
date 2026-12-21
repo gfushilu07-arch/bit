@@ -1199,7 +1199,12 @@ inline const string *TypeCheck::EmbedFile(Call *c, vector<Node *> &args) {
     auto it = ast.shaders.find(key);
     if (it == ast.shaders.end()) {
         string bytes;
-        if (!LoadFile(path, bytes)) Error(c, cat("embed_file: cannot open ", path));
+        try {
+            if (!ReadEmbeddedFile(path, bytes, ast.embedded_input))
+                throw CompileError { cat("cannot open ", path) };
+        } catch (const CompileError &e) {
+            Error(c, cat("embed_file: ", e.msg));
+        }
         it = ast.shaders.emplace(key, std::move(bytes)).first;
     }
     return &it->second;
@@ -1235,7 +1240,7 @@ inline const string *TypeCheck::EmbedShader(Call *c, vector<Node *> &args) {
         auto it = ast.shaders.find(path);
         if (it == ast.shaders.end()) {
             try {
-                it = ast.shaders.emplace(path, CompileShaderFile(path)).first;
+                it = ast.shaders.emplace(path, CompileShaderFile(path, ast.embedded_input)).first;
             } catch (CompileError &e) {
                 Error(c, cat("embed_shader: ", e.msg));
             }
@@ -1258,7 +1263,7 @@ inline const string *TypeCheck::EmbedShader(Call *c, vector<Node *> &args) {
     auto it = ast.shaders.find(key);
     if (it != ast.shaders.end()) return &it->second;
     try {
-        it = ast.shaders.emplace(key, CompileShader(source, callfile, stage)).first;
+        it = ast.shaders.emplace(key, CompileShader(source, callfile, stage, ast.embedded_input)).first;
     } catch (CompileError &e) {
         int line;
         string msg;

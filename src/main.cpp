@@ -267,8 +267,8 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
     auto rootdir = DirOf(entry);
     ast.packages.push_back(Package { PathStem(entry), rootdir, false });
     auto sidecar = [&](Package &pkg, bool isprogram, bool local) {
-        if (inputs && local) inputs->Track(cat(pkg.root, pkg.name, ".build"));
-        LoadSidecar(pkg, isprogram);
+        auto data = inputs && local ? &inputs->Capture(cat(pkg.root, pkg.name, ".build")) : nullptr;
+        LoadSidecar(pkg, isprogram, data);
     };
     sidecar(ast.packages[0], true, true);
     auto stdlibpkg = [&](const string &dir) {
@@ -2506,6 +2506,7 @@ int Main(int argc, char **argv) {
         astp = make_unique<Ast>();
         auto &ast = *astp;
         if (jsondiag) ast.sink = [&](const Diagnostic &d) { found.push_back(d); };
+        if (watching) ast.embedded_input = [&](const string &path) { return watch.inputs.Track(path); };
         auto stdlibdirs = StdlibDirs(stdlibdir, exe);
         if ((verb == "lock" || verb == "fetch") && !projectpath.empty())
             return ResolveProjectGraphs(ast, project, stdlibdirs, DirOf(exe), verb == "lock", lockupdates);
@@ -2513,7 +2514,7 @@ int Main(int argc, char **argv) {
         else {
             ProjectResolution resolution(project, testentry.empty() ? ProjectResolution::UseLock : ProjectResolution::TestLock);
             resolution.vendor.directory = VendorDirectory(project.path, vendored);
-            resolution.Read();
+            resolution.Read(false, watching ? &watch.inputs.Capture(resolution.lockfile) : nullptr);
             ParseProgram(ast, filename, stdlibdirs, DirOf(exe), snapshot, &project, &resolution,
                          watching ? &watch.inputs : nullptr);
             if (!ast.errors.empty()) return 1;

@@ -256,6 +256,8 @@ directory, with relative paths resolved from the manifest.
 
 The watcher compares file contents, including the manifest, lock, entry,
 imported local modules, reached path packages and their `.build` files.
+It also watches files read by `embed_file`, `embed_shader` and GLSL
+`#include`, including missing files. A shader can be embedded inline.
 Missing import candidates stay on the list. A check rebuilds the list,
 so replacing a dependency drops its old files. Polling runs at roughly
 25 ms intervals with a 20 ms quiet period after a change. Multiple saves
@@ -264,8 +266,9 @@ with the last one reflecting the new contents.
 
 Build outputs, editor backups, unrelated projects, test files outside the
 application graph, the standard library and package caches are outside this
-watch set. For exports it tracks `FORMAT` and the presence of `src` and
-`objects`. Restart after replacing the contents of an export in place.
+watch set. For exports it tracks the root, `FORMAT` and the presence of
+`src` and `objects`, including replacement by symlinks. Restart after
+replacing the contents of an export in place.
 
 Standard output reports `bit dev: checking` followed by `bit dev: ok` or
 `bit dev: failed`. Diagnostics go to standard error. Ctrl-C lets the current

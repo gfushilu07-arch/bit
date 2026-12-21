@@ -20,7 +20,11 @@ typedef struct {
 
 /* Compiles `source` for `stage` (GS_GFX_STAGE_*). `path` names the file in
    error messages, and #include resolves relative to its directory. */
-gs_shaderc_result gs_shaderc_compile(const char *source, const char *path, int stage);
+/* Optional include reader. A null result means missing; the returned string
+   is borrowed until the next call and copied by the compiler. */
+typedef const char *(*gs_shaderc_reader)(const char *path, void *user);
+gs_shaderc_result gs_shaderc_compile(const char *source, const char *path, int stage,
+                                     gs_shaderc_reader read_include, void *user);
 void gs_shaderc_free(gs_shaderc_result *r);
 
 #ifdef __cplusplus

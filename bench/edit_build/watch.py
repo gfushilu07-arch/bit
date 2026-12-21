@@ -138,7 +138,15 @@ def measure(exe, base, rounds):
         if not initial:
             tmp = root / "save.tmp"
             tmp.write_bytes(source)
-            tmp.replace(root / "main.goose")
+            deadline = time.monotonic() + 2
+            while True:
+                try:
+                    tmp.replace(root / "main.goose")
+                    break
+                except PermissionError:
+                    if os.name != "nt" or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.005)
         start = CLOCK()
         if watch:
             if initial:

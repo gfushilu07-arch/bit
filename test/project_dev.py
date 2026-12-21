@@ -226,6 +226,17 @@ def check(bit, work):
                 expect(b"vendor")
                 subtree.mkdir()
                 expect()
+            if os.name == "posix":
+                # A verified export rejects links, including links to the
+                # original bytes. Recovery must not require a source edit.
+                for target in (marker, marker.parent / "src", marker.parent / "objects", marker.parent):
+                    saved = work / "original"
+                    target.rename(saved)
+                    target.symlink_to(saved)
+                    expect(b"vendor")
+                    target.unlink()
+                    saved.rename(target)
+                    expect()
 
 
 if __name__ == "__main__":

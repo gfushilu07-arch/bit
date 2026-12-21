@@ -19,6 +19,8 @@ typedef struct {
     char **loaded;          /* include contents, freed after the compile */
     char **names;           /* and the paths errors show for them */
     int count, cap;
+    gs_shaderc_reader read_include;
+    void *user;
 } shaderc_includes;
 
 static char *shaderc_strdup(const char *s) {
@@ -70,7 +72,11 @@ static void shaderc_keep(shaderc_includes *inc, char *content, char *name) {
 static const char *shaderc_include(const char *path, void *user) {
     shaderc_includes *inc = (shaderc_includes *)user;
     char *full = shaderc_printf("%s%s", inc->dir, path);
-    char *content = shaderc_read(full);
+    char *content;
+    if (inc->read_include) {
+        const char *bytes = inc->read_include(full, inc->user);
+        content = bytes ? shaderc_strdup(bytes) : NULL;
+    } else content = shaderc_read(full);
     if (!content) {
         free(full);
         return NULL;
@@ -274,11 +280,14 @@ static char *check_inputs(const char *path, const CSPV_Reflection *rf) {
     return NULL;
 }
 
-gs_shaderc_result gs_shaderc_compile(const char *source, const char *path, int stage) {
+gs_shaderc_result gs_shaderc_compile(const char *source, const char *path, int stage,
+                                     gs_shaderc_reader read_include, void *user) {
     gs_shaderc_result res;
     memset(&res, 0, sizeof res);
     shaderc_includes inc;
     memset(&inc, 0, sizeof inc);
+    inc.read_include = read_include;
+    inc.user = user;
     inc.dir = shaderc_strdup(path);
     char *slash = strrchr(inc.dir, '/');
 #ifdef _WIN32

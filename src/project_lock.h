@@ -342,9 +342,9 @@ struct ProjectResolution {
         FileError(lockfile, cat(lockfile, " is stale (", what, "): run bit lock"));
     }
 
-    void Read(bool for_export = false) {
+    void Read(bool for_export = false, const optional<string> *snapshot = nullptr) {
         optional<string> contents;
-        try { contents = ReadFileSnapshot(lockfile); }
+        try { contents = snapshot ? *snapshot : ReadFileSnapshot(lockfile); }
         catch (CompileError &e) { FileError(lockfile, e.msg); }
         CheckProjectEdit(project.path);
         if (!contents) {

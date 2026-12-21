@@ -57,6 +57,10 @@ string RunCmdProbe(const vector<string> &argv, const string &cwd);
 // A missing file returns nullopt. Other I/O errors are reported to the caller.
 optional<string> ReadFileSnapshot(const string &path);
 
+// Only regular files supply bytes. Do not wait for a FIFO writer, even
+// when a save replaces the directory entry while we are opening it.
+filesystem::file_type ReadWatchFile(const string &path, bool follow, optional<string> &bytes);
+
 // An exclusive cross-process lock on a persistent file. The OS releases it
 // when this object (or the process) exits; children do not inherit it. The
 // file must not be removed, since waiters may already have it open. While

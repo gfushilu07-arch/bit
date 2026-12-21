@@ -13,30 +13,22 @@ struct ProjectInputs {
     struct Snapshot {
         filesystem::file_type type;
         optional<string> bytes;
+        bool follow = true;
         bool operator==(const Snapshot &) const = default;
     };
     map<string, Snapshot> files;
 
-    static Snapshot Read(const string &path) {
-        error_code ec;
-        auto type = filesystem::status(filesystem::path(u8string(path.begin(), path.end())), ec).type();
-        if (type == filesystem::file_type::regular) {
-            try {
-                auto bytes = ReadFileSnapshot(path);
-                // LoadFile's minimum allocation is 64 KiB even for a tiny module.
-                if (bytes) bytes->shrink_to_fit();
-                return { type, std::move(bytes) };
-            }
-            catch (const CompileError &) {} // Let the ordinary reader diagnose an inaccessible input.
-        }
-        return { type, nullopt };
+    static Snapshot Read(const string &path, bool follow) {
+        Snapshot result { filesystem::file_type::none, nullopt, follow };
+        result.type = ReadWatchFile(path, follow, result.bytes);
+        return result;
     }
 
     // Record before consumption, not after the check. Supply the same bytes
     // to the parser so an edit during analysis is visible on the next scan.
-    const string *Track(const string &path) {
+    const string *Track(const string &path, bool follow = true) {
         auto [it, fresh] = files.try_emplace(path);
-        if (fresh) it->second = Read(path);
+        if (fresh) it->second = Read(path, follow);
         const auto &file = it->second;
         // Never fall back to opening a named pipe or device on the check
         // thread. Keep it in the map so a regular replacement recovers.
@@ -47,6 +39,11 @@ struct ProjectInputs {
         return file.bytes ? &*file.bytes : nullptr;
     }
 
+    const optional<string> &Capture(const string &path) {
+        Track(path);
+        return files.at(path).bytes;
+    }
+
     const string *Lookup(const string &path) const {
         auto it = files.find(path);
         return it != files.end() && it->second.bytes ? &*it->second.bytes : nullptr;
@@ -55,7 +52,7 @@ struct ProjectInputs {
     bool Changed() {
         bool changed = false;
         for (auto &[path, old] : files) {
-            auto now = Read(path);
+            auto now = Read(path, old.follow);
             if (now == old) continue;
             old = std::move(now);
             changed = true;
@@ -110,9 +107,12 @@ struct ProjectWatch {
                 inputs.Track(DirOf(manifest) + "bit.lock");
                 if (!vendored.empty()) {
                     auto dir = VendorDirectory(manifest, vendored);
-                    inputs.Track(dir + "/FORMAT");
-                    inputs.Track(dir + "/src");
-                    inputs.Track(dir + "/objects");
+                    // The export verifier rejects links even if their target
+                    // contains exactly the expected bytes.
+                    inputs.Track(dir, false);
+                    inputs.Track(dir + "/FORMAT", false);
+                    inputs.Track(dir + "/src", false);
+                    inputs.Track(dir + "/objects", false);
                 }
                 code = check();
             } catch (const CompileError &e) {
