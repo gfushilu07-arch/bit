@@ -65,11 +65,18 @@ public:
     void Start(const vector<string> &debugger, const string &cwd = "");
     void StartProgram(const vector<string> &program, const string &cwd = "");
     void Send(const string &payload);
+    // One-way DAP shutdown, even after timeout or cancellation. Only one
+    // fixed disconnect request is allowed. The adapter must match its
+    // response via Receive. The last 300 ms of the 2 s are for Finish.
+    void BeginCleanup();
+    void SendDisconnect(int seq);
     string Receive();
     uint64_t ProgramBytes() const;
     uint64_t LogBytes() const;
     bool ProtocolError() const;
-    bool Finish();
+    // An LLDB-launched program can have its own process group. A local
+    // PID from the adapter is for checking exit only, never for killing.
+    bool Finish(int local_pid = 0);
 };
 
 // Run an absolute executable in its own process group or job. Both child

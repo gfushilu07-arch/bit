@@ -99,7 +99,11 @@ struct SessionPipe {
     int Write(string_view bytes) {
 #ifdef _WIN32
         DWORD written = 0;
-        if (WriteFile(parent, bytes.data(), (DWORD)bytes.size(), &written, nullptr)) return (int)written;
+        // A nonblocking pipe can decline a write larger than its entire
+        // buffer without transferring even the header. Make partial progress
+        // explicit so a stalled send cannot be followed by another frame.
+        DWORD chunk = (DWORD)min<size_t>(bytes.size(), 16384);
+        if (WriteFile(parent, bytes.data(), chunk, &written, nullptr)) return (int)written;
         return -1;
 #else
 #ifdef MSG_NOSIGNAL
@@ -300,6 +304,9 @@ struct DebugSession::State {
     atomic<bool> program_ready{false}, stop{false}, failed{false}, closed{false};
     thread reader;
     optional<bool> cleaned;
+    // Owner thread only. The reader drains independently until Finish.
+    optional<ProcessDeadline> cleanup_end;
+    bool disconnect_sent = false;
 
     mutex lock;
     deque<string> queue;
@@ -311,7 +318,7 @@ struct DebugSession::State {
         : deadline(end), cancel(flag), lines(line_mode) {}
 
     void Check() const {
-        if (cancel) throw Failure{"cancelled"};
+        if (!cleanup_end && cancel) throw Failure{"cancelled"};
         if (SessionClock::now() >= deadline) throw Failure{"timeout"};
         if (failed || cleaned) throw Failure{"protocol_error"};
     }
@@ -395,17 +402,19 @@ struct DebugSession::State {
 
     void ReadLoop() {
         try {
-            while (!stop && !cancel && SessionClock::now() < deadline) {
+            // The owner may need a final exchange after the request expires.
+            // Keep the same reader (and any incomplete incoming frame) alive.
+            while (!stop) {
                 int n = Drain(!closed && debugger.Exited());
                 if (n < 0) { failed = true; break; }
-                if (!n) WaitForRetry(deadline);
+                if (!n) WaitForRetry(ProcessDeadline::max());
             }
         } catch (...) { failed = true; }
     }
 
-    bool Finish() {
+    bool Finish(int local_pid) {
         if (cleaned) return *cleaned;
-        auto end = SessionClock::now() + chrono::seconds(2);
+        auto end = cleanup_end.value_or(SessionClock::now() + chrono::seconds(2));
         bool started = debugger.active;
         // Join before closing the process handle polled by ReadLoop.
         stop = true;
@@ -422,11 +431,39 @@ struct DebugSession::State {
                 if (!n && !drained()) WaitForRetry(end);
             }
         }
+#ifndef _WIN32
+        if (local_pid > 0) {
+            while (kill(local_pid, 0) == 0 || errno != ESRCH) {
+                if (!WaitForRetry(end)) { ok = false; break; }
+            }
+        }
+#else
+        (void)local_pid;
+#endif
         protocol.Reset();
         log.Reset();
         output.Reset();
         cleaned = ok && SessionClock::now() <= end;
         return *cleaned;
+    }
+
+    void Write(const string &payload) {
+        auto frame = lines ? payload + "\n" : cat("Content-Length: ", payload.size(), "\r\n\r\n", payload);
+        string_view remaining(frame);
+        try {
+            while (!remaining.empty()) {
+                CheckWritable();
+                int n = input.Write(remaining);
+                if (n < 0) throw Failure{"protocol_error"};
+                if (!n) WaitForRetry(deadline);
+                remaining.remove_prefix((size_t)n);
+            }
+        } catch (...) {
+            // A second header would be consumed as the unfinished body.
+            if (remaining.size() != frame.size()) failed = true;
+            throw;
+        }
+        Check();
     }
 };
 
@@ -435,6 +472,7 @@ DebugSession::DebugSession(ProcessDeadline deadline, const atomic<bool> &cancel,
 DebugSession::~DebugSession() { Finish(); }
 
 void DebugSession::Start(const vector<string> &debugger, const string &cwd) {
+    if (state->cleanup_end) throw Failure{"protocol_error"};
     state->Check();
     if (state->debugger.Start(debugger, cwd, state->protocol, &state->log, &state->input))
         throw Failure{"launch_failed"};
@@ -444,6 +482,7 @@ void DebugSession::Start(const vector<string> &debugger, const string &cwd) {
 }
 
 void DebugSession::StartProgram(const vector<string> &program, const string &cwd) {
+    if (state->cleanup_end) throw Failure{"protocol_error"};
     state->CheckWritable();
     if (state->program.Start(program, cwd, state->output))
         throw Failure{"launch_failed"};
@@ -451,20 +490,25 @@ void DebugSession::StartProgram(const vector<string> &program, const string &cwd
 }
 
 void DebugSession::Send(const string &payload) {
-    state->CheckWritable();
-    if (payload.empty() || payload.size() > MaxFrame ||
+    if (state->cleanup_end || payload.empty() || payload.size() > MaxFrame ||
         (state->lines ? payload.find_first_of("\r\n") != string::npos : !session_detail::DapText(payload)))
         throw Failure{"protocol_error"};
-    auto frame = state->lines ? payload + "\n" : cat("Content-Length: ", payload.size(), "\r\n\r\n", payload);
-    string_view remaining(frame);
-    while (!remaining.empty()) {
-        state->CheckWritable();
-        int n = state->input.Write(remaining);
-        if (n < 0) throw Failure{"protocol_error"};
-        if (!n) WaitForRetry(state->deadline);
-        remaining.remove_prefix((size_t)n);
-    }
+    state->Write(payload);
+}
+
+void DebugSession::BeginCleanup() {
+    if (state->cleanup_end || state->cleaned || state->lines || !state->debugger.active)
+        throw Failure{"protocol_error"};
+    state->cleanup_end = SessionClock::now() + chrono::seconds(2);
+    state->deadline = *state->cleanup_end - chrono::milliseconds(300);
     state->Check();
+}
+
+void DebugSession::SendDisconnect(int seq) {
+    if (!state->cleanup_end || seq <= 0 || exchange(state->disconnect_sent, true))
+        throw Failure{"protocol_error"};
+    state->Write(cat(R"({"type":"request","seq":)", seq,
+                     R"(,"command":"disconnect","arguments":{"terminateDebuggee":true}})"));
 }
 
 string DebugSession::Receive() {
@@ -488,4 +532,4 @@ string DebugSession::Receive() {
 uint64_t DebugSession::ProgramBytes() const { return state->program_bytes; }
 uint64_t DebugSession::LogBytes() const { return state->log_bytes; }
 bool DebugSession::ProtocolError() const { return state->failed; }
-bool DebugSession::Finish() { return state->Finish(); }
+bool DebugSession::Finish(int local_pid) { return state->Finish(local_pid); }

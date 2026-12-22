@@ -1,12 +1,13 @@
-// Internal integration-test entry. Checkpoints simulate a future consumer
-// without launching a test or offering a debugger command on the user CLI.
+// Internal integration-test entries. The artifact probe uses checkpoints
+// without execution. Only the DAP probe launches a test.
 #pragma once
 
 namespace goose {
 
 static int ArtifactProbeByte(const DebugArtifacts &artifacts);
 
-inline int ProbeDebugArtifacts(const vector<string> &args, const function<int(DebugArtifacts &)> &build) {
+inline int ProbeDebugArtifacts(const vector<string> &args, const function<int(DebugArtifacts &)> &build,
+                               bool dap = false) {
     SetBinaryStdio();
     DebugReport report;
     if (!ParseDebugRequest(args, report)) return WriteDebugReport(report);
@@ -24,24 +25,40 @@ inline int ProbeDebugArtifacts(const vector<string> &args, const function<int(De
         if (puts(out.s.c_str()) == EOF || fflush(stdout)) throw DebugArtifacts::Failure { "protocol_error" };
     };
     report.outcome = "build_failed";
-    bool cleanup_unknown = false;
+    bool cleanup_unknown = false, session_started = false;
     try {
         if (!InstallWatchInterrupt()) throw DebugArtifacts::Failure { "cancelled" };
         ProcessBudget budget(artifacts.deadline, watch_interrupted);
+        vector<string> debugger;
+        if (dap) {
+            report.adapter = "lldb-dap";
+            debugger = AppleDapCommand();
+            if (debugger.empty()) throw DebugArtifacts::Failure { "unsupported_backend" };
+        }
         auto code = build(artifacts);
         artifacts.CheckTime();
         if (code || !artifacts.published) throw DebugArtifacts::Failure { "build_failed" };
-        send("ready", true);
-        for (auto stage : { "launch", "stop", "report" }) {
-            for (auto expected : cat(stage, "\n")) {
-                auto byte = ArtifactProbeByte(artifacts);
-                if (byte == EOF) throw DebugArtifacts::Failure { "cancelled" };
-                if (byte != expected) throw DebugArtifacts::Failure { "protocol_error" };
+        if (dap) {
+            DapTarget target { report, artifacts.functions, artifacts.program, artifacts.source,
+                               DirOf(artifacts.project), artifacts.directory, {}, artifacts.deadline,
+                               watch_interrupted, [&] { artifacts.Verify(); } };
+            for (auto &file : artifacts.sources)
+                if (!file.name.empty()) target.sources.emplace(file.path, file.name);
+            session_started = true;
+            RunDebugDap(debugger, target);
+        } else {
+            send("ready", true);
+            for (auto stage : { "launch", "stop", "report" }) {
+                for (auto expected : cat(stage, "\n")) {
+                    auto byte = ArtifactProbeByte(artifacts);
+                    if (byte == EOF) throw DebugArtifacts::Failure { "cancelled" };
+                    if (byte != expected) throw DebugArtifacts::Failure { "protocol_error" };
+                }
+                artifacts.Verify();
+                send(stage);
             }
-            artifacts.Verify();
-            send(stage);
+            return artifacts.Cleanup() ? 0 : 1;
         }
-        return artifacts.Cleanup() ? 0 : 1;
     } catch (const ProcessBudget::Expired &expired) {
         report.outcome = expired.cancelled ? "cancelled" : "timeout";
         cleanup_unknown = expired.unconfirmed;
@@ -55,6 +72,11 @@ inline int ProbeDebugArtifacts(const vector<string> &args, const function<int(De
         fprintf(stderr, "%s\n", e.msg.c_str());
     } catch (const filesystem::filesystem_error &e) {
         fprintf(stderr, "%s\n", e.what());
+    }
+    if (session_started) {
+        cleanup_unknown |= report.cleanup == "unconfirmed";
+        try { artifacts.VerifyGeneration(); }
+        catch (const DebugArtifacts::Failure &) { report.outcome = "stale_source"; }
     }
     artifacts.Cleanup();
     if (cleanup_unknown) report.cleanup = "unconfirmed";

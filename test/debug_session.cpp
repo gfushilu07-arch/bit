@@ -47,11 +47,14 @@ static int Exercise(string python, string script, string mode, int budget) {
             this_thread::sleep_for(50ms);
             for (int i = 0; i < 4; ++i)
                 if (s.Receive() != string(limit, 'x')) return 3;
-        } else if (mode == "oversend" || mode == "blocked") {
+        } else if (mode == "oversend" || mode == "blocked" || mode == "cleanup-partial") {
             s.Send(string(limit + (mode == "oversend"), 'x'));
         } else {
             if (s.Receive() != "ready") return 4;
-            if (mode == "invalid-utf8" || mode == "raw-nul") {
+            if (mode.starts_with("cleanup-")) {
+                if (mode == "cleanup-cancel") cancel = true;
+                if (mode != "cleanup-success") s.Receive();
+            } else if (mode == "invalid-utf8" || mode == "raw-nul") {
                 s.Receive();
             } else if (mode == "invalid-send") {
                 s.Send("\xFF");
@@ -83,6 +86,24 @@ static int Exercise(string python, string script, string mode, int budget) {
         result = failure.outcome;
     }
     auto stop = Clock::now();
+    if (mode.starts_with("cleanup-")) {
+        try {
+            s.BeginCleanup();
+            try { s.Send("other"); return 11; }
+            catch (const DebugSession::Failure &e) { if (e.outcome != "protocol_error") return 12; }
+            s.SendDisconnect(13);
+            try { s.SendDisconnect(14); return 13; }
+            catch (const DebugSession::Failure &e) { if (e.outcome != "protocol_error") return 14; }
+            if (s.Receive() != "disconnected") return 15;
+            if (mode == "cleanup-stall" || mode == "cleanup-partial") return 16;
+        } catch (const DebugSession::Failure &e) {
+            if (mode == "cleanup-stall") {
+                if (e.outcome != "timeout" || Millis(stop) < 1699) return 17;
+            } else if (mode != "cleanup-partial" || !s.ProtocolError() || e.outcome != "protocol_error") {
+                return 18;
+            }
+        }
+    }
     bool cleaned = s.Finish();
     if (s.Finish() != cleaned) return 6;
     if (result == "ok" && s.ProtocolError()) result = "protocol_error";

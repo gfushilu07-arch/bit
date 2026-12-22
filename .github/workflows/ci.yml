@@ -179,6 +179,7 @@ jobs:
           python -B test/debug_symbols.py
           python -B test/debug_values.py --exe "$compiler"
           python -B test/debug_session.py --exe "$compiler"
+          python -B test/debug_dap.py --exe "$compiler" --replay-only
           python test/project_test_json.py --exe "$compiler"
           python test/project_test_timeout.py --exe "$compiler"
           python test/candidate_bytecount.py --exe "$compiler"

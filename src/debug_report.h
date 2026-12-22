@@ -56,6 +56,8 @@ struct DebugReport {
     vector<DebugStop> stops;
     vector<DebugChange> changes;  // Supplied only after proving call and binding identity.
     string outcome = "invalid_request", interruption;
+    string interruption_thread;
+    optional<DebugLocation> actual;
     DebugProgram program;
     string cleanup = "not_needed";
     int64_t elapsed_ms = 0;
@@ -293,12 +295,13 @@ inline bool Valid(const DebugReport &r) {
     const auto &outcome = r.outcome;
     if (outcome == "interrupted") {
         auto &why = r.interruption;
-        if (idle) return false;
+        if (idle || (!r.interruption_thread.empty() && !Id(r.interruption_thread)) ||
+            (r.actual && (!Path(r.actual->path) || r.actual->line < 1))) return false;
         if (why == "early_exit") return exited && r.stops.size() == 1 && !r.Complete();
         return why == "signal" || why == "other_breakpoint" || why == "thread_changed" ||
                why == "unmapped_frame" || why == "unexpected_stop";
     }
-    if (!r.interruption.empty()) return false;
+    if (!r.interruption.empty() || !r.interruption_thread.empty() || r.actual) return false;
     if (outcome == "observed") return exited && r.Complete();
     if (outcome == "not_hit")
         return exited && r.stops.empty() && r.request && !r.build_id.empty() && !r.adapter.empty() &&
@@ -366,6 +369,10 @@ inline string Encode(const DebugReport &r, const Omitted &omit) {
     if (!r.interruption.empty()) {
         out.Key("interruption"); out.BeginObject();
         out.Member("reason", r.interruption);
+        if (!r.interruption_thread.empty()) out.Member("thread", r.interruption_thread);
+        if (r.actual) {
+            out.Key("actual"); out.BeginObject(); location(*r.actual); out.EndObject();
+        }
         out.EndObject();
     }
     out.Member("outcome", r.outcome);
@@ -454,6 +461,8 @@ inline bool Trim(DebugReport &r, Omitted &omit) {
         r.adapter.clear();
         r.build_id.clear();
         r.interruption.clear();
+        r.interruption_thread.clear();
+        r.actual.reset();
         r.outcome = "report_limit";
         return false;
     }
@@ -470,6 +479,8 @@ inline int Prepare(DebugReport &r, string &bytes) {
         r.stops.clear();
         r.changes.clear();
         r.interruption.clear();
+        r.interruption_thread.clear();
+        r.actual.reset();
         r.resolved.reset();
     }
     auto code = debug_detail::CheckedExitCode(r);

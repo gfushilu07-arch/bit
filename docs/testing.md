@@ -17,6 +17,7 @@
   - [Verify native debug artifacts](#verify-native-debug-artifacts)
   - [Replay source variables](#replay-source-variables)
   - [Verify debug session cleanup](#verify-debug-session-cleanup)
+  - [Verify the LLDB DAP adapter](#verify-the-lldb-dap-adapter)
 - [Fixture layout](#fixture-layout)
 - [Configurations and backends](#configurations-and-backends)
 - [Expected output and diagnostics](#expected-output-and-diagnostics)
@@ -704,6 +705,36 @@ and cleanup time. Tests allow 500 ms of scheduling variation beyond the
 2000 ms cleanup budget. The other scripts cover existing watch, test and
 capture behavior. Use the [live checks](#verify-native-source-debugging)
 separately for actual debugger stops.
+
+### Verify the LLDB DAP adapter
+
+Use the same build and Python environment as for the private artifact checks.
+Run from the matching source checkout.
+
+```sh
+python3 -B test/debug_dap.py --exe build/bit
+python3 -B test/debug_dap.py --exe build/bit --replay-only
+python3 -B test/debug_dap.py --exe build/bit --require-debugger
+```
+
+Every mode checks that the supplied compiler rejects an unavailable
+backend before building a project. The test then builds a temporary C++
+probe. A Python peer checks the adapter's requests and replays stops,
+out-of-order events, malformed replies and cancellation. CI uses
+`--replay-only` on all platforms without a debugger.
+
+The default run also tests the compiler's private adapter on macOS with
+Apple `lldb-dap` from `/usr/bin/xcrun --find lldb-dap`. The version output
+must identify both LLVM 21.x and Apple `liblldb: lldb-`. Missing tools and
+unsupported versions produce a separate skip message. Use
+`--require-debugger` to make either condition fail the run.
+
+The live tests check a source step from `w=6` and `h=7` to the first
+readable `a=48`, byte and boolean arguments, a dependency breakpoint in a
+loop, missed and relocated breakpoints, and suppression of stale
+snapshots after a source edit.
+They also check that the project’s `.lldbinit` stays inactive and that
+interruption and timeout leave no test process alive.
 
 ### Replay the HTTP clients
 

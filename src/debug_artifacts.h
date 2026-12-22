@@ -165,8 +165,9 @@ struct DebugArtifacts {
         return std::move(*file.bytes);
     }
 
-    void Verify() const {
-        CheckTime();
+    // Also used after forced shutdown. An expired request still must not
+    // publish observations for source text that has since been replaced.
+    void VerifyGeneration() const {
         try {
             auto location = ResolveCache();
             if (location.dir != cache || location.source != SelectedCache().source)
@@ -185,6 +186,11 @@ struct DebugArtifacts {
         } catch (const Failure &) {
             throw Failure { "stale_source" };
         }
+    }
+
+    void Verify() const {
+        CheckTime();
+        VerifyGeneration();
         CheckTime();
     }
 

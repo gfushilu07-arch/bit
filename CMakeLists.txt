@@ -14,6 +14,8 @@ add_executable(goose
     src/main.cpp
     src/process.cpp
     src/debug_session.inc
+    src/debug_dap.h
+    src/debug_dap.cpp
     src/vendor.cpp
     src/vendor.h
     src/vendor_hash.h

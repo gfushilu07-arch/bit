@@ -4,9 +4,9 @@
 
 建议从一个失败测试开始。让 AI 指出想验证的源码位置和变量，工具在本机完成启动、命中断点、单步和回收，返回一份能与源码逐项核对的结果。开发者可以按记录的构建选项和源码位置用 LLDB 或 GDB 复查。AI 修改代码后，仍由原来失败的命令判断修复是否有效。
 
-当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。[SUNB-140](https://multica.ai/sunbit/issues/01a2988e-8404-7c34-9ac4-1a782e36eeef) 可用真实构建和录制的暂停帧[核对变量](#已实现的变量判定)。[SUNB-141](https://multica.ai/sunbit/issues/01a2988e-8f1a-74a7-beff-1d2295206d43) 已实现[双向会话与回收](#已实现的双向会话)。
+当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。[SUNB-140](https://multica.ai/sunbit/issues/01a2988e-8404-7c34-9ac4-1a782e36eeef) 可用真实构建和录制的暂停帧[核对变量](#已实现的变量判定)。[SUNB-141](https://multica.ai/sunbit/issues/01a2988e-8f1a-74a7-beff-1d2295206d43) 已实现[双向会话与回收](#已实现的双向会话)。[SUNB-142](https://multica.ai/sunbit/issues/01a2988e-9baf-7f0d-a926-264ddd1d9fd9) 已在 macOS 接通 [Apple LLDB DAP](#已实现的-apple-lldb-dap-适配器)。
 
-`bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，下面的失败测试仍用现有工具手工串联。
+`bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，[内部验收](#复验-apple-lldb-dap)覆盖下面的失败测试。
 
 **首版决策**　一个请求选择一个测试、一个精确断点和最多一次单步。返回值只说明这次运行看到的事实。先读[观测与退出判定](#调用方如何判读)，再看[接口边界](#首版请求边界)和[复验方法](#怎样复验)。实施依赖及进度见 [SUNB-137](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae) 的子任务。
 
@@ -186,7 +186,7 @@ fn main() { triple(7); }
 
 [编译器](../../src/codegen_debugmap.h)遍历原始语法树，按声明身份关联本次特化的 C 名和折叠常量。作用域内没有 C 存储的同名声明也参与消歧。私有清单的 `declarations` 使用从 1 开始的行号和字节列，`init_col` 指向初始化语句末尾之后。普通 `.debug.json` 保持版本 1，缺失的证据不从 C 名或地址猜测。
 
-每次暂停重新调用 `DebugArtifacts::Values()` 核对产物。返回的[视图](../../src/debug_values.h)借用本次构建的声明与请求，恢复执行后丢弃。适配器必须核对构建、运行和暂停次序，确认首帧是原生栈顶，不能跳过运行库选取正在等待返回的调用者。只把已解析的槽名、类型、状态和标量文本交给视图，不执行表达式。构建失配时撤回所有暂停，发布前再次核对输入与输出。
+每次暂停调用 `DebugArtifacts::Verify()` 核对产物。新建的[视图](../../src/debug_values.h)借用本次构建的声明与请求，恢复执行后丢弃。适配器必须核对构建、运行和暂停次序，确认首帧是原生栈顶，不能跳过运行库选取正在等待返回的调用者。只把已解析的槽名、类型、状态和标量文本交给视图，不执行表达式。构建失配时撤回所有暂停，发布前再次核对输入与输出。
 
 `Read` 只接受值参数和函数最外层、单行独占且初始化完成的简单局部量。即使原生记录有值，声明当行也返回 `declaration_line`。同一行有多个候选声明时返回 `ambiguous_binding`。缺少可证明的初始化边界、循环内声明和不支持的类型分别保留原因。`Compare` 还要求相邻两次暂停具有独立的同一调用凭据、相同线程与完整一致的调用者栈，拒绝递归。只有从声明行走到紧邻下一行首次读到值时才标 `first_readable`。两次值都可读且不同时标 `changed`。缺失调用凭据时仍可独立读取两次观测。
 
@@ -199,6 +199,15 @@ macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [
 - 分开记录请求位置、后端解析位置和实停首帧。DAP 的 `verified` 可以变化，设置成功不代表命中。关联请求号、断点、线程和实际位置，允许事件先于响应。只在真实 `stopped` 或 `*stopped` 且精确匹配时采集。断点偏移、无法唯一映射或无此行时给出 `breakpoint_unresolved`，不得自动换行。
 - 首次命中后先撤销本次断点，再执行可选的 `next`。恢复即丢弃旧帧和变量引用。单步后必须重新读取停止原因、线程、源码位置和作用域。信号、其他断点、线程变化或提前退出都不能当作期望的单步。单步进入无法映射的运行库时停止，禁止无限自动跳过。意外暂停或提前退出使用 `interrupted`，以 `interruption.reason` 说明原因，有可靠位置时填写 `interruption.actual`。只把符合请求的暂停写入 `stops`。
 - 完成采集后在剩余时间内继续至程序退出。只收到 DAP `terminated` 不能证明程序退出，需独立的 [`exited` 事件](https://github.com/microsoft/debug-adapter-protocol/blob/221bcb97ed3202abae2056dbc241e08ed02cb5c4/debugAdapterProtocol.json#L263-L310) 或等价的 MI 终态。主动停止时不把清理产生的信号或调试器退出码当作原程序结果。
+
+#### 已实现的 Apple LLDB DAP 适配器
+
+[内部入口](../../src/debug_artifact_probe.h)复用测试构建、源码表与截止时间。[适配器](../../src/debug_dap.cpp)只接受 `/usr/bin/xcrun --find lldb-dap` 选出的 Apple LLVM 21.x。版本限制来自对初始化扩展、作用域和事件时序的依赖。目前实际验证的是 macOS arm64 上的 LLVM 21.0.0、LLDB 2103.0.37.1。其他工具链在编译前返回 `unsupported_backend`。
+
+- 调试器以私有产物目录为工作目录，程序仍在工程目录执行。初始化禁用 LLDB 启动文件，只发送固定的设置和回读命令。确认工程初始化文件、符号脚本和动态值加载已关闭，并确认支持配置完成和终止程序，才允许发送一次 `launch`。关闭标准输入输出、终端、参数展开和自动摘要。项目测试实际读到 EOF，可向两个输出流写入伪协议文本且报告不受影响。适配器不发送 `evaluate`，也不使用响应里的 `evaluateName`。
+- 同时只发一个请求，以 `request_seq` 和命令配对。事件可以先于响应，模块和控制台事件不会产生暂停。首停需关联本地启动的程序、断点编号、线程、栈顶符号及本次构建的精确路径与行号。若断点被移行，保留解析位置并拒绝采集。仅在精确断点已验证、没有命中且程序自然退出时报告 `not_hit`。
+- 读完首停立即撤销断点。Apple LLDB 的 `next` 需有同线程的 `continued` 再有 `stopped`。每停重新请求线程、栈、局部作用域和变量。同一次暂停内遇到重复帧号或冲突的作用域引用则拒绝采集。只映射从原生栈顶开始连续匹配的源码帧。遇到换线程、信号或其他断点，另记 `interruption` 和可验证的实际位置。
+- 单字节整数和布尔量按声明类型解读 LLDB 的单字符与转义显示。差异只在单步跨过编译器确认的单行初始化且到达紧邻下一行时尝试生成。还需同线程、同函数、完整的原生调用者栈、稳定的模块、调用者指令位置和互异的观察槽。缺证据时仍分别报告各停的可读值。原生地址和内部名称均不进入报告。
 
 ### 输出、时限与回收
 
@@ -216,7 +225,7 @@ macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [
 
 同一截止时间从工程预检前开始。编译线程在解析声明、检查函数与语句以及阶段交接时协作检查。外部构建工具受同一预算约束，合并诊断最多保留 8 MiB，溢出后继续排空并拒绝使用残缺结果。系统调用或单次编译步骤本身可能晚于检查点返回。普通构建、`bit dev` 和 `bit test` 继续走原来的调用路径。
 
-本层验证了独立进程和模拟对端。真实调试器自行启动程序时，适配器仍须证明程序归属、输出隔离和自然退出状态，不能用调试器进程退出代替。尚未实现真实会话的请求关联、断点或单步。
+LLDB 可把被调程序放到另一进程组。正常结束、超时或取消后，`BeginCleanup` 只允许追加一条固定的 `disconnect(terminateDebuggee=true)`，给握手最多 1700 毫秒，给进程回收至少预留 300 毫秒。半写的消息禁止再追加命令。缺少启动后的断开确认或进程未消失时报告 `unconfirmed`。对已匹配的本地 PID 仅检查存活，绝不根据协议提供的 PID 强杀。清理阶段收到的退出事件不能补作自然退出。发布前即使请求已取消，也再次核对构建输入和产物。发现变更时撤回暂停与差异，保留终态。
 
 ## 调用方如何判读
 
@@ -278,6 +287,12 @@ python3 -B test/project_test_cli.py --exe build/bit
 
 运行 `python3 -B test/debug_session.py --exe build/bit`。对端模拟握手、阻塞写、半包、最后继续与输出洪流。检查超时、取消、端口、延迟写入标记和多轮句柄数量，同时验证同名无关服务存活。独立编译入口覆盖预检和卡住的外部编译器。配套进程回归见[测试指南](../testing.md#verify-debug-session-cleanup)。
 
+### 复验 Apple LLDB DAP
+
+运行 `python3 -B test/debug_dap.py --exe build/bit --require-debugger`。先在不可用后端下确认不会构建，再通过[协议回放](../../test/debug_dap_replay.py)复验错序、重复响应、1024 条模块事件、意外暂停与收尾。跨平台 CI 可单独使用 `--replay-only`。默认模式单列真实后端缺失原因。
+
+[真机用例](../../test/debug_dap_live.py)在中文目录把断点放在 `tests/area_test.goose:2`。首停读到 `w=6`、`h=7`、`a=declaration_line`。单步至第 3 行首次读到 `a=48`，测试自然退出 1。两个同名依赖先后执行时只采集 `@calc/calc.goose:3`，撤销后跑完三次循环。另验字节与布尔参数、注释移行、未命中退出 124、改源后退出或取消、独立取消和超时。详见[测试指南](../testing.md#verify-the-lldb-dap-adapter)。
+
 ### 如何评价 AI 收益
 
 先用已指定断点和预期的夹具验证工具正确性。另设盲测，至少包含同一断言下的算式错误和上游输入错误、看日志即可解决的编译失败、仅在原配置出现的故障、无故障对照。只给模型相同的源码版本、失败报告和必要诊断，不提供正确断点、变量、答案或补丁。
@@ -287,6 +302,8 @@ python3 -B test/project_test_cli.py --exe build/bit
 首版不含条件筛选、第 N 次命中、数组预览、常驻会话、MCP、Windows 调试后端或 JIT 交互断点。是否扩展取决于盲测中实际缺少的证据。当前已有的手工实验不能证明 AI 修复率提升。
 
 ## 参考与取舍
+
+- LLVM 21.1.8 的[初始化扩展](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/lldb/tools/lldb-dap/Handler/InitializeRequestHandler.cpp#L37-L55)、[启动选项](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/lldb/tools/lldb-dap/Handler/RequestHandler.cpp#L139-L175)与[断开逻辑](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/lldb/tools/lldb-dap/DAP.cpp#L831-L861)用于选取控制项。Apple 构建的实际行为用上述真机测试另验。[Delve 1.24.2](https://github.com/go-delve/delve/blob/v1.24.2/service/dap/server.go#L2080-L2120)会合并参数与局部量，作用域名还可能带后缀。Sunbit 按 LLDB 的 `presentationHint` 选取局部作用域，以编译器给出的绑定恢复源码变量名。
 
 - [Go 1.24.0 的 WaitDelay](https://github.com/golang/go/blob/go1.24.0/src/os/exec/exec.go)处理子进程退出与继承管道尚未关闭之间的差异。[Go 团队关于取消的说明](https://go.dev/blog/pipelines)讨论了下游停止消费时的阻塞。[libuv 1.51.0](https://github.com/libuv/libuv/blob/v1.51.0/src/unix/process.c)展示了分别配置子进程标准流的方法。Sunbit 复用现有进程组和 Job Object，用独立读线程排空三路数据，不额外启动事件循环。以保留写端的孙进程和停止读取输入的调试器检验。
 

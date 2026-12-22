@@ -202,6 +202,19 @@ def worker(role, mode):
               "line-large": b"x" * (LIMIT + 1)}[mode])
         if mode == "eof":
             return
+    elif mode == "cleanup-partial":
+        require(sys.stdin.buffer.read(1) == b"C", "missing partial frame")
+        Path("partial").touch()
+    elif mode.startswith("cleanup-"):
+        send(frame(b"ready"))
+        header = sys.stdin.buffer.readline()
+        require(header.startswith(b"Content-Length: ") and sys.stdin.buffer.readline() == b"\r\n", header)
+        request = json.loads(sys.stdin.buffer.read(int(header.split(b":")[1])))
+        require(request == dict(type="request", seq=13, command="disconnect",
+                                arguments=dict(terminateDebuggee=True)), request)
+        Path("disconnect").touch()
+        if mode != "cleanup-stall":
+            send(frame(b"disconnected"))
     elif mode not in ("blocked", "oversend", "silent"):
         ready = frame(b"ready", lines)
         send(ready[:3])
@@ -277,6 +290,12 @@ def check(probe, work):
     run("inherited", "protocol_error", 2000)
     run("missing", "launch_failed")
     run("expired", "timeout", 50)
+    for kind, expected in (("success", "ok"), ("cancel", "cancelled"), ("timeout", "timeout"),
+                           ("stall", "timeout"), ("partial", "timeout")):
+        cwd = run("cleanup-" + kind, expected, 1000)
+        require((cwd / "disconnect").exists() == (kind != "partial"), kind)
+        if kind == "partial":
+            require((cwd / "partial").exists(), "peer saw no bytes before timeout")
     for mode in ("partial", "silent", "blocked", "continue", "flood"):
         run(mode, "timeout", 2500 if mode == "flood" else 2000 if mode == "continue" else 1000)
 
