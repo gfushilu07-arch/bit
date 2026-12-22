@@ -1,6 +1,6 @@
 # bit lang
 
-[bit.mbu.ltd](https://bit.mbu.ltd/) · [Language reference](docs/sunbit-spec.md) · [First project](docs/packages.md)
+[bit.mbu.ltd](https://bit.mbu.ltd/) · [Language reference](docs/sunbit-spec.md) · [First project](#first-project) · [Packages](docs/packages.md)
 
 bit lang (formerly Sunbit) is an independent systems language based on Goose. Its compiler command
 is `bit`. The development preview accepts `.goose` sources. In source builds
@@ -8,6 +8,93 @@ based on Goose `052dc6ff`, consuming file and network parameters use `linear`.
 For example, declare `r: linear file::Reader` and close it with
 `file::close(take r)`. Earlier previews used the `own` qualifier.
 [Resource signatures and project migration](docs/sunbit-spec.md#从旧资源签名迁移)
+
+## First project
+
+Keep the unpacked toolchain together and add the directory containing
+`bit` (`bit.exe` on Windows) to `PATH`. Use a current build whose
+`bit help dev` accepts a test path. Start in an empty directory outside
+the toolchain. This example runs and tests offline with the bundled
+TinyCC JIT. Git is unnecessary. Only native debugging and building
+require a system C compiler.
+
+```sh
+bit init --lib calc
+bit test --project calc/bit.project --locked --offline
+bit init --with-tests hello
+cd hello
+bit format --check .
+bit test --locked --offline
+bit add calc --path ../calc --offline
+```
+
+Both tests should report `1 passed, 0 failed`. The new dependency has no
+lock entry until you import it. Use the library's answer as an upper
+limit for the sum. Replace **hello/logic.goose** with these eight lines,
+keeping the blank line so the breakpoint below matches.
+
+```goose
+namespace logic;
+import calc;
+import std;
+
+fn add(a: i64, b: i64) -> i64 {
+    let total = a + b;
+    return min(total, calc::answer());
+}
+```
+
+Stay in `hello`. Update `bit.lock` once, then verify the app prints `42`
+and [watch one test](docs/command_line.md#bit-dev).
+
+```sh
+bit lock --offline
+bit check --locked --offline
+bit run --locked --offline
+bit dev --test tests/logic_test.goose
+```
+
+Change `a + b` to `a - b` and save. Wait for the assertion to fail.
+Leave the watcher running. In another terminal in `hello`, optionally
+[inspect the failure](docs/debugger.md#inspect-a-failing-test) with a
+native C compiler and Apple LLDB DAP (LLVM 21) on macOS or GDB MI2 on Linux.
+Skip this step on Windows (`unsupported_backend`).
+
+```sh
+bit debug --json=1 --test tests/logic_test.goose --break logic.goose:7 --watch a,b,total --locked --offline --timeout-ms 30000
+```
+
+The first stop shows `a = 19`, `b = 23`, `total = -4`. The debugger
+succeeds when it observes the failure. The test's `program.exit_code` is
+`1`. Restore `a + b` and save. When the test passes, press Ctrl-C in the
+watcher. Use `bit dev --test` for all tests, `bit dev --check` for checks
+only or `bit dev` to restart the app on save.
+
+To check editor support, launch `bit lsp` over stdio from an LSP client
+rooted at `hello`. In `logic.goose`, mistype the returned `total` as
+`missing_total`, then undo it to clear the diagnostic. Rename `total` to
+`a` to see a conflict with the parameter. Rename it to `result` instead,
+review the two edits and save.
+
+Build a native executable with Xcode Command Line Tools on macOS, GCC
+or Clang on Linux, or MSVC C++ tools and Windows SDK on Windows.
+On Windows use `-o answer.exe` and run `.\answer.exe` in PowerShell.
+
+```sh
+bit test --locked --offline
+bit build --locked --offline -o answer
+./answer
+```
+
+The executable prints `42` and can run without the source tree or `bit`.
+For a [simpler application](docs/packages.md#start-an-application-with-a-test)
+use `bit init hello` without `--with-tests`. From the parent directory,
+[inspect the library](docs/packages.md#create-and-consume-a-library) with
+`bit doc --project calc/bit.project calc::answer`. Try
+[`bit doc --std file close --json`](docs/command_line.md#bit-doc)
+for a machine-readable list of overloads.
+
+## Build from source and explore examples
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -33,38 +120,6 @@ commands edit the manifest and resolve its lock without changing source files.
 In a trusted project, [`bit upgrade NAME`](docs/packages.md#previewing-one-dependency-update)
 tries a new selection in a copy, builds the application and runs both test
 backends before offering a preview ID for explicit adoption.
-
-To start an application with a working test, use a source build that lists
-`--with-tests` in `build/bit help init`. From the repository root, run
-
-```sh
-build/bit init --with-tests hello
-(
-    cd hello
-    ../build/bit format --check .
-    ../build/bit check
-    ../build/bit run
-    ../build/bit test --locked --offline
-)
-```
-
-The app prints `42`. The test reports `1 passed, 0 failed`. Both call
-`logic::add` from `hello/logic.goose`.
-[Try a change that fails the test](docs/packages.md#start-an-application-with-a-test).
-For just the manifest, entry point and lock, use `build/bit init hello` instead.
-
-To [work on the application](docs/command_line.md#bit-dev), run
-`build/bit dev --project hello/bit.project`. Change the addition in
-`hello/logic.goose` and save to run the new version. Use `--test` to rerun
-the tests or `--check` to check without running code. Press Ctrl-C to stop.
-
-To [start a reusable library](docs/packages.md#create-and-consume-a-library),
-run `build/bit init --lib calc`. It creates `calc/calc.goose` and a test.
-Run `build/bit test --project calc/bit.project --locked --offline`.
-To [inspect the library and its example](docs/command_line.md#bit-doc),
-run `build/bit doc --project calc/bit.project calc::answer`.
-Try `build/bit doc --std file close --json` for a machine-readable list of
-overloads. These commands require a source build with `bit help doc`.
 
 The [SQLite walkthrough](docs/packages.md#try-the-sqlite-git-package)
 creates an independent Git library and two applications pinned to the same

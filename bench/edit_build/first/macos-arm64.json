@@ -1,0 +1,40 @@
+{
+  "platform": "macOS-27.0-arm64-arm-64bit",
+  "python": "3.12.4",
+  "bit": "bit lang snapshot-129 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-129, runtime fc8df77b0efe)",
+  "bit_sha256": "235042ef97ccd746854619d5eeb25d0417757e765f73f235bffc58357ca6c4e6",
+  "compiler": "clang 21.0.0",
+  "debug": "lldb-dap",
+  "runs_ns": [
+    {
+      "library_test": 35849167,
+      "application_test": 32563666,
+      "run": 25023041,
+      "lsp_diagnostic": 170566500
+    },
+    {
+      "library_test": 39373750,
+      "application_test": 32054500,
+      "run": 25843916,
+      "lsp_diagnostic": 172179375
+    },
+    {
+      "library_test": 27937125,
+      "application_test": 24747833,
+      "run": 16749000,
+      "lsp_diagnostic": 171072292
+    },
+    {
+      "library_test": 20554958,
+      "application_test": 19921291,
+      "run": 17537750,
+      "lsp_diagnostic": 177332667
+    },
+    {
+      "library_test": 50422125,
+      "application_test": 32597750,
+      "run": 65700875,
+      "lsp_diagnostic": 211350792
+    }
+  ]
+}

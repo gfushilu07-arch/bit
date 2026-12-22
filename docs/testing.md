@@ -558,9 +558,16 @@ in the workflow. Windows uses a ZIP archive and a standalone `logq.exe`.
 
 ### Replay edit and build measurements
 
+To [replay the first project](../bench/edit_build/first/README.md) in
+fresh directories outside the checkout, run
+`python3 -IB test/first_project.py --package PATH_TO_UNPACKED_FULL_RELEASE --repeat 5`.
+This requires a native C compiler and the [debugger for the host](debugger.md#requirements-and-limits).
+On Windows the test checks the unsupported debugger response and still runs native builds.
+
 Run `python3 -I test/project_dev.py --exe build/bit` to check the watch
 loop with real saves, dependency changes, redirected diagnostics, test
-discovery and interrupts. These checks require Git for a local repository
+discovery, missing and restored selections, unrelated edits and interrupts.
+These checks require Git for a local repository
 and a C compiler for native code. On POSIX the test also interrupts a
 stalled checkout check and verifies that its child cannot write after exit.
 On Windows use `build/Release/bit.exe` or `build/Debug/bit.exe`.

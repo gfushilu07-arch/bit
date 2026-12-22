@@ -1,0 +1,40 @@
+{
+  "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+  "python": "3.10.12",
+  "bit": "bit lang snapshot-129 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-129, runtime fc8df77b0efe)",
+  "bit_sha256": "5a2a5c18a4412e09a4633c49a560f95d94434605abd01aa460f0262db8382ed9",
+  "compiler": "gcc 11.4.0",
+  "debug": "gdb-mi2",
+  "runs_ns": [
+    {
+      "library_test": 7103036,
+      "application_test": 5934036,
+      "run": 9211981,
+      "lsp_diagnostic": 162579362
+    },
+    {
+      "library_test": 8121808,
+      "application_test": 8075239,
+      "run": 11429441,
+      "lsp_diagnostic": 164342955
+    },
+    {
+      "library_test": 6662327,
+      "application_test": 10279474,
+      "run": 12465809,
+      "lsp_diagnostic": 165240011
+    },
+    {
+      "library_test": 7706893,
+      "application_test": 7069445,
+      "run": 11083663,
+      "lsp_diagnostic": 163364148
+    },
+    {
+      "library_test": 9005942,
+      "application_test": 9481189,
+      "run": 10711238,
+      "lsp_diagnostic": 170554499
+    }
+  ]
+}

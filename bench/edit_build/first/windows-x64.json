@@ -1,0 +1,40 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.15",
+  "bit": "bit lang snapshot-129 (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-129, runtime fc8df77b0efe)",
+  "bit_sha256": "32521dc4a4e9a7d2870260893002c3e798e8c336d464f4daab20294cc27301e2",
+  "compiler": "MSVC 19.44.35224 (toolset 14.44.35207)",
+  "debug": "unsupported_backend",
+  "runs_ns": [
+    {
+      "library_test": 94180000,
+      "application_test": 65932200,
+      "run": 25313500,
+      "lsp_diagnostic": 180294000
+    },
+    {
+      "library_test": 65181100,
+      "application_test": 65149500,
+      "run": 22941900,
+      "lsp_diagnostic": 172055000
+    },
+    {
+      "library_test": 58242300,
+      "application_test": 53117400,
+      "run": 22401100,
+      "lsp_diagnostic": 170200600
+    },
+    {
+      "library_test": 53140100,
+      "application_test": 54942600,
+      "run": 22385800,
+      "lsp_diagnostic": 174487100
+    },
+    {
+      "library_test": 49283300,
+      "application_test": 68915100,
+      "run": 20963000,
+      "lsp_diagnostic": 169105700
+    }
+  ]
+}
