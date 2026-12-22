@@ -52,7 +52,7 @@ class Channel:
         else:
             require(line != manifest["line"])
         fn, = [f for f in manifest["declarations"] if f["file"] == manifest["test"]
-               and f["c"] == symbol and f["line"] < line < f["end"]]
+               and f["c"] == symbol and f["line"] <= line <= f["end"]]
         variables = readable(fn, names, line, partial=True)
         if variables:
             log += self.ask(["frame variable " + " ".join(variables)])
@@ -80,18 +80,18 @@ class Channel:
         return dict(stops=stops, exit_code=int(code), commands=self.count, bytes=self.size + len(rest))
 
 
-def run(bit: Path, app: Path, env: dict, entry: str, line: int, watch: str, decide) -> dict:
+def run(bit: Path, app: Path, env: dict, entry: str, line: int, watch: str, decide, *, channel=Channel) -> dict:
     """Only trusted invoice fixtures. No expression or variable name from a prompt is executed."""
     require(type(watch) is str and len(watch) <= 256 and
             re.fullmatch(r"[a-zA-Z_]\w*(?:,[a-zA-Z_]\w*){0,15}", watch, re.ASCII))
 
     def session(app, env, directory, manifest, entry, line, names):
-        require(any(f["file"] == entry and f["line"] < line < f["end"] for f in manifest["declarations"]))
+        require(any(f["file"] == entry and f["line"] <= line <= f["end"] for f in manifest["declarations"]))
         args = ["/usr/bin/xcrun", "lldb", "-x", "--no-use-colors", directory / "test-program"]
         with subprocess.Popen(args, cwd=app, env=dict(env, LC_ALL="C"), stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
             try:
-                return Channel(proc).session(app, entry, manifest, names, decide)
+                return channel(proc).session(app, entry, manifest, names, decide)
             finally:
                 if proc.poll() is None:
                     # The model may stop responding with the inferior still paused.

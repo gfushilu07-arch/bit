@@ -3,12 +3,8 @@
 The same transport and first-stop decision are used in the blind step arm.
 Only fixed controls use this instrumented channel. Logs never leave memory.
 """
-import subprocess
-import os
-
 from cases import ENTRY, SOURCES
-from interactive import Channel
-from manual import handoff, require
+from interactive import Channel, run
 from oracle import PROBES
 from trial import workspace
 
@@ -25,29 +21,14 @@ class Meter(Channel):
         self.sent += self.size - start
         self.pairs += 1
 
+    def session(self, *args):
+        result = super().session(*args)
+        result.update(pairs=self.pairs, received=result["bytes"] - self.sent)
+        return result
+
 
 def collect(bit, key, cache):
-    line, watch = PROBES[key]
-
-    def session(app, env, directory, manifest, entry, line, names):
-        args = ["/usr/bin/xcrun", "lldb", "-x", "--no-use-colors", directory / "test-program"]
-        with subprocess.Popen(args, cwd=app, env=dict(env, LC_ALL="C"), stdin=subprocess.PIPE,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
-            meter = Meter(proc)
-            try:
-                result = meter.session(app, entry, manifest, names, lambda _: True)
-                result.update(pairs=meter.pairs, received=result["bytes"] - meter.sent)
-                return result
-            finally:
-                if proc.poll() is None:
-                    try:
-                        proc.communicate(b"process kill\nquit\n", timeout=5)
-                    except (subprocess.TimeoutExpired, ValueError, OSError):
-                        proc.kill()
-                        proc.wait()
-
     with workspace(bit, cache) as (app, env):
         (app / ENTRY).write_text(SOURCES[key], encoding="utf-8")
-        result = handoff(bit, app, env, ENTRY, line, watch, session)
-        require(result["received"] > 0)
+        result = run(bit, app, env, ENTRY, *PROBES[key], lambda _: True, channel=Meter)
         return dict(case=key, cache=cache, arm="interactive", result=result)

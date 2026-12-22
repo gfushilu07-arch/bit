@@ -6,9 +6,9 @@ import re
 from statistics import median
 
 from cases import ENTRY, SOURCES
-from evidence import digest, edit, encode, grade, initial, probe_args, require, snapshot
+from evidence import digest, edit, encode, grade, initial, model_answer, probe_args, require, snapshot
 from oracle import EXPECTED, PROBES
-from trial import ARMS, BUDGET, CACHES, messages, parse_turn, size
+from trial import ARMS, BUDGET, CACHES, IDENTIFIERS, PLAN, messages, parse_turn, size
 
 
 def natural(n):
@@ -100,7 +100,7 @@ class Incomplete(Exception):
     """The last model request or debugger operation failed during collection."""
 
 
-def conversation(row, base):
+def conversation(row, base, identifiers):
     key, arm = row["case"], row["arm"]
     turns = iter(row["turns"])
 
@@ -111,10 +111,14 @@ def conversation(row, base):
         prompt, fields = messages(base, arm, stage, context)
         require(turn["prompt"] == digest(prompt) and turn["sent"] == size(prompt), "wrong prompt")
         try:
-            return parse_turn(turn["raw"], fields)
+            decision = parse_turn(turn["raw"], fields)
         except ValueError:
             require(stage == len(row["turns"]) - 1, "continued after broken response")
             raise Incomplete from None
+        if identifiers and fields == PLAN:
+            require(re.fullmatch(IDENTIFIERS, model_answer(turn["raw"], fields)["watch"]),
+                    "reply outside the identifier grammar")
+        return decision
 
     plan = read(0)
     context = "First decision: " + encode(plan)
@@ -154,6 +158,8 @@ def conversation(row, base):
             probe = "observed"
         else:
             context += "\nNo verified native execution."
+            if "probe" not in row and row["status"] == "timeout" and len(row["turns"]) == 2:
+                raise Incomplete
     else:
         note = read(1, context)
     require(("first" not in row or arm == "step" and args is not None) and
@@ -162,11 +168,13 @@ def conversation(row, base):
             ("manual" in row) == (arm == "step" and probe == "observed"), "inconsistent probe")
     verify_stops(key, view, plan)
     answer = read(2, context + "\nReview: " + encode(note))
+    if "answer" not in row and row["status"] == "timeout":
+        raise Incomplete
     require(encode(answer) == encode(row["answer"]), "decision mismatch")
     return view
 
 
-def score(row):
+def score(row, *, identifiers=False):
     key = row["case"]
     base = initial(key, row["before"])
     if key == "c":
@@ -184,10 +192,22 @@ def score(row):
                   status=row["status"])
     require(turns and row["ms"] >= row["before"]["ms"] and
             row["status"] in ("ok", "timeout", "invalid"), "bad status")
+    duration = row.get("debug_ms", 0)
+    require(("probe_input" in row) == ("debug_ms" in row) and natural(duration)
+            and row.get("manual", {}).get("elapsed_ms", 0) <= duration
+            and row.get("debug", {}).get("ms", 0) <= duration
+            and row["ms"] + 1 >= duration + row["before"]["ms"], "invalid debugger timing")
+    result["debug_ms"] = duration
     deadline = (row["ms"] > BUDGET["seconds"] * 1000 or row.get("probe") == "timeout"
-                or row.get("manual", {}).get("elapsed_ms", 0) > BUDGET["debugger_ms"])
+                or duration > BUDGET["debugger_ms"])
+    require(not deadline or row["status"] == "timeout", "unreported timeout")
+    if row["status"] == "timeout" and len(turns) == 1 and "probe_input" not in row:
+        require(not {"answer", "after", "held"}.intersection(row), "trial continued past timeout")
+        prompt, _ = messages(base, row["arm"], 0)
+        require(turns[0]["prompt"] == digest(prompt) and turns[0]["sent"] == size(prompt), "wrong prompt")
+        return result
     try:
-        view = conversation(row, base)
+        view = conversation(row, base, identifiers)
     except Incomplete:
         require(row["status"] != "ok" and not {"answer", "after", "held"}.intersection(row),
                 "inconsistent partial conversation")
@@ -196,7 +216,7 @@ def score(row):
         require(row["status"] != "ok", "missing regression")
         return result
     require(row["status"] == ("timeout" if deadline else "ok"), "incorrect timeout accounting")
-    require(row["ms"] + 2 >= sum(row[k]["ms"] for k in ("before", "after", "held")),
+    require(row["ms"] + 2 >= duration + sum(row[k]["ms"] for k in ("before", "after", "held")),
             "impossible elapsed time")
     # A valid first stop was already shown in the step decision even if
     # the later session failed. It cannot establish a verified native exit.
@@ -248,7 +268,7 @@ def summarize(header, rows):
                            ("machine", "arm64|x86_64"), ("platform", "[0-9.]+")):
         require(re.fullmatch(pattern, header[field]), "bad environment metadata")
     samples = [dict(case=r["case"], cache=r["cache"], arm=r["arm"],
-                    **(score(r) if blind else control(r))) for r in rows]
+                    **(score(r, identifiers="grammar" in header) if blind else control(r))) for r in rows]
     totals = []
     for cache in CACHES:
         for arm in (ARMS if blind else ("interactive", "snapshot")):

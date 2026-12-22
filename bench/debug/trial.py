@@ -11,6 +11,7 @@ from evidence import (ANSWER, TEST, digest, edit, encode, evidence, initial, mod
                       probe_args, require, snapshot)
 from oracle import PROBES, held_out
 
+IDENTIFIERS = "^[a-zA-Z_][a-zA-Z_0-9]*(,[a-zA-Z_][a-zA-Z_0-9]*)*$"
 PLAN = dict(line="integer", watch="string")
 THINK = dict(note="string")
 STEP = dict(step="boolean")
@@ -86,17 +87,10 @@ def execute(bit, app, env, source, args):
     return evidence(source, args, p.returncode, out, err, elapsed)
 
 
-def collect_control(bit, key, cache, arm):
-    from manual import run
-    src = SOURCES[key]
-    line, watch = PROBES[key]
+def collect_snapshot(bit, key, cache):
     with workspace(bit, cache) as (app, env):
-        (app / ENTRY).write_text(src, encoding="utf-8")
-        if arm == "manual":
-            result = run(bit, app, env, ENTRY, line, watch)
-        else:
-            result = execute(bit, app, env, src, probe_args(line, watch))
-    return dict(case=key, cache=cache, arm=arm, result=result)
+        result = execute(bit, app, env, SOURCES[key], probe_args(*PROBES[key]))
+    return dict(case=key, cache=cache, arm="snapshot", result=result)
 
 
 def parse_turn(raw, fields):
@@ -116,16 +110,32 @@ def collect(bit, key, cache, arm, model):
         row = dict(case=key, cache=cache, arm=arm, before=before, turns=turns, status="ok",
                    materials=digest(base), lock=digest((app / "bit.lock").read_text()))
 
-        def ask(context=""):
+        deadline = start + BUDGET["seconds"]
+
+        @contextmanager
+        def debug_request():
+            # Include the model decision, cleanup, and failed handoffs even
+            # when no debugger report survives to provide its own duration.
+            begin = monotonic()
+            try:
+                yield min(deadline, begin + BUDGET["debugger_ms"] / 1000)
+            finally:
+                row["debug_ms"] = ms(begin)
+            if row["debug_ms"] > BUDGET["debugger_ms"] or row.get("probe") == "timeout":
+                raise TimeoutError
+
+        def ask(context="", until=deadline):
             prompt, fields = messages(base, arm, len(turns), context)
             schema = dict(type="object", required=list(fields), additionalProperties=False,
                           properties={k: dict(type=v) for k, v in fields.items()})
             turn = dict(prompt=digest(prompt), sent=size(prompt), raw="")
             turns.append(turn)
-            left = BUDGET["seconds"] - (monotonic() - start)
+            left = until - monotonic()
             if left <= 0:
                 raise TimeoutError
             turn["raw"] = model.ask(prompt, schema, timeout=left)
+            if monotonic() > until:
+                raise TimeoutError
             return parse_turn(turn["raw"], fields)
 
         def diagnose():
@@ -145,22 +155,24 @@ def collect(bit, key, cache, arm, model):
                     context += "\nInvalid debugger request."
                     note = ask(context)
                 elif arm == "snapshot":
-                    record = execute(bit, app, env, source, args)
-                    row["debug"] = record
-                    observation = snapshot(record, source, plan["line"], plan["watch"])
-                    row["probe"] = observation["outcome"]
+                    with debug_request():
+                        record = execute(bit, app, env, source, args)
+                        row["debug"] = record
+                        observation = snapshot(record, source, plan["line"], plan["watch"])
+                        row["probe"] = observation["outcome"]
                     context += "\nNative debug: " + encode(observation)
                     note = ask(context)
                 else:
                     from interactive import run
                     def decide(stop):
                         row["first"] = stop
-                        return ask(context + "\nNative stop: " + encode(stop))["step"]
-                    try:
-                        row["manual"] = run(bit, app, env, ENTRY, plan["line"], plan["watch"], decide)
-                        row["probe"] = "observed"
-                    except ValueError:
-                        row["probe"] = "unavailable"
+                        return ask(context + "\nNative stop: " + encode(stop), until)["step"]
+                    with debug_request() as until:
+                        try:
+                            row["manual"] = run(bit, app, env, ENTRY, plan["line"], plan["watch"], decide)
+                            row["probe"] = "observed"
+                        except ValueError:
+                            row["probe"] = "unavailable"
                     if len(turns) == 1:
                         ask(context + "\nNo native stop was available.")
                     note = model_answer(turns[1]["raw"], STEP)
@@ -181,6 +193,8 @@ def collect(bit, key, cache, arm, model):
             except ValueError:
                 patched = source
             row["after"] = execute(bit, app, env, patched, TEST)
+            if monotonic() > deadline:
+                raise TimeoutError
             row["held"] = execute(bit, app, env, held_out(patched), TEST)
         except (TimeoutError, subprocess.TimeoutExpired):
             row["status"] = "timeout"
@@ -188,6 +202,6 @@ def collect(bit, key, cache, arm, model):
             row["status"] = "invalid"
         row["ms"] = ms(start)
         if (row["ms"] > 1000 * BUDGET["seconds"] or row.get("probe") == "timeout"
-                or row.get("manual", {}).get("elapsed_ms", 0) > BUDGET["debugger_ms"]):
+                or row.get("debug_ms", 0) > BUDGET["debugger_ms"]):
             row["status"] = "timeout"
         return row

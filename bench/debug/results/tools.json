@@ -8,13 +8,13 @@
       "turns": 3
     },
     "debugger": "lldb-2103.0.37.1",
-    "format": 1,
+    "format": 2,
     "kind": "tools",
     "machine": "arm64",
-    "meter": "53fc58225ab7a6d85ac633b746fc0bf7a36c198cf7d186bbfb77b305670c1ecb",
+    "meter": "939405da65df4f9883eb36f0f1772cc1f36ae4e36978088f973b6016208e9ffb",
     "model": null,
     "platform": "27.0",
-    "protocol": "b207917a9d9be84ec9d0ec6cf715a9f7f3046b3ee283a1d3cd4bf29eefa910de"
+    "protocol": "74fe396bd4f07a91a4927f7f38ea44e992df6ecfeae6b6b51d2a292dd491e6be"
   },
   "totals": [
     {
@@ -26,7 +26,7 @@
       "median_pairs": 6.0,
       "median_received": 2899.5,
       "median_bytes": 3353.5,
-      "median_ms": 1557.5
+      "median_ms": 1564.0
     },
     {
       "cache": "cold",
@@ -37,7 +37,7 @@
       "median_pairs": 1.0,
       "median_received": 1841.0,
       "median_bytes": 1985.0,
-      "median_ms": 1754.0
+      "median_ms": 1568.5
     },
     {
       "cache": "warm",
@@ -48,7 +48,7 @@
       "median_pairs": 6.0,
       "median_received": 2899.5,
       "median_bytes": 3353.5,
-      "median_ms": 1010.5
+      "median_ms": 1182.5
     },
     {
       "cache": "warm",
@@ -59,7 +59,7 @@
       "median_pairs": 1.0,
       "median_received": 1841.0,
       "median_bytes": 1985.0,
-      "median_ms": 1143.5
+      "median_ms": 1239.5
     }
   ],
   "samples": [
@@ -71,7 +71,7 @@
       "pairs": 6,
       "received": 2907,
       "bytes": 3361,
-      "ms": 2883,
+      "ms": 1584,
       "correct": true
     },
     {
@@ -82,7 +82,7 @@
       "pairs": 1,
       "received": 1841,
       "bytes": 1985,
-      "ms": 2370,
+      "ms": 1568,
       "correct": true
     },
     {
@@ -93,7 +93,7 @@
       "pairs": 1,
       "received": 1841,
       "bytes": 1985,
-      "ms": 1836,
+      "ms": 1565,
       "correct": true
     },
     {
@@ -104,7 +104,7 @@
       "pairs": 6,
       "received": 2884,
       "bytes": 3338,
-      "ms": 1566,
+      "ms": 1673,
       "correct": true
     },
     {
@@ -115,7 +115,7 @@
       "pairs": 6,
       "received": 2937,
       "bytes": 3375,
-      "ms": 1508,
+      "ms": 1544,
       "correct": true
     },
     {
@@ -126,7 +126,7 @@
       "pairs": 1,
       "received": 1871,
       "bytes": 2015,
-      "ms": 1672,
+      "ms": 1593,
       "correct": true
     },
     {
@@ -137,7 +137,7 @@
       "pairs": 1,
       "received": 1841,
       "bytes": 1985,
-      "ms": 1647,
+      "ms": 1569,
       "correct": true
     },
     {
@@ -148,7 +148,7 @@
       "pairs": 6,
       "received": 2892,
       "bytes": 3346,
-      "ms": 1549,
+      "ms": 1446,
       "correct": true
     },
     {
@@ -159,7 +159,7 @@
       "pairs": 1,
       "received": 1841,
       "bytes": 1985,
-      "ms": 1161,
+      "ms": 1266,
       "correct": true
     },
     {
@@ -170,7 +170,7 @@
       "pairs": 6,
       "received": 2907,
       "bytes": 3361,
-      "ms": 1066,
+      "ms": 1179,
       "correct": true
     },
     {
@@ -181,7 +181,7 @@
       "pairs": 6,
       "received": 2884,
       "bytes": 3338,
-      "ms": 1011,
+      "ms": 1186,
       "correct": true
     },
     {
@@ -192,7 +192,7 @@
       "pairs": 1,
       "received": 1841,
       "bytes": 1985,
-      "ms": 1129,
+      "ms": 1354,
       "correct": true
     },
     {
@@ -203,7 +203,7 @@
       "pairs": 1,
       "received": 1871,
       "bytes": 2015,
-      "ms": 1157,
+      "ms": 1171,
       "correct": true
     },
     {
@@ -214,7 +214,7 @@
       "pairs": 6,
       "received": 2937,
       "bytes": 3375,
-      "ms": 1005,
+      "ms": 1207,
       "correct": true
     },
     {
@@ -225,7 +225,7 @@
       "pairs": 6,
       "received": 2892,
       "bytes": 3346,
-      "ms": 1010,
+      "ms": 1042,
       "correct": true
     },
     {
@@ -236,9 +236,9 @@
       "pairs": 1,
       "received": 1841,
       "bytes": 1985,
-      "ms": 1130,
+      "ms": 1213,
       "correct": true
     }
   ],
-  "scorer": "f853ed26d325ad2074c8a2577ab80ceffeca73fb9b793a300176bd250a7e2ef9"
+  "scorer": "5bd6c0c0f1c90ac7f9ed8a1fc211fd08582aef53bb70e615eb7ec25ce155575a"
 }

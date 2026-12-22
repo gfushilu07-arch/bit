@@ -30,6 +30,26 @@ def sample(case="a", rhs=None):
 
 
 class Scoring(unittest.TestCase):
+    def test_passing_jit_is_not_a_general_repair(self):
+        from oracle import held_out
+        for key, rhs, valid in (
+            ("d", "(units - 1) * price", False),  # Makes the native branch give two free items.
+            ("a", "units*price+(qty-6)*(qty-1)*(qty-3)*(qty-8)", False),
+            ("d", "qty * price - price", True),
+            ("a", "units * price + qty * price - price * qty", True),
+        ):
+            with self.subTest(key=key, rhs=rhs):
+                row = sample(key)
+                row["answer"].update(line=5, rhs=rhs)
+                src = edit(SOURCES[key], row["answer"])
+                row.update(after=event(src, 0), held=event(held_out(src), 0))
+                result = grade(row)
+                self.assertTrue(result["original_pass"] and result["held_pass"])
+                self.assertEqual(result["verified"], valid)
+                self.assertEqual(result["false_fix"], not valid)
+        for key in ("b", "d"):
+            self.assertTrue(grade(sample(key, "qty + (-1)"))["verified"])
+
     def test_outcomes(self):
         good = sample()
         self.assertTrue(grade(good)["verified"])
@@ -190,6 +210,7 @@ class Replay(unittest.TestCase):
         row["first"] = dict(line=5, values=dict(units="5"))
         view = dict(stops=[row["first"], dict(line=6, values=dict(units="5", total="53"))], exit_code=1)
         row["manual"] = dict(view, bytes=555, elapsed_ms=2, commands=10)
+        row["debug_ms"] = 3
         row["probe"] = "observed"
         note = {"step": True}
         start = "First decision: " + encode(plan)
@@ -201,6 +222,17 @@ class Replay(unittest.TestCase):
             row["turns"][i].update(prompt=digest(prompt), raw=encode(response), sent=size(prompt))
         self.assertTrue(score(row)["verified"])
         self.assertFalse(score(row)["false_value"])
+        for elapsed in (True, 0, 30001):
+            with self.subTest(elapsed=elapsed), self.assertRaises(ValueError):
+                score(dict(row, debug_ms=elapsed))
+        with self.assertRaises(ValueError):
+            score({k: v for k, v in row.items() if k != "debug_ms"})
+        # The sensitivity experiment constrains the raw reply, before normalization.
+        spaced = copy.deepcopy(row)
+        spaced["turns"][0]["raw"] = encode(dict(plan, watch="units, total"))
+        self.assertTrue(score(spaced)["verified"])
+        with self.assertRaises(ValueError):
+            score(spaced, identifiers=True)
         bad = copy.deepcopy(row)
         bad["manual"]["stops"][1]["values"]["total"] = "48"
         with self.assertRaises(ValueError):
@@ -226,7 +258,7 @@ class Replay(unittest.TestCase):
         self.assertEqual(len(set(schedule("tools"))), 16)
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "private.jsonl"
-            header = dict(format=1, protocol=protocol(), kind="blind", budget=BUDGET)
+            header = dict(format=2, protocol=protocol(), kind="blind", budget=BUDGET)
             for rows in ([], [logged()], [logged(), logged()]):
                 path.write_text("".join(encode(r) + "\n" for r in [header, *rows]))
                 with self.assertRaises(ValueError):

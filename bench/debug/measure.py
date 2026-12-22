@@ -11,7 +11,7 @@ import unittest
 from cases import SOURCES
 from evidence import digest, encode, require, unique
 from local_model import Model, _digest
-from trial import ARMS, BUDGET, CACHES, collect, collect_control
+from trial import ARMS, BUDGET, CACHES, IDENTIFIERS, collect, collect_snapshot
 
 HERE = Path(__file__).resolve().parent
 
@@ -36,15 +36,14 @@ class IdentifierModel(Model):
     """Secondary arm-wide sensitivity run. No vocabulary from the fixture."""
     def ask(self, prompt, schema, timeout):
         if "watch" in schema["properties"]:
-            schema["properties"]["watch"]["pattern"] = (
-                "^[a-zA-Z_][a-zA-Z_0-9]*(,[a-zA-Z_][a-zA-Z_0-9]*)*$")
+            schema["properties"]["watch"]["pattern"] = IDENTIFIERS
         return super().ask(prompt, schema, timeout)
 
 
 def record(bit, model, output):
     require(sys.platform == "darwin", "the three-arm comparison requires Apple LLDB")
     kind = "blind" if model else "tools"
-    header = dict(format=1, kind=kind, protocol=protocol(), platform=platform.mac_ver()[0],
+    header = dict(format=2, kind=kind, protocol=protocol(), platform=platform.mac_ver()[0],
                   machine=platform.machine(), bit=_digest(bit), budget=BUDGET,
                   debugger=subprocess.check_output(["/usr/bin/xcrun", "lldb", "--version"],
                                                    timeout=15, text=True).splitlines()[0],
@@ -64,7 +63,7 @@ def record(bit, model, output):
                 from exchanges import collect as interactive_control
                 row = interactive_control(bit, key, cache)
             else:
-                row = collect_control(bit, key, cache, arm)
+                row = collect_snapshot(bit, key, cache)
             print(encode(row), file=f, flush=True)
             print(key, cache, arm, row.get("status", "collected"), row.get("ms", ""), file=sys.stderr, flush=True)
 
@@ -73,7 +72,7 @@ def replay(path):
     from scoring import summarize
     with path.open(encoding="utf-8") as f:
         header, *rows = [json.loads(s, object_pairs_hook=unique) for s in f]
-    require(type(header["format"]) is int and header["format"] == 1 and
+    require(type(header["format"]) is int and header["format"] == 2 and
             header["protocol"] == protocol() and encode(header["budget"]) == encode(BUDGET),
             "different benchmark protocol")
     require(header["kind"] in ("blind", "tools") and
@@ -103,7 +102,7 @@ def main():
     parser.add_argument("--raw", type=Path, help="new private JSONL file, keep outside Git")
     args = parser.parse_args()
     if args.self_test:
-        suite = unittest.defaultTestLoader.loadTestsFromNames(["test_measure", "test_local_model"])
+        suite = unittest.defaultTestLoader.loadTestsFromNames(["test_measure", "test_local_model", "test_deadline"])
         return int(not unittest.TextTestRunner().run(suite).wasSuccessful())
     if not args.replay:
         if not args.raw:

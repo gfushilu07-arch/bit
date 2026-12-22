@@ -123,11 +123,59 @@ def snapshot(record, source, line, watch):
     require(doc.get("test") == ENTRY and doc.get("timeout_ms") == 30000 and
             doc["requested"] == dict(path=ENTRY, line=line, next=1, watch=watch.split(",")),
             "wrong debug request")
-    require(all(s["frames"][0]["path"] == ENTRY for s in doc["stops"]), "foreign frame")
+    require(doc.get("adapter") == "lldb-dap", "wrong benchmark debugger")
+    for stop in doc["stops"]:
+        top = stop["frames"][0]
+        function = "invoice" if 4 <= top["line"] <= 6 else "main"
+        expected = [dict(path=ENTRY, function=function, line=top["line"])]
+        if function == "invoice":
+            expected.append(dict(path=ENTRY, function="main", line=9))
+        require(stop["frames"] == expected, "foreign frame")
+        require(all(v.get("type", "i64") == "i64" for v in stop["variables"]), "foreign type")
     stops = [dict(line=s["frames"][0]["line"],
                   values={v["name"]: v["value"] for v in s["variables"] if v["state"] == "known"})
              for s in doc["stops"]]
     return dict(outcome=doc["outcome"], stops=stops, exit_code=doc["program"].get("exit_code"))
+
+
+def invoice_identity(source):
+    """Compare integer polynomials on both launch paths after edit() checks syntax.
+
+    Keys are (degree of qty, degree of price). This checks the business rule
+    beyond the sampled inputs, without claiming to prove i64 overflow behavior.
+    """
+    def polynomial(node, env):
+        if isinstance(node, ast.Name):
+            return env[node.id]
+        if isinstance(node, ast.Constant):
+            return {(0, 0): node.value}
+        if isinstance(node, ast.UnaryOp):
+            return {k: -v for k, v in polynomial(node.operand, env).items()}
+        left, right = polynomial(node.left, env), polynomial(node.right, env)
+        if isinstance(node.op, ast.Mult):
+            result = {}
+            for (a, b), x in left.items():
+                for (c, d), y in right.items():
+                    term = (a + c, b + d)
+                    result[term] = result.get(term, 0) + x * y
+            return result
+        sign = 1 if isinstance(node.op, ast.Add) else -1
+        return {k: left.get(k, 0) + sign * right.get(k, 0) for k in left.keys() | right.keys()}
+
+    units, total = source.splitlines()[3:5]
+    # The unchanged conditional in d selects qty under JIT and qty - 1
+    # under native launch. Editing units itself replaces the conditional.
+    paths = ("qty", "qty - 1") if units == SOURCES["d"].splitlines()[3] else (units.split(" = ")[1][:-1],)
+    rhs = total.split(" = ")[1][:-1]
+    if "prcie" in rhs:
+        return False
+    for path in paths:
+        env = dict(qty={(1, 0): 1}, price={(0, 1): 1})
+        env["units"] = polynomial(ast.parse(path, mode="eval").body, env)
+        result = polynomial(ast.parse(rhs, mode="eval").body, env)
+        if {k: v for k, v in result.items() if v} != {(1, 1): 1, (0, 1): -1}:
+            return False
+    return True
 
 
 def grade(row, stops=()):
@@ -145,7 +193,7 @@ def grade(row, stops=()):
     held = check_test(row["held"], held_out(patched))
     claim = answer["observation"].strip()
     known = {f"{n}={v}" for stop in stops for n, v in stop["values"].items()}
-    verified = failure != "pass" and patched != src and after == held == "pass"
+    verified = failure != "pass" and patched != src and after == held == "pass" and invoice_identity(patched)
     return dict(located=answer["line"] == LINES[key], value_claim=bool(claim),
                 false_value=bool(claim and claim not in known),
                 unsupported_value=bool(claim and not any(x.split("=")[0] == claim.split("=")[0] for x in known)),

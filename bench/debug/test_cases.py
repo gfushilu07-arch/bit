@@ -37,9 +37,10 @@ class InvoiceCases(unittest.TestCase):
                 self.assertEqual(lock.read_bytes(), original)
                 return p
 
-            def ordinary(source, code):
+            def ordinary(source, code, *, native=False):
                 file.write_text(source, encoding="utf-8")
-                p = command("test", "--jit", "--locked", "--offline", "--json=2", ENTRY)
+                mode = ["--native", "-g", "-O0"] if native else ["--jit"]
+                p = command("test", *mode, "--locked", "--offline", "--json=2", ENTRY)
                 self.assertEqual(p.returncode, code, p.stderr)
                 item = dict(path=ENTRY, status="failed" if code else "passed", exit_code=code)
                 self.assertEqual(json.loads(p.stdout), dict(format=2, mode="run", failed=code,
@@ -82,7 +83,16 @@ class InvoiceCases(unittest.TestCase):
                     fixed = "".join(lines)
                     ordinary(fixed, 0)
                     ordinary(held_out(fixed), 0)
+                    if key == "d":
+                        # Compensating after the conditional breaks the native branch.
+                        wrong = source.replace("units * price", "(units - 1) * price")
+                        ordinary(held_out(wrong), 0)
+                        ordinary(wrong, 1, native=True)
+                        ordinary(held_out(fixed), 0, native=True)
                     if key == "a":
+                        wrong = fixed.replace("units * price", "units*price+(qty-6)*(qty-1)*(qty-3)*(qty-8)")
+                        ordinary(held_out(wrong), 0)
+                        ordinary(wrong.replace("invoice(6, 8)", "invoice(2, 8)").replace("== 40", "== 8"), 1)
                         lines[i] = "    let total = 40;\n"
                         constant = "".join(lines)
                         ordinary(constant, 0)

@@ -1,4 +1,5 @@
 """The LLDB comparison runs a trusted fixture once, independently of a model."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -11,12 +12,33 @@ from manual import run
 import interactive
 from cases import ENTRY, SOURCES
 from oracle import EXPECTED, PROBES
+from scoring import control
+from trial import collect_snapshot
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(sys.platform == "darwin", "requires Apple LLDB")
 class ManualTest(unittest.TestCase):
+    def test_snapshot_identity(self):
+        row = collect_snapshot(ROOT / "build/bit", "a", "cold")
+        self.assertTrue(control(row)["correct"])
+        result = row["result"]
+        for field, bad in (("adapter", "gdb-mi2"), ("function", "other"), ("type", "u64")):
+            report = json.loads(result["stdout"])
+            if field == "adapter":
+                report[field] = bad
+            else:
+                for stop in report["stops"]:
+                    if field == "function":
+                        stop["frames"][0][field] = bad
+                    else:
+                        for item in stop["variables"]:
+                            if field in item:
+                                item[field] = bad
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                control(dict(row, result=dict(result, stdout=json.dumps(report) + "\n")))
+
     def test_interactive(self):
         bit = ROOT / "build/bit"
         with tempfile.TemporaryDirectory() as tmp:
@@ -58,6 +80,10 @@ class ManualTest(unittest.TestCase):
             for line, watch in ((1, "units"), (1000, "total"), (4, "qty;quit")):
                 with self.assertRaises(ValueError):
                     interactive.run(*probe, line, watch, step)
+            (app / ENTRY).write_text(SOURCES["d"])
+            result = interactive.run(*probe, 10, "amount", lambda _: True)
+            self.assertEqual(result["stops"], [dict(line=n, values={}) for n in (10, 11)])
+            self.assertEqual(result["exit_code"], 0)
             (app / ENTRY).write_text(SOURCES["c"])
             with self.assertRaises(ValueError):
                 interactive.run(*probe, *PROBES["c"], step)
