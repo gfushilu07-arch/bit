@@ -1067,11 +1067,13 @@ Options:
                         Keeps normal checks and inlining. Incompatible with
                         --debug, -g, --debug-info, --standalone, --shared
                         and --jit.
-  --debug               Overflow, range and tag checks that name the source
-                        line they fail on, and C debug information.
-  -g, --debug-info      --debug, and the C built for stepping the @language@ source
-                        in a debugger: #line directives, no inlining unless an
-                        -O is given, and a debug map beside the C.
+  --debug               Check overflow, ranges and tags at runtime. Emit C
+                        debug information with C optimization off. Keeps
+                        the default @language@ inlining level (-O2).
+  -g, --debug-info      Add .goose breakpoints and stepping to --debug.
+                        Emit #line directives and a .debug.json map beside
+                        the C. Use -O0 inlining by default. An explicit -O
+                        can inline calls and remove frames.
 )", projectoption, COMPILEOPTIONS,
 R"(  --cc name|path        The C compiler: msvc, clang-cl, clang, gcc, cc or a
                         path (or GOOSE_CC; by default the first one found).

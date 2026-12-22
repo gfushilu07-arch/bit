@@ -1,15 +1,23 @@
-# Debugging Goose programs
+# Debugging Sunbit programs
 
-A Goose program is C by the time it runs, so the C debuggers debug it:
-LLDB, gdb, and Visual Studio or cdb on Windows. `goose build -g` builds the
-program so that they show and step the Goose source rather than the
-generated C. This page describes what `-g` does, then how to debug on the
-command line and in an editor.
+Run `bit build -g` in the project directory, then open the executable in
+LLDB on macOS or GDB on Linux. With MSVC on Windows, keep the linked PDB
+beside the executable. The `goose` compatibility command accepts the same
+build flags in the examples below.
 
-For Sunbit, use `bit build -g` to follow the native examples below.
-The [AI debugging proposal](design/sunbit-ai-debugging.md) records LLDB
-and GDB experiments on source locations and local variables. Its proposed
-`bit debug` command is not available yet.
+| Goal | Build option | Default inlining | Generated C |
+| --- | --- | --- | --- |
+| Ordinary executable | none | `-O2` | optimized |
+| Quick native edits | `--profile dev-fast` | `-O2` | unoptimized, ordinary checks |
+| Locate a failing runtime check | `--debug` | `-O2` | unoptimized, extra checks and C symbols |
+| Set a breakpoint in a `.goose` file | `-g` or `--debug-info` | `-O0` | as for `--debug`, plus source lines and a map |
+
+Use `-g` alone for the most predictable stepping. An explicit `-O1` or
+`-O2` can inline calls, in either order with `-g`. Plain `-O0` controls
+inlining only. The fast profile rejects debug options. The [native
+checks](testing.md#verify-native-source-debugging) exercise these modes.
+The [AI debugging proposal](design/sunbit-ai-debugging.md) describes a
+future `bit debug` command.
 
 ## 1. What `-g` does
 
@@ -21,12 +29,12 @@ checks and C debug information, and in addition:
   debugger's source view, breakpoints, stepping and call stack are in the
   `.goose` files. After each function a `#line` hands the C back to the
   `.c` file, so the runtime and helpers keep their own lines.
-- **One stop per line.** A debugger puts a breakpoint location in every
-  lexical block a line's code passes through. So every local of the C,
-  loop counters included, is declared at the function's top, and a Goose
-  line stops once, and once each time round a loop.
-- **A frame per function.** No inlining unless an `-O` is given
-  (`-O0`), so every Goose function keeps its frame and arguments.
+- **Stepping.** Declaring C locals at the top of the function reduces
+  duplicate breakpoint locations. A debugger can still move a breakpoint
+  on a comment to the next executable line. Check the actual stopped
+  frame. A column can refer to the generated C.
+- **Call frames.** The default `-O0` keeps calls visible for inspecting
+  arguments and the caller.
 - **Live arrays.** A resizable array's count is written each time it
   changes, rather than cached in a local until the array's extent ends,
   so the debugger reads the array as it is from any frame.
@@ -37,15 +45,18 @@ checks and C debug information, and in addition:
   these; Goose support in a debugger reads them from the map. Its format
   is at the top of `src/codegen_debugmap.h`.
 
-A native build keeps the source-level debug C file and map together in the program's cache directory.
-A later build without `-g` writes its C file under `generated/`, preserving that pair.
-Another `-g` build of the same entry updates both files. Explicit C output paths remain caller-selected.
+A native build keeps the generated C and map together in the program's
+cache directory. A later build without `-g` writes its C file under
+`generated/` (or `dev-fast/generated/`), preserving that pair.
+Another `-g` build of the same entry updates both files before linking.
+Even a failed link can leave a new map beside an older executable. After
+an edit, rebuild successfully and reopen the new program. A debugger
+running an old program may display today's source at yesterday's lines.
+Separate `-o` executable names still share the entry's cached C and map.
+Explicit C output paths remain caller-selected.
 
-The map is written with the C and changes none of it. Without `-g`
-nothing above happens: the C, `--debug`'s included, is what it was.
-`goose run -g` gives the same C to the JIT, which has no debugger; there a
-failed check, an `abort` or a crash prints the Goose functions that led to
-it, innermost first, each with its line
+`bit run -g` uses the JIT. It can print a backtrace on a failed check,
+an `abort` or a crash, innermost function first, each with its line
 ([JIT backend](design/jit_backend.md#backtraces-and-bounds-checking)).
 
 ## 2. On the command line
@@ -69,7 +80,7 @@ fn main() {
 ```
 
 ```
-$ goose build -g area.goose
+$ bit build -g area.goose
 $ lldb ./area
 (lldb) b area.goose:2
 Breakpoint 1: where = area`area_g + 20 at area.goose:2:31
@@ -87,9 +98,12 @@ Breakpoint 1: where = area`area_g + 20 at area.goose:2:31
 (gs_i64) a_g = 0
 ```
 
-`next`, `step` and `finish` go one Goose line or call at a time. gdb
-(`break area.goose:2`) and cdb (``bp `area.goose:2` ``) work the same
-way.
+Use `next` to step over a statement, `step` to enter a call and `finish`
+to return. In GDB, use `break area.goose:2`, `run`, `bt`, `info args`,
+`next` and `info locals`. Inspect `a_g` **after** the assignment. Its
+stack slot may already display a number on line 2. Even after `finish`,
+the caller may still be on the assignment line. Step past it before
+reading the result.
 
 What the debugger shows is still the C's: a Goose name with a suffix
 (`area_g`, `a_g`), every C local in the function, and Goose values as

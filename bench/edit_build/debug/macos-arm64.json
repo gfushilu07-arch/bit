@@ -1,0 +1,233 @@
+{
+  "platform": "Darwin",
+  "arch": "arm64",
+  "compiler": "bc5a33bb30d26c870d325f5fd43ef5a3ba5775a8f86a356f3a5ad95ebb776a33",
+  "cc": "clang 21.0.0",
+  "symbols": "dSYM",
+  "samples": [
+    {
+      "round": 0,
+      "mode": "default",
+      "ns": 651965084,
+      "exe_bytes": 134584,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 0,
+      "mode": "dev-fast",
+      "ns": 361720167,
+      "exe_bytes": 135048,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 0,
+      "mode": "debug",
+      "ns": 464833375,
+      "exe_bytes": 278200,
+      "symbol_bytes": 190129
+    },
+    {
+      "round": 0,
+      "mode": "source",
+      "ns": 352475458,
+      "exe_bytes": 278408,
+      "symbol_bytes": 190593
+    },
+    {
+      "round": 1,
+      "mode": "dev-fast",
+      "ns": 332492459,
+      "exe_bytes": 135048,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 1,
+      "mode": "debug",
+      "ns": 606298708,
+      "exe_bytes": 278200,
+      "symbol_bytes": 190129
+    },
+    {
+      "round": 1,
+      "mode": "source",
+      "ns": 324155292,
+      "exe_bytes": 278504,
+      "symbol_bytes": 190793
+    },
+    {
+      "round": 1,
+      "mode": "default",
+      "ns": 374651541,
+      "exe_bytes": 134584,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 2,
+      "mode": "debug",
+      "ns": 965199792,
+      "exe_bytes": 278200,
+      "symbol_bytes": 190129
+    },
+    {
+      "round": 2,
+      "mode": "source",
+      "ns": 1517197042,
+      "exe_bytes": 278408,
+      "symbol_bytes": 190593
+    },
+    {
+      "round": 2,
+      "mode": "default",
+      "ns": 375088792,
+      "exe_bytes": 134584,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 2,
+      "mode": "dev-fast",
+      "ns": 259324750,
+      "exe_bytes": 135048,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 3,
+      "mode": "source",
+      "ns": 516684375,
+      "exe_bytes": 278504,
+      "symbol_bytes": 190793
+    },
+    {
+      "round": 3,
+      "mode": "default",
+      "ns": 285145000,
+      "exe_bytes": 134584,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 3,
+      "mode": "dev-fast",
+      "ns": 445995083,
+      "exe_bytes": 135048,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 3,
+      "mode": "debug",
+      "ns": 733135958,
+      "exe_bytes": 278200,
+      "symbol_bytes": 190129
+    },
+    {
+      "round": 4,
+      "mode": "default",
+      "ns": 654906667,
+      "exe_bytes": 134584,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 4,
+      "mode": "dev-fast",
+      "ns": 219624000,
+      "exe_bytes": 135048,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 4,
+      "mode": "debug",
+      "ns": 653490875,
+      "exe_bytes": 278200,
+      "symbol_bytes": 190129
+    },
+    {
+      "round": 4,
+      "mode": "source",
+      "ns": 960358042,
+      "exe_bytes": 278408,
+      "symbol_bytes": 190593
+    },
+    {
+      "round": 5,
+      "mode": "dev-fast",
+      "ns": 610920167,
+      "exe_bytes": 135048,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 5,
+      "mode": "debug",
+      "ns": 367625291,
+      "exe_bytes": 278200,
+      "symbol_bytes": 190129
+    },
+    {
+      "round": 5,
+      "mode": "source",
+      "ns": 482779459,
+      "exe_bytes": 278504,
+      "symbol_bytes": 190793
+    },
+    {
+      "round": 5,
+      "mode": "default",
+      "ns": 295884583,
+      "exe_bytes": 134584,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 6,
+      "mode": "debug",
+      "ns": 418161708,
+      "exe_bytes": 278200,
+      "symbol_bytes": 190129
+    },
+    {
+      "round": 6,
+      "mode": "source",
+      "ns": 386540375,
+      "exe_bytes": 278408,
+      "symbol_bytes": 190593
+    },
+    {
+      "round": 6,
+      "mode": "default",
+      "ns": 924980500,
+      "exe_bytes": 134584,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 6,
+      "mode": "dev-fast",
+      "ns": 399267541,
+      "exe_bytes": 135048,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 7,
+      "mode": "source",
+      "ns": 306593459,
+      "exe_bytes": 278504,
+      "symbol_bytes": 190793
+    },
+    {
+      "round": 7,
+      "mode": "default",
+      "ns": 221945084,
+      "exe_bytes": 134584,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 7,
+      "mode": "dev-fast",
+      "ns": 285835042,
+      "exe_bytes": 135048,
+      "symbol_bytes": 0
+    },
+    {
+      "round": 7,
+      "mode": "debug",
+      "ns": 322355125,
+      "exe_bytes": 278200,
+      "symbol_bytes": 190129
+    }
+  ]
+}

@@ -12,6 +12,7 @@
 - [Running the suite](#running-the-suite)
   - [Rehearse one local build](#rehearse-one-local-build)
   - [Replay edit and build measurements](#replay-edit-and-build-measurements)
+  - [Verify native source debugging](#verify-native-source-debugging)
 - [Fixture layout](#fixture-layout)
 - [Configurations and backends](#configurations-and-backends)
 - [Expected output and diagnostics](#expected-output-and-diagnostics)
@@ -574,6 +575,33 @@ native cache reuse across profiles with both cc and MSVC flag spellings.
 For a new paired run, follow the [edit and build protocol](../bench/edit_build/README.md).
 It needs the original accepted archive and a separate Release build for
 the same OS and CPU. Keep timing thresholds out of shared CI runners.
+
+### Verify native source debugging
+
+From the repository root, use a matching `bit` and Python 3.10 or later.
+The first test covers project test workers on the JIT and native backends.
+The second builds and runs a native project with a path dependency.
+
+```sh
+python3 -B test/project_test_debug.py --exe build/bit
+python3 -B test/debug_source.py --exe build/bit --require-debugger
+```
+
+On macOS use Apple LLDB (`xcrun --find lldb`), on Linux GDB. Both need
+permission to launch the child. Without `--require-debugger`, a missing
+debugger or a recognized launch denial is reported as `SKIP`. Check this
+line before claiming live coverage. A wrong frame, lost local or timeout
+fails the run. On Windows use
+`python -B test/debug_source.py --exe build/Release/bit.exe` with MSVC.
+This checks the linked PDB, including its identity, functions and paths.
+It skips interactive breakpoints.
+
+The test uses a fresh cache and goes from a result of 42 to 48. It checks
+the generated C, map, inlining and host flags, checked arithmetic, cache
+reuse across modes and an unchanged lock. To [measure warm builds and
+symbol sizes](../bench/edit_build/debug/README.md), append
+`--measure build/debug-new.json` with a new output path. On Linux this
+also requires GNU `size`. CI runs the functional checks without timing.
 
 ### Replay the HTTP clients
 
