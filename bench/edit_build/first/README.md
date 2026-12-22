@@ -29,6 +29,8 @@
 
 ## 复验
 
+[SUNB-147 复审](https://multica.ai/sunbit/issues/01a29dab-7f80-77fb-bbb0-defc211e04ba) 后，计时器只接受标准输出中完整的 LF 或 CRLF 行，单独检查标准错误、退出码和管道结束。可运行 `python3 -IB test/first_project_timing.py` 验证错误流、缺少换行、额外输出和非零退出都会被拒绝。上表保留原测量，本次三平台另各回放一次完整流程。
+
 在源码仓库根目录运行，使用 Python 3.10 或更新版本、原生 C 工具链和[对应调试器](../../../docs/debugger.md#requirements-and-limits)。`--package` 指向含有本轮教程、标准库、TinyCC 和驱动的完整安装目录。输出文件应使用新路径。
 
 ```sh

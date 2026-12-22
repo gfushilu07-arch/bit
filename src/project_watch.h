@@ -20,23 +20,36 @@ struct ProjectInputs {
     map<string, Snapshot> files;
     bool native = false;
     bool exact = false;  // A debug build also snapshots non-local files and negative lookups.
-    set<string> selected_tests;  // Command-line selection persists across checks.
+    ProjectTestSelection selected_tests;  // Command-line selection persists across checks.
     string tests_root;
-    optional<vector<string>> tests;
+    struct TestSnapshot {
+        vector<string> entries;
+        string error;
+        bool operator==(const TestSnapshot &) const = default;
+    } tests;
+
+    // A different discovery error must refresh the diagnostic even when
+    // neither scan could produce a list of test files.
+    TestSnapshot ReadTests() const {
+        try { return { ProjectTestsIn(tests_root, selected_tests), {} }; }
+        catch (const CompileError &e) { return { {}, e.msg }; }
+        catch (const filesystem::filesystem_error &e) { return { {}, e.what() }; }
+    }
 
     const vector<string> &DiscoverTests(const string &root) {
         tests_root = root;
         // Snapshot partial discovery before diagnosing a missing entry so
         // restoring even one of several missing files triggers a new check.
-        tests = ProjectTestsIn(root, selected_tests);
-        RequireProjectTests(*tests, selected_tests);
-        return *tests;
+        tests = ReadTests();
+        if (!tests.error.empty()) throw CompileError { tests.error };
+        RequireProjectTests(tests.entries, selected_tests);
+        return tests.entries;
     }
 
     void Reset() {
         files.clear();
         tests_root.clear();
-        tests.reset();
+        tests = {};
     }
 
     static Snapshot Read(const string &path, bool follow, bool exact = false) {
@@ -74,10 +87,7 @@ struct ProjectInputs {
     bool Changed() {
         bool changed = false;
         if (!tests_root.empty()) {
-            optional<vector<string>> current;
-            try { current = ProjectTestsIn(tests_root, selected_tests); }
-            catch (const CompileError &) {} // Diagnosed again on the next check.
-            catch (const filesystem::filesystem_error &) {}
+            auto current = ReadTests();
             if (current != tests) {
                 tests = std::move(current);
                 changed = true;

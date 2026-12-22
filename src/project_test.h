@@ -71,7 +71,9 @@ inline void WriteProjectTestJson(const vector<string> &entries, int format,
     FlushProjectTestReport();
 }
 
-inline bool AddProjectTest(const string &arg, set<string> &selected, const char *command) {
+using ProjectTestSelection = set<string, less<>>;
+
+inline bool AddProjectTest(const string &arg, ProjectTestSelection &selected, const char *command) {
     auto path = ProjectSlashes(arg);
     string_view entry = path;
     if (entry.starts_with("./")) entry.remove_prefix(2);
@@ -84,33 +86,44 @@ inline bool AddProjectTest(const string &arg, set<string> &selected, const char 
     return true;
 }
 
-inline vector<string> ProjectTestsIn(const string &root, const set<string> &selected = {}) {
+inline vector<string> ProjectTestsIn(const string &root, const ProjectTestSelection &selected = {}) {
     vector<string> names;
     auto dir = filesystem::path(root) / "tests";
     auto status = filesystem::symlink_status(dir);
     if (!filesystem::exists(status)) return names;
     if (!filesystem::is_directory(status))
         throw CompileError { cat("expected a tests directory in ", root) };
+    string invalid;
     for (const auto &item : filesystem::directory_iterator(dir)) {
-        if (!filesystem::is_regular_file(item.symlink_status())) continue;
-        auto name = item.path().filename().string();
+        // This runs on every watch poll. Filter names before querying file
+        // types and avoid copying unrelated paths on POSIX.
+#ifdef _WIN32
+        const auto name = item.path().filename().string();
+#else
+        string_view path = item.path().native();
+        auto name = path.substr(path.rfind('/') + 1);
+#endif
         if (!name.ends_with("_test.goose")) continue;
-        if (!ProjectTestName(name))
-            throw CompileError { cat("test entry contains a literal backslash: ", ProjectTestDisplay(name)) };
-        if (!selected.empty() && !selected.contains(name)) continue;
-        names.push_back(std::move(name));
+        bool valid = ProjectTestName(name);
+        if (valid && !selected.empty() && !selected.contains(name)) continue;
+        if (!filesystem::is_regular_file(item.symlink_status())) continue;
+        if (valid) names.emplace_back(name);
+        else if (invalid.empty() || name < invalid) invalid = name;
     }
+    // Keep the diagnostic stable across directory enumeration orders.
+    if (!invalid.empty())
+        throw CompileError { cat("test entry contains a literal backslash: ", ProjectTestDisplay(invalid)) };
     sort(names.begin(), names.end());
     return names;
 }
 
-inline void RequireProjectTests(const vector<string> &entries, const set<string> &selected) {
+inline void RequireProjectTests(const vector<string> &entries, const ProjectTestSelection &selected) {
     for (const auto &name : selected)
         if (!binary_search(entries.begin(), entries.end(), name))
             throw CompileError { cat("test entry not found: ", ProjectTestDisplay(cat("tests/", name))) };
 }
 
-inline vector<string> SelectProjectTests(const string &root, const set<string> &selected) {
+inline vector<string> SelectProjectTests(const string &root, const ProjectTestSelection &selected) {
     auto entries = ProjectTestsIn(root, selected);
     RequireProjectTests(entries, selected);
     return entries;
@@ -150,7 +163,7 @@ inline bool TakeTestTimeout(const vector<string> &args, size_t &i, int &timeout_
 inline int RunProjectTests(const string &exe, const vector<string> &args) {
     string manifest, backend, vendored;
     vector<string> compiler_options;
-    set<string> selected;
+    ProjectTestSelection selected;
     bool offline = false, list = false;
     int json = 0, timeout_ms = 0;
     for (size_t i = 0; i < args.size(); ++i) {

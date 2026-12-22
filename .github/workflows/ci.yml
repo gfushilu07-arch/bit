@@ -163,6 +163,7 @@ jobs:
           python -B -m unittest discover -s bench/app_size
           python -B test/small_abi.py --exe "$compiler" --profile small
           python test/project_cli.py --exe "$compiler"
+          python -IB test/first_project_timing.py
           python -I test/project_dev.py --exe "$compiler"
           python -I test/project_dev_embed.py --exe "$compiler"
           python -I test/project_dev_process.py --exe "$compiler"

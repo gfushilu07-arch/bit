@@ -476,6 +476,29 @@ fn main() {
         expect(0, pair)
         replace(other, b"detached")
         expect(quiet=True)
+
+        if os.name != "nt":
+            # Directory discovery can fail twice in a row for different
+            # reasons. Keep the first invalid name stable until it changes.
+            bad = tests / r"z\bad_test.goose"
+            invalid = tests / r"a\bad_test.goose"
+            bad.touch()
+            expect(None, diagnostic=bad.name.encode())
+            invalid.touch()
+            expect(None, diagnostic=invalid.name.encode())
+            expect(quiet=True)
+            invalid.unlink()
+            expect(None, diagnostic=bad.name.encode())
+        parked = client / "parked-tests"
+        tests.rename(parked)
+        tests.touch()
+        expect(None, diagnostic=b"expected a tests directory")
+        expect(quiet=True)
+        if os.name != "nt":
+            (parked / bad.name).unlink()
+        tests.unlink()
+        parked.rename(tests)
+        expect(0, pair)
     assert lock.read_bytes() == original and lock.stat().st_mtime_ns == stamp
 
     # A restart must use the new native library even for a header-only

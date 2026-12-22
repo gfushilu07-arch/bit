@@ -14,6 +14,14 @@
 
 [Node.js 22.15.0 的测试监听](https://nodejs.org/docs/v22.15.0/api/test.html#watch-mode)会追踪依赖并重跑受影响的测试。[Go 的子测试设计](https://go.dev/blog/subtests)支持用正则表达式匹配名字，路径分隔符也参与匹配。Gu 和 Mesbah 的[断言级选择研究](https://arxiv.org/abs/2403.16001)进一步分析语句依赖。bit 的独立执行单元是测试文件，现阶段复用已有入口和导入解析，任一相关输入变化都重跑整个选定集合。仍需枚举测试目录，不推断断言覆盖率，也不引入常驻服务。
 
+### 目录错误与空闲扫描复审
+
+[SUNB-147](https://multica.ai/sunbit/issues/01a29dab-7f80-77fb-bbb0-defc211e04ba) 复现了连续两次发现失败时旧诊断不更新的问题。现在预检和轮询都记录文件列表与发现错误。多个非法文件按文件名字节序报告首项，目录遍历顺序变化不会反复触发检查。用 `test/project_dev.py` 复验两次错误切换、等待期间静默和目录恢复。
+
+对照 [Watchexec 2.3.2 的轮询模式](https://github.com/watchexec/watchexec/blob/v2.3.2/doc/watchexec.1.md)，沿用现有轮询周期，只在文件名匹配后查询文件类型。Unix 上仍核对名称含反斜杠的候选是否为普通文件，保证与 `bit test` 的发现规则一致。
+
+在 macOS 27 arm64 对照 `3e8545d3` 的驱动与修复后的 Release 构建。运行 `bit init --with-tests hello`，在应用目录执行 `bit dev --test tests/logic_test.goose`。每次收到 `exited 0` 后等待 1.5 秒再中断，两版交替各跑 4 次。按退出统计的 `idle_cpu_us / idle_us` 取中位数，目录中只有模板入口时从 1.50% 变为 1.40%，另放 4,000 个空 `.tmp` 文件时从 28.94% 降到 8.95%，把它们改名为未选的 `*_test.goose` 后从 28.86% 降到 9.25%。目录枚举仍有开销。这组本机短程结果不设跨平台门槛。
+
 ## 一次保存如何生效
 
 1. [监督循环](../../src/project_watch.h)约每 25 毫秒比对已读取的本地输入，最后一次变化后等 20 毫秒再处理。稳定后先结束旧进程组，再发出 `checking`。这让新旧程序可以绑定同一端口，代价是检查和编译期间服务中断。出错时保持停服，修复并保存后重新检查。

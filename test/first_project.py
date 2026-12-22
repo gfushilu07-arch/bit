@@ -8,18 +8,17 @@ import platform
 import signal
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Thread
 from time import perf_counter_ns
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from first_project_debug import exercise_debug
+from first_project_debug import DEBUG_ARGS, ENTRY, exercise_debug
 from first_project_lsp import exercise_lsp
 from project_dev import execute, replace
 from release_project import run
 from release_target import standalone_environment
 
-ENTRY = "tests/logic_test.goose"
 LOCKED = ("--locked", "--offline")
 PASSED = [b"ok tests/logic_test.goose", b"1 passed, 0 failed"]
 
@@ -32,29 +31,50 @@ def timed(cwd, env, expected, *args):
     # Timestamp the visible line before waiting for process teardown. Both
     # test summaries and the first application output end with a newline.
     lines = []
+    complete = False
 
     def read():
-        for line in proc.stdout:
-            lines.append((perf_counter_ns() - start, line.rstrip(b"\r\n")))
+        nonlocal complete
+        # Bound both line length and count. Require EOF after the last
+        # newline, even when the command exits successfully.
+        with proc.stdout as stream:
+            for wanted in expected:
+                line = stream.readline(len(wanted) + 2)
+                lines.append((perf_counter_ns() - start, line))
+                if line not in (wanted + b"\n", wanted + b"\r\n"):
+                    return
+            complete = not stream.read(1)
 
-    start = perf_counter_ns()
-    with subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          start_new_session=os.name != "nt") as proc:
-        reader = Thread(target=read)
-        reader.start()
+    with TemporaryFile() as err:
+        start = perf_counter_ns()
+        # The daemon owns stdout. Popen.__exit__ would block trying to
+        # close it if a stray descendant kept the write end open.
+        proc = subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=err,
+                                start_new_session=os.name != "nt")
+        reader = Thread(target=read, daemon=True)
         try:
+            reader.start()
             proc.wait(timeout=90)
-        except subprocess.TimeoutExpired:
-            if os.name == "nt":
-                kill = Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"
-                subprocess.run([kill, "/F", "/T", "/PID", str(proc.pid)], timeout=10, check=True)
-            else:
-                os.killpg(proc.pid, signal.SIGKILL)
-            raise
-        finally:
             reader.join(timeout=5)
-        if reader.is_alive() or proc.returncode or [line for _, line in lines] != expected:
-            raise ValueError((args, lines, expected, proc.returncode))
+            if reader.is_alive():
+                raise TimeoutError(f"stdout remained open after exit: {args}")
+        except BaseException:
+            try:
+                if os.name != "nt":
+                    os.killpg(proc.pid, signal.SIGKILL)
+                elif proc.poll() is None:
+                    kill = Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"
+                    subprocess.run([kill, "/F", "/T", "/PID", str(proc.pid)], timeout=10, check=True)
+            except ProcessLookupError:
+                pass
+            finally:
+                proc.kill()
+                proc.wait()
+            raise
+        err.seek(0)
+        diagnostic = err.read(4096)
+        if proc.returncode or not complete or diagnostic:
+            raise ValueError((args, lines, expected, proc.returncode, diagnostic))
     return lines[-1][0]
 
 
@@ -128,7 +148,7 @@ def check(package, repeat):
         "bit init --with-tests hello", "cd hello", "bit format --check .", "bit test --locked --offline",
         "bit add calc --path ../calc --offline", "bit lock --offline", "bit check --locked --offline",
         "bit run --locked --offline", f"bit dev --test {ENTRY}",
-        f"bit debug --json=1 --test {ENTRY} --break logic.goose:7 --watch a,b,total --locked --offline --timeout-ms 30000",
+        " ".join(("bit", *DEBUG_ARGS)),
         "bit test --locked --offline", "bit build --locked --offline -o answer", "./answer",
     ]
     if commands != expected:

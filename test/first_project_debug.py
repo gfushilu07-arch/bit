@@ -7,21 +7,23 @@ import sys
 from debug_artifacts import require
 from release_project import run
 
+ENTRY = "tests/logic_test.goose"
+BREAK_LINE = 7
+DEBUG_ARGS = ("debug", "--json=1", "--test", ENTRY, "--break", f"logic.goose:{BREAK_LINE}",
+              "--watch", "a,b,total", "--locked", "--offline", "--timeout-ms", "30000")
+
 
 def exercise_debug(bit: Path, app: Path, env: dict) -> str:
-    entry = "tests/logic_test.goose"
-    location = {"path": "logic.goose", "line": 7}
+    location = {"path": "logic.goose", "line": BREAK_LINE}
     lock = (app / "bit.lock").read_bytes()
-    p = run([bit, "debug", "--json=1", "--test", entry, "--break", "logic.goose:7",
-             "--watch", "a,b,total", "--locked", "--offline", "--timeout-ms", "30000"],
-            app, env, expected_code=2 if os.name == "nt" else 0, timeout=40)
+    p = run([bit, *DEBUG_ARGS], app, env, expected_code=2 if os.name == "nt" else 0, timeout=40)
     require(not p.stderr and p.stdout.count(b"\n") == 1, p)
     require((app / "bit.lock").read_bytes() == lock, "debug changed bit.lock")
     leftovers = list(Path(env["SUNBIT_HOME"]).glob("build/prog/*/debug-*"))
     require(not leftovers, leftovers)
 
     report = json.loads(p.stdout)
-    require(report["format"] == 1 and report["test"] == entry and not report["truncated"], report)
+    require(report["format"] == 1 and report["test"] == ENTRY and not report["truncated"], report)
     if os.name == "nt":
         require(report["outcome"] == "unsupported_backend" and report["observation"] == "none"
                 and report["program"] == {"state": "not_started"} and report["cleanup"] == "not_needed"
