@@ -33,7 +33,7 @@
 ## Running the suite
 
 To check the language server test client independently, run the first
-command below. The next three exercise the shared protocol, Sunbit
+command below. The next three exercise the shared protocol, bit lang
 projects and thread diagnostics.
 For a Windows Debug build, use `build/Debug/goose.exe` and `build/Debug/bit.exe`.
 
@@ -218,14 +218,14 @@ For [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597
 run the inventory against a clean checkout of the exact candidate commit.
 `--logstore-source .` walks the standard library and the example and benchmark
 trees selected in [release_inventory.py](../test/release_inventory.py). It
-rejects missing, changed, duplicate or extra Sunbit sources, build mappings,
+rejects missing, changed, duplicate or extra bit lang sources, build mappings,
 manifests and locks. It compares the async backend's version, source digest
 and license with the vendored libuv files. Starting with SUNB-109, it checks
 every object in `tcclib/async/sunbit-io.a` or `sunbit-io.lib` against the target
 CPU and object format. It requires one object per source in the target's
 `uv_a` build, including `async_io_uv.c` and `process_uv.c`, and checks both
 linker response files. When updating [libuv 1.53.0](https://github.com/libuv/libuv/blob/v1.53.0/CMakeLists.txt)
-or [Sunbit's CMake configuration](../cmake/libuv.cmake), review the source
+or [bit lang's CMake configuration](../cmake/libuv.cmake), review the source
 names in `io_objects` and the library order in `IO_LIBRARIES` together.
 
 One host can inspect all four archives without a cross-linker. The reader
@@ -357,7 +357,7 @@ still runs during extraction. Like [Go x/mod v0.28.0](https://github.com/golang/
 check the entire path inventory first so a late file/directory conflict cannot
 leave half a project on disk. Content and lock verification follow extraction.
 
-When staging from a Git hook, the packager lists tracked files in the Sunbit
+When staging from a Git hook, the packager lists tracked files in the bit lang
 checkout using Git's repository-local variable list. The pack-index tests
 also isolate their temporary Git repositories and the compiler's fetch
 processes from the caller's repository and index. An alternate-index staging
@@ -732,7 +732,7 @@ cleanup if the caller times out.
 See the [blind evaluation](../bench/debug/README.md) for collecting
 private evidence and replaying all three arms. The fixed LLDB commands
 measure tool cost separately. Only the model chooses stops in the blind
-runs. Each model trial starts from a new project and a new Sunbit home.
+runs. Each model trial starts from a new project and a new bit lang home.
 A successful debugger exit alone cannot count as a repair.
 
 ### Verify native debug artifacts

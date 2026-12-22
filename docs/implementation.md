@@ -3562,7 +3562,7 @@ set. Every specialization in between records the target in `needs`, and
 every path by which a specialization was later reused (`neededges`) is
 re-validated against it (`ValidateNeeds`, `AddNeed`).
 
-In Sunbit a named helper's `return … from` and a function value's nonlocal
+In bit lang a named helper's `return … from` and a function value's nonlocal
 return both give the target
 what returning out of each call it leaves would give, in turn
 (`ReturnThroughCalls`). A value rooted at such a call's parameter classes
@@ -7364,7 +7364,7 @@ This section lists the rules the current implementation applies beyond, or
 in place of, what the specification allows, and the shapes the C backend
 refuses outright:
 
-* Sunbit maps a long-distance return through the calls it leaves (§3.12).
+* bit lang maps a long-distance return through the calls it leaves (§3.12).
   A recursive class that changes storage is conservatively rejected as a
   source, even when both storage locations might outlive the target.
 * Inside a recursive cycle, a reference rooted at a caller's fixed-size local

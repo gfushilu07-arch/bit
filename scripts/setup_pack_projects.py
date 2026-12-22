@@ -1,4 +1,4 @@
-"""Create local Git repositories with two independent, version-locked Sunbit consumers."""
+"""Create local Git repositories with two independent, version-locked bit lang consumers."""
 import argparse
 import hashlib
 import json

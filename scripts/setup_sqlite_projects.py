@@ -1,4 +1,4 @@
-"""Create a local SQLite Git package and two independent Sunbit applications pinned to it."""
+"""Create a local SQLite Git package and two independent bit lang applications pinned to it."""
 import argparse
 import os
 from pathlib import Path

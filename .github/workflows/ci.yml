@@ -154,7 +154,7 @@ jobs:
           git diff --exit-code -- src/runtime_inline.h \
             || (echo "::error::src/runtime_inline.h drifted from src/runtime/. Run: goose --gen-runtime-header, then commit the header." && exit 1)
 
-      - name: Test the Sunbit driver and example projects
+      - name: Test the bit lang driver and example projects
         shell: bash
         run: |
           compiler="build/${{ runner.os == 'Windows' && 'Debug/bit.exe' || 'bit' }}"

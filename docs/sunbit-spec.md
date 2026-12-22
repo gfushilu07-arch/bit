@@ -1,12 +1,14 @@
-# Sunbit 语言规范入口与兼容基线
+# bit lang 规范入口与兼容基线
+
+[bit lang 官网](https://bit.mbu.ltd/) · Sunbit 是本语言的旧名。新版本沿用 `bit` 命令、`.goose` 源文件、`bit.project`、`bit.lock`、`SUNBIT_*` 环境变量和已有协议标识。旧版下载件与历史验收记录保留原名。
 
 [标准包的交付边界](design/sunbit-standard-packages.md)说明随工具链升级的模块、预选上游包与独立依赖的区别。
 
-Sunbit 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`**。2026-12-08 起，上游比较基线为 `052dc6ff8d749decc0346ee1bb73dc2772385115`。工作区采用 Goose 的线性类型和池，并沿用 Sunbit 的宿主资源与协程契约。历史记录中的 `f31704ff` 指 2026-11-30 建立的首个预览基线。[固定版 Goose 规范](https://github.com/aardappel/goose/blob/052dc6ff8d749decc0346ee1bb73dc2772385115/docs/goose_spec.md) · [工作区规范](goose_spec.md) · [升级实施与验证](superpowers/plans/2026-12-08-goose-upgrade.md)
+bit lang 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit`**。2026-12-08 起，上游比较基线为 `052dc6ff8d749decc0346ee1bb73dc2772385115`。工作区采用 Goose 的线性类型和池，并沿用 bit lang 的宿主资源与协程契约。历史记录中的 `f31704ff` 指 2026-11-30 建立的首个预览基线。[固定版 Goose 规范](https://github.com/aardappel/goose/blob/052dc6ff8d749decc0346ee1bb73dc2772385115/docs/goose_spec.md) · [工作区规范](goose_spec.md) · [升级实施与验证](superpowers/plans/2026-12-08-goose-upgrade.md)
 
 同时通过源码 CI 和四平台下载件验收的首个 `linear` 工具链为 `snapshot-80ce965`。[候选与逐平台摘要](design/sunbit-project-packages.md#snapshot-80ce965-四平台候选验收)
 
-Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-949caaa`](design/sunbit-v1-review.md#snapshot-949caaa-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
+bit lang 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-949caaa`](design/sunbit-v1-review.md#snapshot-949caaa-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
 
 `snapshot-bf7427e` 首次随包提供 `logstore`、`logstored` 和支持两级时限的 `projtest`。前两个工程需配套的编译器、运行时和标准库。回退到 `snapshot-6196c60` 会缺少 `file::identity` 和 `io::wait_thread`。新版 `projtest` 可向两版的 `bit test` 请求格式 2，旧版 `projtest` 仍按格式 1 工作。[各项能力的源码起点和回退验证](design/sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)
 
@@ -30,7 +32,7 @@ Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四�
 
 普通结构体可在同步代码中整体移交文件、网络和通道句柄。构造冷协程前须先解包，分别移交句柄。工程清单格式 3 增加测试专用依赖、稳定版本的 `^` 和 `~` 范围。公共 Git 索引的写入端可以按包验证 SSH 签名。[语言和工程规则、验证程序](design/sunbit-host-bundles-and-package-scopes.md)
 
-当前源码中的 `bit run` 和 `bit test --jit` 支持 §11.2 的线程与类型化队列，覆盖上游规范末尾记录的旧 JIT 限制。工作线程使用独立栈和全局变量快照，受控中止可由等待方读取。主程序带着仍在运行的工作线程返回，或任一线程显式退出进程时，命令按原生可执行文件的规则结束。纯 Sunbit 线程程序无需外部 C 编译器；包含待编译 C 源码的包仍使用系统工具链。[实现与验证](design/jit_backend.md#threads)
+当前源码中的 `bit run` 和 `bit test --jit` 支持 §11.2 的线程与类型化队列，覆盖上游规范末尾记录的旧 JIT 限制。工作线程使用独立栈和全局变量快照，受控中止可由等待方读取。主程序带着仍在运行的工作线程返回，或任一线程显式退出进程时，命令按原生可执行文件的规则结束。纯 bit lang 线程程序无需外部 C 编译器；包含待编译 C 源码的包仍使用系统工具链。[实现与验证](design/jit_backend.md#threads)
 
 源码版在 §11.2 的线程参数或队列操作被拒绝时指出首个不可复制的字段，如 `Query.filter.level`，并附上关联声明。跨线程复制规则不变。[诊断、迁移写法与复验](design/sunbit-thread-diagnostics.md)
 
@@ -50,11 +52,11 @@ Sunbit 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四�
 
 ## 继承条款与差异
 
-| 范围 | Sunbit 的约定 |
+| 范围 | bit lang 的约定 |
 | --- | --- |
-| 源码与类型 | 以 Goose 的 §1–8 比较求值顺序、数据布局、线性类型、引用和函数特化。对已知不会返回的调用，Sunbit 仍按声明检查结果类型。 |
+| 源码与类型 | 以 Goose 的 §1–8 比较求值顺序、数据布局、线性类型、引用和函数特化。对已知不会返回的调用，bit lang 仍按声明检查结果类型。 |
 | 存储与执行 | 采用 §9–11 的引用有效期、全程序编译和带类型消息的线程。数组改变表示时，按实际相对引用检查将要移除的长度头。 |
-| 线性资源与协程 | 池的取得和释放遵循 Goose §5.5。宿主资源要求显式移交。手动帧使用 `yields`、`receives` 和 `coro::resume`。异步任务沿用 Sunbit 的取消和清理规则。 |
+| 线性资源与协程 | 池的取得和释放遵循 Goose §5.5。宿主资源要求显式移交。手动帧使用 `yields`、`receives` 和 `coro::resume`。异步任务沿用 bit lang 的取消和清理规则。 |
 | 工具与包 | `bit` 和兼容入口 `goose` 使用同一编译器。`bit` 使用 `SUNBIT_HOME`，默认缓存为 `~/.sunbit`。工程依赖按锁文件解析。可用 [`bit cache dir`](packages.md#5-the-cache) 将缓存放到其他盘，优先级为 `SUNBIT_CACHE_DIR`、持久选择、主目录。锁文件不记录缓存路径。 |
 
 ## 工程模式预览的兼容范围与升级 · 2026-12-03
@@ -176,7 +178,7 @@ Sunbit C1 支持顶层手动协程。声明 `coro fn f(...) yields Y -> R`，调
 
 ## 首个预览基线的已知失败与修复顺序
 
-按初始提交 `f31704ff` 的夹具首行计数，共 **19** 个：11 个应拒绝却被接受，5 个合法程序在类型检查阶段遭拒，2 个合法程序在 C 生成阶段报错，1 个程序在特定优化级别产生错误输出。同一夹具可以在多个后端或优化级别各记录一次 XFAIL。表中条款是正确行为的依据，分级是 Sunbit 对候选包的处置建议。[上游测试判定规则](testing.md#known-fixture-failures)
+按初始提交 `f31704ff` 的夹具首行计数，共 **19** 个：11 个应拒绝却被接受，5 个合法程序在类型检查阶段遭拒，2 个合法程序在 C 生成阶段报错，1 个程序在特定优化级别产生错误输出。同一夹具可以在多个后端或优化级别各记录一次 XFAIL。表中条款是正确行为的依据，分级是 bit lang 对候选包的处置建议。[上游测试判定规则](testing.md#known-fixture-failures)
 
 | 处置 | 上游夹具 | 条款 | 应有行为与上游基线偏差 |
 | --- | --- | --- | --- |

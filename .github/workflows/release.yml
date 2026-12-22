@@ -489,7 +489,7 @@ jobs:
       - uses: softprops/action-gh-release@v3
         id: release
         with:
-          name: Sunbit ${{ github.ref_name }}
+          name: bit lang ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-') }}
           draft: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
@@ -500,7 +500,7 @@ jobs:
             dist/logq-*
             dist/SHA256SUMS
           body: |
-            Sunbit toolchains with gfx, audio, ui and physics included. See “Try a Sunbit candidate” in README.md to verify the download and rebuild the included logq and packidx tools.
+            bit lang toolchains with gfx, audio, ui and physics included. See README.md to verify the download and rebuild the included logq and packidx tools.
 
       - name: Publish the pre-release
         if: contains(github.ref_name, '-')

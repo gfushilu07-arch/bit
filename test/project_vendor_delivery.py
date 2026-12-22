@@ -118,8 +118,8 @@ def delivery(bit, work, other_volume=None, restore_to=None, previous=None):
                    compiler=run(warm, work, bit, "version").decode().strip(), cases={})
     if previous:
         summary["previous"] = run(warm, work, previous, "version").decode().strip()
-        if summary["previous"] == summary["compiler"] or not summary["previous"].startswith("Sunbit "):
-            raise ValueError("--previous-exe must be a different Sunbit toolchain")
+        if summary["previous"] == summary["compiler"] or not summary["previous"].startswith(("bit lang ", "Sunbit ")):
+            raise ValueError("--previous-exe must be a different bit lang toolchain")
 
     with ExitStack() as stack:
         def scratch(parent):

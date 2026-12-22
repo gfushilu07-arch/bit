@@ -1,4 +1,4 @@
-"""Build and exercise the bytecount trial outside the checkout with one Sunbit toolchain."""
+"""Build and exercise the bytecount trial outside the checkout with one bit lang toolchain."""
 import argparse
 import os
 from pathlib import Path
@@ -27,7 +27,7 @@ def exercise(bit, version=None):
             return p
 
         identity = run([bit, "version"], cwd=work).stdout.decode().strip()
-        if version and not identity.startswith(f"Sunbit {version} ("):
+        if version and not identity.startswith((f"bit lang {version} (", f"Sunbit {version} (")):
             raise ValueError(f"expected {version}, got {identity}")
         print(identity, flush=True)
         run([bit, "init", project], cwd=work)

@@ -106,7 +106,7 @@ async function run() {
         const { stdout } = await exec(task.execution.process, task.execution.args, { cwd: task.execution.options.cwd });
         assert.equal(stdout.trim(), '41');
         assert.equal(api.server().status, 'off');
-        console.log('Installed Goose owns the server and code lenses; explicit Sunbit tasks use the locked project');
+        console.log('Installed Goose owns the server and code lenses; explicit bit lang tasks use the locked project');
         return;
     }
     await config.update('useLanguageServer', undefined, vscode.ConfigurationTarget.Workspace);

@@ -23,7 +23,7 @@ def compare(previous, candidate, work):
     tools = {"previous": previous, "candidate": candidate}
     versions = {k: run(work, bit, "version").decode().strip() for k, bit in tools.items()}
     # Renaming the executable changes the driver and its home variable.
-    if not all(v.startswith("Sunbit ") for v in versions.values()):
+    if not all(v.startswith(("bit lang ", "Sunbit ")) for v in versions.values()):
         raise ValueError("Keep both executables named bit or bit.exe in separate directories")
 
     def git(repo, *args):

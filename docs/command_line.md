@@ -1,4 +1,4 @@
-# The goose command line
+# The bit lang command line
 
 <details>
 <summary>Table of contents</summary>
@@ -21,16 +21,15 @@
 
 </details>
 
-One executable, `goose`, is the compiler, the in-process runner, the build
-tool, the package fetcher, the formatter and the language server. This page
-describes all of it. `goose help` prints a summary, and `goose help
-<command>` the options of one command. How a program uses libraries, and how
-to make one, is in [packages.md](packages.md). Sunbit-specific commands
-on this page use the `bit` driver.
+Use `bit` to check, run and compile programs, manage packages, format
+source files and start the language server. Run `bit help` or
+`bit help <command>`. The full distribution also ships `goose` for
+compatibility. For shared commands shown with `goose` below, substitute
+`bit`. Project commands use `bit`. See [packages.md](packages.md).
 
 ## 1. Commands
 
-Sunbit's `bit test` runs application tests. Use
+`bit test` runs application tests. Use
 `bit test --timeout-ms 5000 --json=2` for a five-second limit per file
 and a report that distinguishes timeouts from ordinary failures.
 See [testing an application](packages.md#testing-an-application).
@@ -128,7 +127,7 @@ goose run hello.goose -- input.txt --verbose
 
 `goose run` compiles the program to C, compiles that C in memory with the
 TinyCC compiler built into `goose`, and runs it in the compiler's own
-process. Pure Sunbit programs, including workers and queues, use the bundled
+process. Pure bit lang programs, including workers and queues, use the bundled
 runtime without invoking a system C compiler. A package that needs to
 compile separate C sources uses the system toolchain and the build cache.
 
@@ -327,7 +326,7 @@ bit dev --check --project examples/logq/bit.project --locked --offline
 bit dev --check --vendored=local-export
 ```
 
-Sunbit checks the saved application immediately, then checks again after
+bit lang checks the saved application immediately, then checks again after
 edits. A missing project or a failed check keeps the watcher alive.
 The default manifest is `bit.project` in the current directory. Use
 `--project FILE` to select another manifest. Individual source arguments
@@ -385,7 +384,7 @@ an invocation. A server may still be compiling or binding its port.
 `exited N` reports the command's exit status, or 128 plus the signal
 number on POSIX.
 
-Press Ctrl-C to stop watching. Sunbit terminates the managed process
+Press Ctrl-C to stop watching. bit lang terminates the managed process
 group or Windows job, writes [scan and CPU totals](../bench/edit_build/watch/README.md)
 to standard error and exits with status 0. Forced termination can lose
 buffered output. Full or closed pipes can drop supervisor messages.
@@ -494,7 +493,9 @@ these locations as `relatedInformation`.
 An error that is not about the program, such as a missing C compiler, has a
 message and text only.
 
-### Project diagnostics in Sunbit
+<a id="project-diagnostics-in-sunbit"></a>
+
+### Project diagnostics in bit lang
 
 `bit check --locked --offline --diagnostics json` checks the saved project.
 `bit lsp` also checks unsaved source and manifest text, using the saved lock.
@@ -552,7 +553,7 @@ bit init --with-tests [DIRECTORY]
 bit init --lib [--name NAME] [DIRECTORY]
 ```
 
-The Sunbit driver creates a project in the current directory by default.
+The bit lang driver creates a project in the current directory by default.
 A new directory needs an existing parent. The plain application contains
 `main.goose`, `bit.project` and `bit.lock`. Only libraries accept `--name`.
 The library already includes a test, so `--lib` and `--with-tests` are
@@ -578,7 +579,7 @@ If a symlink followed by `..` would change the directory selected by
 
 ### bit doc
 
-In a Sunbit source build, `bit doc` reads the declarations reachable from
+In a bit lang source build, `bit doc` reads the declarations reachable from
 the project entry. A symbol is optional. For example, start in an empty
 directory with the source build on your PATH.
 
@@ -633,7 +634,7 @@ visible fields and variants. Use `Pair.a` or `Color.Gray.value` to narrow
 the result. The report shows source declarations, before specialization
 or return type inference. Run `bit check` and `bit test` to validate code.
 Private runtime drivers and opaque resource fields are omitted. A C export
-is an extra property of a function. Ordinary Sunbit declarations do not
+is an extra property of a function. Ordinary bit lang declarations do not
 need `export` to appear here.
 
 For `--std`, only the reviewed public names in the compiler's standard

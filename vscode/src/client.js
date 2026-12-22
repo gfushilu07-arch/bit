@@ -52,7 +52,7 @@ const CLIENT_COMMANDS = ['goose.run', 'goose.showInstantiations'];
 // telling the server of files changed on disk through the watcher.
 function createClient(languageclient, setup, output, watcher) {
     const { LanguageClient, TransportKind } = languageclient;
-    return new LanguageClient('sunbit', 'Sunbit Language Server',
+    return new LanguageClient('sunbit', 'bit lang (LSP)',
         { command: setup.compiler, args: setup.args, transport: TransportKind.stdio, options: { cwd: setup.cwd } },
         {
             documentSelector: [{ language: 'goose', scheme: 'file' }],
@@ -70,7 +70,7 @@ function createClient(languageclient, setup, output, watcher) {
                     return lenses;
                 },
                 handleDiagnostics(uri, diagnostics, next) {
-                    for (const item of diagnostics) if (item.source === 'goose') item.source = 'Sunbit';
+                    for (const item of diagnostics) if (item.source === 'goose') item.source = 'bit lang';
                     next(uri, diagnostics);
                 }
             }

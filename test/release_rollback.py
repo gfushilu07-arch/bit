@@ -532,9 +532,11 @@ def check_rest_identity(work):
     root = Path(__file__).resolve().parents[1]
     version = "snapshot-test"
     abi = runtime_id(root)
-    reported = f"Sunbit {version} (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build {version}, runtime {abi})"
+    reported = f"bit lang {version} (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build {version}, runtime {abi})"
     compat = f"goose {version} (runtime {abi})"
     identities(version, reported, compat)
+    legacy = "snapshot-949caaa"
+    identities(legacy, reported.replace(version, legacy).replace("bit lang", "Sunbit"), compat.replace(version, legacy))
     # An older archive may still support projtest but have no logstored.
     try:
         check_rest(work / "bit", work / "old/bit", work / "rest", {}, "linux-x64", version, reported, None)
@@ -567,7 +569,8 @@ def check_rest_identity(work):
                     raise
             else:
                 raise AssertionError(f"{version} silently skipped writable rollback")
-    for primary, alternate in ((reported.replace(abi, "wrong"), compat),
+    for primary, alternate in ((reported.replace("bit lang", "Sunbit"), compat),
+                               (reported.replace(abi, "wrong"), compat),
                                (reported.replace("build snapshot-test", "build other"), compat),
                                (reported, compat.replace(abi, "wrong"))):
         try:

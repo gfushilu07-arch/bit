@@ -1,9 +1,10 @@
-"""Run the Git registry and optional rollback drill from an unpacked Sunbit distribution."""
+"""Run the Git registry and optional rollback drill from an unpacked bit lang distribution."""
 import argparse
 import filecmp
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -146,9 +147,15 @@ def exercise(lab, previous):
     print("candidate", identity)
     if previous:
         old = lab.run(previous, "version")
-        if not old.startswith("Sunbit "):
-            raise ValueError("--previous requires the Sunbit bit executable")
-        if old.split(" (", 1)[0] == identity.split(" (", 1)[0]:
+
+        def version(banner):
+            # A display name change alone cannot establish an upgrade.
+            match = re.match(r"(?:bit lang|Sunbit) (\S+) \(", banner)
+            if not match:
+                raise ValueError(f"expected a bit executable, got {banner}")
+            return match[1]
+
+        if version(old) == version(identity):
             raise ValueError("--previous requires a different toolchain version")
         print("previous", old)
     oid = lab.author("packindex", "1.4.0")

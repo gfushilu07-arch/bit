@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-  "name": "Sunbit in Markdown code blocks",
+  "name": "bit lang in Markdown code blocks",
   "scopeName": "markdown.sunbit.codeblock",
   "injectionSelector": "L:text.html.markdown",
   "patterns": [{ "include": "#goose-code-block" }],

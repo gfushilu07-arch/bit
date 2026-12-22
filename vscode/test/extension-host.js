@@ -43,7 +43,7 @@ async function run() {
     assert.ok(extension);
     await extension.activate();
     await vscode.commands.executeCommand('sunbit.check');
-    const problems = () => vscode.languages.getDiagnostics(helper).filter(item => item.source === 'Sunbit');
+    const problems = () => vscode.languages.getDiagnostics(helper).filter(item => item.source === 'bit lang');
     await until(() => problems().length === 1, 'compiler error in imported file');
     await new Promise(resolve => setTimeout(resolve, 600));
     assert.equal(problems().length, 1, 'late filesystem notifications must preserve manual check results');
@@ -121,11 +121,11 @@ async function run() {
     // the documented default configuration with the native build command.
     await fs.writeFile(path.join(folder.uri.fsPath, '.vscode', 'tasks.json'), JSON.stringify({
         version: '2.0.0', tasks: [{
-            type: 'sunbit', label: 'Default Sunbit JIT', action: 'run', file: 'main.goose',
+            type: 'sunbit', label: 'Default bit lang JIT', action: 'run', file: 'main.goose',
             group: { kind: 'build', isDefault: true }, problemMatcher: '$sunbit'
         }]
     }));
-    await until(async () => (await vscode.tasks.fetchTasks({ type: 'sunbit' })).some(task => task.name === 'Default Sunbit JIT' && task.group.isDefault), 'default JIT task configuration');
+    await until(async () => (await vscode.tasks.fetchTasks({ type: 'sunbit' })).some(task => task.name === 'Default bit lang JIT' && task.group.isDefault), 'default JIT task configuration');
     await vscode.window.showTextDocument(helperDoc);
     await runTask(() => vscode.commands.executeCommand('workbench.action.tasks.build'));
     // Launch configurations must also work without an active source editor.

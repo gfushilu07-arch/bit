@@ -1,6 +1,8 @@
-# Sunbit
+# bit lang
 
-Sunbit is an independent systems language based on Goose. Its compiler command
+[bit.mbu.ltd](https://bit.mbu.ltd/) · [Language reference](docs/sunbit-spec.md) · [First project](docs/packages.md)
+
+bit lang (formerly Sunbit) is an independent systems language based on Goose. Its compiler command
 is `bit`. The development preview accepts `.goose` sources. In source builds
 based on Goose `052dc6ff`, consuming file and network parameters use `linear`.
 For example, declare `r: linear file::Reader` and close it with
@@ -77,7 +79,7 @@ build files on another drive, or set `SUNBIT_CACHE_DIR` for one environment.
 The `goose` compatibility command uses `GOOSE_HOME`.
 [Moving a cache and reverting offline](docs/packages.md#5-the-cache)
 The [logq guide](examples/logq/README.md) includes file and pipeline examples.
-[packidx](examples/packidx/README.md) uses a Sunbit source package to look up
+[packidx](examples/packidx/README.md) uses a bit lang source package to look up
 object offsets in Git pack indexes. The [sumcheck project](examples/sumcheck/README.md)
 verifies assets listed in a release’s `SHA256SUMS` from any working directory.
 With a previously built verifier that lists `--only` in its help, run
@@ -104,9 +106,15 @@ From an unpacked build containing these projects, run
 databases. It checks concurrent edits, lost responses, shutdown and recovery.
 See the [toolchain requirements and four-platform results](docs/design/sunbit-0.1-workloads.md#可写服务与独立客户端).
 
-### Try a Sunbit candidate
+<a id="try-a-sunbit-candidate"></a>
 
-Sunbit has entered the 0.1 series. Fresh source builds report `0.1.0`.
+### Try a bit lang candidate
+
+The current source build reports `bit lang 0.1.0`. The verified
+`snapshot-949caaa` and older archives retain the Sunbit name, version
+banner and project greeting. Existing `.goose` files, `bit.project`,
+`bit.lock`, cache settings and `SUNBIT_*` variables continue to work.
+Scripts that parse `bit version` should allow both names during migration.
 Sign in to GitHub to download the verified candidate [`snapshot-949caaa`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542).
 From the unpacked directory, run `python3 -I -B test/registry_release.py`
 (`python` on Windows) to try the [Git registry drill](docs/packages.md#running-the-packaged-registry-drill)
@@ -790,7 +798,7 @@ python test/run_tests.py
 python samples/run_samples.py
 ```
 
-For editing, the [Sunbit VS Code extension](vscode/README.md) gives syntax
+For editing, the [bit lang VS Code extension](vscode/README.md) gives syntax
 highlighting, the compiler's language server (`bit lsp`: errors as you
 type, hover, go to definition, completion, rename, symbols) and one-key runs
 through the JIT:

@@ -11,12 +11,12 @@
 
 </details>
 
-This page explains how to turn a Goose program into an executable, how to
+This page explains how to turn a bit lang program into an executable, how to
 use libraries that are not part of the compiler, and how to make such a
 library. The design behind this, and how the compiler implements it, are
 described in [design/packages.md](design/packages.md).
 
-With a Sunbit compiler that provides `bit init`, create a project and run it
+With a bit lang compiler that provides `bit init`, create a project and run it
 without fetching any dependencies:
 
 ```sh
@@ -27,7 +27,8 @@ bit run --locked --offline
 bit build --locked --offline -o hello
 ```
 
-The program prints `Hello, Sunbit!`. Commit `bit.project`, `main.goose` and
+New builds print `Hello, bit lang!`. Older Sunbit previews print
+`Hello, Sunbit!`. Commit `bit.project`, `main.goose` and
 `bit.lock` together. Run `bit init` without an argument to initialize the
 current directory. The directory name becomes the project name. An explicit
 target may be a new directory in an existing parent. Unrelated files such as
@@ -162,7 +163,7 @@ If `bit help test` lists optimization levels, run
 `bit test --native -O0 --locked --offline` to test without automatic inlining.
 Choose `-O0`, `-O1` or `-O2` with either backend. The last level on the command
 line applies to the application check and every selected test. These flags
-select the Sunbit optimizer level and leave the system C compiler's flags unchanged.
+select the bit lang optimizer level and leave the system C compiler's flags unchanged.
 
 If `bit help test` lists `--debug`, use `bit test --debug tests/arithmetic_test.goose`
 to enable the same runtime overflow, conversion and tag checks as `bit run --debug`.
@@ -198,9 +199,9 @@ look beside the test. Subdirectories can hold fixtures. Symlinked entries are
 skipped, and `tests/` itself must be a directory if present. A Unix test
 filename containing a literal backslash produces a discovery error.
 
-An assertion reports its Sunbit source file and line. Program output and
+An assertion reports its bit lang source file and line. Program output and
 diagnostics go to stderr. Per-entry results and the final counts go to stdout.
-Paths containing ASCII control characters appear as quoted Sunbit string
+Paths containing ASCII control characters appear as quoted bit lang string
 literals so that each result fits on one line. Pass the actual filename to
 rerun such a test. A write error on stdout fails the command.
 
@@ -301,7 +302,7 @@ code as well. An output error can leave an incomplete document.
 
 ### Selecting an application manifest
 
-In a Sunbit source checkout, `bit check`, `bit build` and `bit run` read
+In a bit lang source checkout, `bit check`, `bit build` and `bit run` read
 `bit.project` in the current directory when invoked without a source
 file. Each accepts `--project path/to/bit.project` from another directory.
 The shipped `examples/packidx/bit.project` selects this entry and path package.
@@ -400,7 +401,7 @@ The driver fetches index metadata and matches names locally. Neither command
 fetches package sources, runs package builds, reads the lock or edits a project.
 For API declarations and examples in a locked project, use `bit doc`.
 
-Try both lookup methods from the Sunbit checkout with a disposable local
+Try both lookup methods from the bit lang checkout with a disposable local
 index. The setup step also creates two already locked sample applications.
 
 ```sh
@@ -615,7 +616,7 @@ for the tested tool versions and rollback logs.
 
 #### Running the source checkout tests
 
-From the Sunbit source checkout, the following exercise creates a signed
+From the bit lang source checkout, the following exercise creates a signed
 index, an independent source repository and two read-only replicas of each.
 It uses local Git, OpenSSH with commit signing, Python and the native build
 toolchain. It creates temporary signing identities and deletes the sandbox
@@ -1325,7 +1326,7 @@ library's tests or test dependencies.
 ### Try the SQLite Git package
 
 Use a source build with `bit help doc`, Git, Python 3 and a C compiler.
-From the Sunbit root, choose a **new** output directory outside this checkout.
+From the bit lang root, choose a **new** output directory outside this checkout.
 Setup refuses existing directories and links. If a Git or compiler command
 fails, setup removes its unfinished directory so you can retry the same command.
 The script creates three local repositories. It copies only the library files
@@ -1368,7 +1369,7 @@ upgrade checks](design/sunbit-sqlite-scopes.md#sunb-66).
 ### Import and query logs offline
 
 The [logstore CLI](../examples/logstore/README.md) uses a separate
-[Sunbit library](../examples/logstore/store/bit.project) that depends on the SQLite
+[bit lang library](../examples/logstore/store/bit.project) that depends on the SQLite
 package above. Both paths appear in the application's manifest. Only
 `logstore` is a direct dependency in the lock. Keep the sibling
 `examples/blobput/sqlite` directory when copying the example.
@@ -1646,14 +1647,14 @@ drive letter or mount point. With the environment override unset, run
 these commands from a project that already has a lock.
 
 ```powershell
-bit cache dir --set 'E:\Sunbit 缓存'
+bit cache dir --set 'E:\bit lang 缓存'
 bit cache dir
 bit fetch --locked
 bit build --locked --offline
 ```
 
 ```sh
-bit cache dir --set "/Volumes/DevDisk/Sunbit cache"
+bit cache dir --set "/Volumes/DevDisk/bit lang cache"
 bit cache dir
 bit fetch --locked
 bit build --locked --offline
@@ -1687,7 +1688,7 @@ mounted and no environment override, starting from the default cache:
 
 ```sh
 old="${SUNBIT_HOME:-$HOME/.sunbit}"
-new="/Volumes/DevDisk/Sunbit cache"
+new="/Volumes/DevDisk/bit lang cache"
 bit cache dir --set "$new" &&
   cp -a "$old/pkg" "$new/" &&
   bit check --locked --offline &&

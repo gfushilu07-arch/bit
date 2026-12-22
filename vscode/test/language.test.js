@@ -7,6 +7,19 @@ const fs = require('node:fs');
 const { declarations, imports, importCandidates } = require('../src/language');
 const { argumentsFor, compilerPath, stdlibDirectories } = require('../src/config');
 
+test('bit lang keeps the installed extension and workspace identifiers', () => {
+    const manifest = require('../package.json');
+    const { languages, commands, debuggers, taskDefinitions } = manifest.contributes;
+    assert.equal(manifest.displayName, 'bit lang');
+    assert.equal(manifest.publisher + '.' + manifest.name, 'sunbit.sunbit-language');
+    const language = languages.find(item => item.id === 'goose');
+    assert.deepEqual(language.aliases, ['bit lang', 'Sunbit', 'Goose']);
+    assert.ok(language.extensions.includes('.goose'));
+    assert.ok(commands.some(item => item.command === 'sunbit.run' && item.category === 'bit lang'));
+    assert.ok(debuggers.some(item => item.type === 'sunbit'));
+    assert.ok(taskDefinitions.some(item => item.type === 'sunbit'));
+});
+
 test('outline ignores comments, strings, function types and local bindings', () => {
     const source = `/* fn hidden() { /* struct Hidden {} */ } */
 namespace image;

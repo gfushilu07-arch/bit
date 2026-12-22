@@ -1,4 +1,8 @@
-# Goose in other editors
+# bit lang in other editors
+
+Use `bit lsp` to start the language server. In the examples below,
+replace the executable `goose` with `bit` for bit lang. Keep the
+`goose` language ID, grammar and `.goose` file extension.
 
 The compiler is its own language server: `goose lsp` speaks the Language
 Server Protocol on stdin and stdout, so any editor with an LSP client can

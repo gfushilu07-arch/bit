@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Sunbit Extension",
+      "name": "Run bit lang Extension",
       "type": "extensionHost",
       "request": "launch",
       "args": [
@@ -12,7 +12,7 @@
       "preLaunchTask": "bundle"
     },
     {
-      "name": "Test Sunbit Extension",
+      "name": "Test bit lang Extension",
       "type": "extensionHost",
       "request": "launch",
       "args": [

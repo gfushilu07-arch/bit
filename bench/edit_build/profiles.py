@@ -54,7 +54,7 @@ def _validate(data):
             "target disagrees with recorded host")
     require(data["format"] == "native-profiles-1" and data["cache"] == CACHE, "invalid experiment")
     require(measure.digest(data["bit_sha256"]) and re.fullmatch(
-        r"Sunbit (\S+) \(Goose baseline [a-f0-9]{40}, build \1, runtime [a-f0-9]{12}\)", data["version"]),
+        r"(?:bit lang|Sunbit) (\S+) \(Goose baseline [a-f0-9]{40}, build \1, runtime [a-f0-9]{12}\)", data["version"]),
         "invalid bit identity")
     rounds = data["rounds"]
     rows = data["rows"]

@@ -1159,7 +1159,7 @@ inline void CodeGen::EmitExports() {
                    : returnslice ? string("const uint8_t *") : CT(sp->rets[0]);
         // A host header or -D can silently rename a wrapper. The ABI, the
         // generated header and the linker's roots must use the same name.
-        auto guard = cat("#ifdef ", sf->cname, "\n#error Sunbit export ", sf->cname,
+        auto guard = cat("#ifdef ", sf->cname, "\n#error bit lang export ", sf->cname,
                          " conflicts with a C macro\n#endif\n");
         Append(exportprotos, guard, ret, " ", sf->cname, "(", params, ");\n");
         if (!refusal) {

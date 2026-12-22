@@ -1,4 +1,4 @@
-"""Validate a Sunbit Git registry and optionally authorize a signed public submission."""
+"""Validate a bit lang Git registry and optionally authorize a signed public submission."""
 import argparse
 from contextlib import contextmanager
 import json

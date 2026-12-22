@@ -7,7 +7,7 @@ it was built in is not there (main.cpp's StdlibDirs, jit.h's JitLibPath,
 builtin.h's BuiltinSrcDir and BuiltinPackageLinkFile), so a release is one
 directory:
 
-  bit[.exe]            the Sunbit compiler, with the blessed packages compiled in
+  bit[.exe]            the bit lang compiler, with the blessed packages compiled in
   goose[.exe]          compatibility entry point for existing projects
   stdlib/              the standard library
   tcclib/              TinyCC's headers and support archive, for in-process runs
@@ -16,8 +16,8 @@ directory:
                        lib/ holding the static libraries a `bit build` of a
                        program using it links, and link-msvc.rsp and
                        link-cc.rsp naming them relative to themselves
-  examples/logq/, logq[.exe]  the JSON Lines tool and its Sunbit sources
-  examples/packidx/, packidx[.exe]  the Git index reader and its Sunbit package
+  examples/logq/, logq[.exe]  the JSON Lines tool and its bit lang sources
+  examples/packidx/, packidx[.exe]  the Git index reader and its bit lang package
   examples/{filescan,tcp-loopback,filecopy,countd,countctl}/  source for the asynchronous I/O examples
   examples/projtest/    offline multi-project test runner
   examples/tlsecho/     verified TLS path package, optional backend and echo client

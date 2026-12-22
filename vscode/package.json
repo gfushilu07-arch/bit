@@ -1,14 +1,14 @@
 {
   "name": "sunbit-language",
-  "displayName": "Sunbit Language",
-  "description": "Syntax highlighting, the Sunbit language server (diagnostics as you type, hover, go to definition, symbols, semantic highlighting, signature help) and tasks for Sunbit.",
-  "version": "0.1.1",
+  "displayName": "bit lang",
+  "description": "Syntax highlighting, the bit lang server (diagnostics as you type, hover, go to definition, symbols, semantic highlighting, signature help) and tasks for bit lang.",
+  "version": "0.1.2",
   "publisher": "sunbit",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/gfushilu07-arch/sunbit.git", "directory": "vscode" },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages", "Snippets"],
-  "keywords": ["sunbit", "goose"],
+  "keywords": ["bit lang", "sunbit", "goose"],
   "main": "./dist/extension.js",
   "activationEvents": ["onLanguage:goose", "onTaskType:sunbit", "onDebugResolve:sunbit", "onDebugInitialConfigurations", "onDebugDynamicConfigurations:sunbit"],
   "capabilities": {
@@ -17,7 +17,7 @@
       "description": "Syntax highlighting, snippets and the outline work in Restricted Mode. Running the compiler requires a trusted workspace.",
       "restrictedConfigurations": ["sunbit.compilerPath", "sunbit.entryFile", "sunbit.stdlibPath", "sunbit.runArguments"]
     },
-    "virtualWorkspaces": { "supported": false, "description": "Sunbit uses a compiler and source files on the extension host's filesystem." }
+    "virtualWorkspaces": { "supported": false, "description": "bit lang uses a compiler and source files on the extension host's filesystem." }
   },
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -35,7 +35,7 @@
     "vscode-textmate": "^9.2.0"
   },
   "contributes": {
-    "languages": [{ "id": "goose", "aliases": ["Sunbit", "Goose"], "icon": { "dark": "./fileicons/goose-light-icon.svg", "light": "./fileicons/goose-dark-icon.svg" }, "extensions": [".goose"], "configuration": "./language-configuration.json" }],
+    "languages": [{ "id": "goose", "aliases": ["bit lang", "Sunbit", "Goose"], "icon": { "dark": "./fileicons/goose-light-icon.svg", "light": "./fileicons/goose-dark-icon.svg" }, "extensions": [".goose"], "configuration": "./language-configuration.json" }],
     "grammars": [
       { "language": "goose", "scopeName": "source.sunbit", "path": "./syntaxes/goose.tmLanguage.json" },
       { "scopeName": "markdown.sunbit.codeblock", "path": "./syntaxes/goose.markdown.json", "injectTo": ["text.html.markdown"], "embeddedLanguages": { "meta.embedded.block.goose": "goose" } }
@@ -43,13 +43,13 @@
     "snippets": [{ "language": "goose", "path": "./snippets/goose.json" }],
     "breakpoints": [{ "language": "goose" }],
     "commands": [
-      { "command": "sunbit.debug", "title": "Debug Program with LLDB", "category": "Sunbit", "enablement": "editorLangId == goose && isWorkspaceTrusted" },
-      { "command": "sunbit.check", "title": "Check Program", "category": "Sunbit", "enablement": "editorLangId == goose && isWorkspaceTrusted" },
-      { "command": "sunbit.run", "title": "Run with JIT", "category": "Sunbit", "icon": "$(play)", "enablement": "editorLangId == goose && isWorkspaceTrusted" },
-      { "command": "sunbit.build", "title": "Build Executable", "category": "Sunbit", "enablement": "editorLangId == goose && isWorkspaceTrusted" },
-      { "command": "sunbit.generateC", "title": "Generate C", "category": "Sunbit", "enablement": "editorLangId == goose && isWorkspaceTrusted" },
-      { "command": "sunbit.showOutput", "title": "Show Compiler Output", "category": "Sunbit" },
-      { "command": "sunbit.restartServer", "title": "Restart Language Server", "category": "Sunbit", "enablement": "isWorkspaceTrusted" }
+      { "command": "sunbit.debug", "title": "Debug Program with LLDB", "category": "bit lang", "enablement": "editorLangId == goose && isWorkspaceTrusted" },
+      { "command": "sunbit.check", "title": "Check Program", "category": "bit lang", "enablement": "editorLangId == goose && isWorkspaceTrusted" },
+      { "command": "sunbit.run", "title": "Run with JIT", "category": "bit lang", "icon": "$(play)", "enablement": "editorLangId == goose && isWorkspaceTrusted" },
+      { "command": "sunbit.build", "title": "Build Executable", "category": "bit lang", "enablement": "editorLangId == goose && isWorkspaceTrusted" },
+      { "command": "sunbit.generateC", "title": "Generate C", "category": "bit lang", "enablement": "editorLangId == goose && isWorkspaceTrusted" },
+      { "command": "sunbit.showOutput", "title": "Show Compiler Output", "category": "bit lang" },
+      { "command": "sunbit.restartServer", "title": "Restart Language Server", "category": "bit lang", "enablement": "isWorkspaceTrusted" }
     ],
     "menus": {
       "editor/title": [{ "command": "sunbit.run", "when": "editorLangId == goose && isWorkspaceTrusted && sunbit.languageOwner", "group": "navigation" }]
@@ -61,7 +61,7 @@
     ],
     "debuggers": [{
       "type": "sunbit",
-      "label": "Sunbit",
+      "label": "bit lang",
       "languages": ["goose"],
       "configurationAttributes": {
         "launch": {
@@ -72,22 +72,22 @@
           }
         }
       },
-      "initialConfigurations": [{ "type": "sunbit", "request": "launch", "name": "Sunbit: Run with JIT", "noDebug": true }],
+      "initialConfigurations": [{ "type": "sunbit", "request": "launch", "name": "bit lang: Run with JIT", "noDebug": true }],
       "configurationSnippets": [{
-        "label": "Sunbit: Run with JIT",
-        "description": "Run Sunbit in a task terminal using the compiler's JIT (no debugger).",
-        "body": { "type": "sunbit", "request": "launch", "name": "Sunbit: Run with JIT", "noDebug": true }
+        "label": "bit lang: Run with JIT",
+        "description": "Run bit lang in a task terminal using the compiler's JIT (no debugger).",
+        "body": { "type": "sunbit", "request": "launch", "name": "bit lang: Run with JIT", "noDebug": true }
       }]
     }],
     "configuration": {
-      "title": "Sunbit",
+      "title": "bit lang",
       "properties": {
         "sunbit.compilerPath": { "type": "string", "default": "", "scope": "resource", "description": "Compiler executable or command on PATH. Empty searches for bit in the workspace root and build directories, then on PATH. Relative paths use the workspace folder. Supports ${workspaceFolder}." },
-        "sunbit.entryFile": { "type": "string", "default": "", "scope": "resource", "description": "Fallback entry for folders without a Sunbit project. Relative to the workspace folder. Empty selects the current source file. Supports ${workspaceFolder}." },
+        "sunbit.entryFile": { "type": "string", "default": "", "scope": "resource", "description": "Fallback entry for folders without a bit lang project. Relative to the workspace folder. Empty selects the current source file. Supports ${workspaceFolder}." },
         "sunbit.stdlibPath": { "type": "string", "default": "", "scope": "resource", "description": "Standard-library directory passed as --stdlib. Empty uses the compiler's default lookup (including GOOSE_STDLIB). Supports ${workspaceFolder}." },
         "sunbit.useLanguageServer": { "type": "boolean", "default": true, "scope": "window", "description": "Start the compiler's language server (bit lsp) for diagnostics as you type, hover, go to definition, symbols, semantic highlighting and signature help. A compiler without it, or this off, checks saved files instead (sunbit.checkOnSave)." },
-        "sunbit.checkOnSave": { "type": "boolean", "default": true, "scope": "resource", "description": "Without the language server: check saved Sunbit files on open and save. Checks wait until open Sunbit files in the same workspace folder are saved." },
-        "sunbit.useRunKeybindings": { "type": "boolean", "default": true, "description": "Run with JIT on Ctrl+Shift+B (Cmd+Shift+B on macOS), F5, and Ctrl+F5 while editing Sunbit. Disable to use VS Code's usual task/debug keybindings." },
+        "sunbit.checkOnSave": { "type": "boolean", "default": true, "scope": "resource", "description": "Without the language server: check saved bit lang files on open and save. Checks wait until open bit lang files in the same workspace folder are saved." },
+        "sunbit.useRunKeybindings": { "type": "boolean", "default": true, "description": "Run with JIT on Ctrl+Shift+B (Cmd+Shift+B on macOS), F5, and Ctrl+F5 while editing bit lang. Disable to use VS Code's usual task/debug keybindings." },
         "sunbit.checkTimeout": { "type": "number", "default": 15000, "minimum": 1000, "maximum": 300000, "scope": "resource", "description": "Maximum time in milliseconds for a background compiler check." },
         "sunbit.runArguments": { "type": "array", "items": { "type": "string" }, "default": [], "scope": "resource", "description": "Program arguments passed after -- by Run Program. Each item is one argument." }
       }
@@ -102,7 +102,7 @@
       }
     }],
     "problemMatchers": [{
-      "name": "sunbit", "owner": "sunbit-task", "source": "Sunbit", "fileLocation": ["autoDetect", "${workspaceFolder}"],
+      "name": "sunbit", "owner": "sunbit-task", "source": "bit lang", "fileLocation": ["autoDetect", "${workspaceFolder}"],
       "pattern": { "regexp": "^(.+?):(\\d+): (error|warning): (.*)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
     }],
     "configurationDefaults": { "[goose]": { "editor.tabSize": 4, "editor.insertSpaces": true } }

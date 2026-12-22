@@ -37,7 +37,7 @@ def run(args, root, restricted, coexist=False, disable_legacy=False):
         for package in packages:
             subprocess.run([args.code_cli, *isolated, "--install-extension", package], check=True, timeout=90)
         # VS Code requires a development extension to run its test entry point.
-        # Use an empty test driver so Sunbit itself loads from the installed VSIX.
+        # Use an empty test driver so bit lang itself loads from the installed VSIX.
         development = root / "test-driver"
         development.mkdir()
         (development / "package.json").write_text(json.dumps({
@@ -63,7 +63,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--code-cli", type=Path, help="VS Code CLI to install the packaged extension into each fresh profile")
     parser.add_argument("--legacy-vsix", type=Path, help="also verify coexistence with this aardappel.goose-language VSIX")
-    for flag, help_text in [("editor", "VS Code application executable"), ("bit", "Sunbit compiler"),
+    for flag, help_text in [("editor", "VS Code application executable"), ("bit", "bit lang compiler"),
                             ("lldb-dap", "LLVM debug adapter executable"),
                             ("lldb-extension", "LLVM LLDB DAP extension directory containing package.json")]:
         parser.add_argument("--" + flag, type=lambda value: Path(value).resolve(strict=True), required=True, help=help_text)

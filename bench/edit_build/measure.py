@@ -100,7 +100,7 @@ def unpack(archive, expected, folder, env):
     host.collect(env)
     require(identity["code"] == 0 and not identity["stderr"], identity)
     version = identity["stdout"].strip()
-    match = re.fullmatch(r"Sunbit (\S+) \(Goose baseline ([0-9a-f]{40}), build \1, runtime ([0-9a-f]{12})\)", version)
+    match = re.fullmatch(r"(?:bit lang|Sunbit) (\S+) \(Goose baseline ([0-9a-f]{40}), build \1, runtime ([0-9a-f]{12})\)", version)
     require(match and package.name == f"sunbit-{match[1]}-{target()}", f"unexpected toolchain: {version}")
     tools = runner.run([bit, "toolchain"], folder, env)
     host.collect(env)

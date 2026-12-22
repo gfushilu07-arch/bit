@@ -138,7 +138,7 @@ add_custom_target(bit ALL
     VERBATIM)
 set_property(DIRECTORY APPEND PROPERTY ADDITIONAL_CLEAN_FILES
              "$<TARGET_FILE_DIR:goose>/bit${CMAKE_EXECUTABLE_SUFFIX}")
-set(SUNBIT_VERSION "0.1.0" CACHE STRING "Sunbit version reported by bit")
+set(SUNBIT_VERSION "0.1.0" CACHE STRING "bit lang version reported by bit")
 set_property(SOURCE src/version.cpp APPEND PROPERTY COMPILE_DEFINITIONS
              "SUNBIT_VERSION=\"${SUNBIT_VERSION}\"")
 

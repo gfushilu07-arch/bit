@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install build dependencies, test, and package the Sunbit VS Code extension.
+"""Install build dependencies, test, and package the bit lang VS Code extension.
 
 Run from any directory: python path/to/vscode/build_vsix.py
 Requires Node.js and npm on PATH; Python needs no extra packages.

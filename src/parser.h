@@ -918,8 +918,8 @@ struct Parser {
         if (coroutine) {
             sf->isasync = lex.attr == "async";
             if (nested || sf->isextern || sf->isexport || sf->issimd || sf->isinline)
-                Error(sf->isasync ? "async fn requires a top-level Sunbit function body" :
-                                    "coro fn requires a top-level Sunbit function body");
+                Error(sf->isasync ? "async fn requires a top-level bit lang function body" :
+                                    "coro fn requires a top-level bit lang function body");
             lex.Next();
             if (sf->isasync && lex.tok == T_IDENT && lex.attr == "coro") { stream = true; lex.Next(); }
         }

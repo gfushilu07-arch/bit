@@ -219,7 +219,7 @@ def check_init(bit, work, env):
     output = run_process([bit, "run", *flags], cwd=project, env=env).stdout
     binary = work / ("hello" + EXE_SUFFIX)
     run_process([bit, "build", *flags, "-o", binary], cwd=project, env=env)
-    assert run_process([binary], cwd=work, env=env).stdout == output == b"Hello, Sunbit!\n"
+    assert run_process([binary], cwd=work, env=env).stdout == output == b"Hello, bit lang!\n"
     (project / "bit.lock").unlink()
     run_process([bit, "lock", "--offline"], cwd=project, env=env)
     assert (project / "bit.lock").read_bytes() == files["bit.lock"]

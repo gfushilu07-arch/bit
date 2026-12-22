@@ -89,6 +89,9 @@ const char *CompilerVersion();
 const char *SunbitVersion();
 const char *GooseBaseline();
 
+// Display name only. Keep project formats, cache paths and environment names stable.
+static constexpr char BitLanguage[] = "bit lang";
+
 string ExePath(const char *argv0);
 
 static bool FileExists(const string &path) {
@@ -987,7 +990,7 @@ R"(  --debug               Overflow, range and tag checks that name the source
                         line they fail on.
   -g, --debug-info      --debug, and the C built for a debugger: #line
                         directives, a debug map, -O0 unless an -O is given,
-                        and under goose run the Goose frames of a failure.
+                        and under @cmd@ run the @language@ frames of a failure.
 )";
 
 // The help on a command or topic, `goose help` or `goose --help`'s for ""
@@ -1308,7 +1311,7 @@ Options:
   --offline             Use only packages already available locally.
   --jit                 Run with TinyCC (the default).
   --native              Build and run with the system C compiler.
-  -O0, -O1, -O2         Set the Sunbit inlining level for the application check
+  -O0, -O1, -O2         Set the @language@ inlining level for the application check
                         and test entries. The last level wins (default -O2,
                         or -O0 with -g unless explicitly set).
   --debug               Enable runtime overflow, conversion and tag checks.
@@ -1515,7 +1518,7 @@ static string DriverText(string text) {
     substitute("@cacheenv@", sunbit_driver ? "  SUNBIT_CACHE_DIR  Override the saved cache directory with an absolute path.\n" : "");
     substitute("@home@", HomeVariable());
     substitute("@dir@", HomeDirectoryName());
-    substitute("@language@", sunbit_driver ? "Sunbit" : "Goose");
+    substitute("@language@", sunbit_driver ? BitLanguage : "Goose");
     return text;
 }
 
@@ -2048,7 +2051,7 @@ static int InitProject(int argc, char **argv) {
         else if (kind == Kind::TestedApp)
             write_new(lock.entry, "import logic;\n\nfn main() {\n    print(logic::add(19, 23));\n}\n");
         else
-            write_new(lock.entry, "fn main() {\n    print(\"Hello, Sunbit!\");\n}\n");
+            write_new(lock.entry, cat("fn main() {\n    print(\"Hello, ", BitLanguage, "!\");\n}\n"));
         // Claim the shared lock before creating the test directory. Publish
         // the manifest last so project commands see a complete project.
         write_new("bit.lock", lock.Encode());
@@ -2170,8 +2173,8 @@ int Main(int argc, char **argv) {
     }
     if (verb == "version") {
         if (sunbit_driver)
-            printf("Sunbit %s (Goose baseline %s, build %s, runtime %s)\n",
-                   SunbitVersion(), GooseBaseline(), CompilerVersion(), RuntimeVersion().c_str());
+            printf("%s %s (Goose baseline %s, build %s, runtime %s)\n",
+                   BitLanguage, SunbitVersion(), GooseBaseline(), CompilerVersion(), RuntimeVersion().c_str());
         else
             printf("goose %s (runtime %s)\n", CompilerVersion(), RuntimeVersion().c_str());
         return 0;
@@ -2497,7 +2500,7 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
     optional<FileLock> projectwriter;
     if (projectcommand && projectpath.empty() && files.empty() && !multitest) projectpath = "bit.project";
     if ((locked || !vendored.empty()) && projectpath.empty()) {
-        fprintf(stderr, "%s requires a Sunbit project\n", vendored.empty() ? "--locked" : "--vendored");
+        fprintf(stderr, "%s requires a %s project\n", vendored.empty() ? "--locked" : "--vendored", BitLanguage);
         return 1;
     }
     if (!watching && !projectpath.empty()) {

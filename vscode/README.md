@@ -1,11 +1,11 @@
-# Sunbit for Visual Studio Code
+# bit lang for Visual Studio Code
 
-An extension for the [Sunbit language](https://github.com/gfushilu07-arch/sunbit). With
+An extension for [bit lang](https://bit.mbu.ltd/). With
 a compiler that has `bit lsp`, the compiler itself is the language server:
 the extension starts it, and the server analyzes your programs as you type.
 With an older compiler, the extension checks saved files with `bit check`
 instead.
-Other editors can use the same server: [Sunbit in other editors](../docs/editors.md)
+Other editors can use the same server: [bit lang in other editors](../docs/editors.md)
 has the configuration for Neovim, Helix and Emacs.
 
 ## Features
@@ -29,7 +29,7 @@ has the configuration for Neovim, Helix and Emacs.
     instantiations, which a click lists, and **Run** above `main`, which
     runs that file with the JIT.
 
-  **Sunbit: Restart Language Server** restarts the server;
+  **bit lang: Restart Language Server** restarts the server;
   `sunbit.useLanguageServer` turns it off.
 
 - Syntax highlighting for `.goose` files, including nested block comments,
@@ -47,22 +47,22 @@ has the configuration for Neovim, Helix and Emacs.
   calls that made them. With an older compiler the extension reads the text
   output instead: lexer errors use the compiler's caret, type errors highlight
   the source line, and instantiation chains link to the calling line.
-  While a Sunbit file is open, a status bar item shows the last check: **Sunbit**
-  with a check mark, **Sunbit: N errors** (opens Problems), or **Sunbit: Check
+  While a bit lang file is open, a status bar item shows the last check: **bit lang**
+  with a check mark, **bit lang: N errors** (opens Problems), or **bit lang: Check
   Failed** when the check failed without a source location (compiler not found,
   timeout, or an unlocated message). A failure also adds a warning in Problems
   on the checked file with no text underlined, and clicking the item opens the
-  Sunbit output with the full compiler output. With the language server the
+  bit lang output with the full compiler output. With the language server the
   item counts the errors it reports. **Run** next to it runs the file with
   the JIT.
-- **Sunbit: Check Program**, **Sunbit: Run with JIT**, **Sunbit: Build
+- **bit lang: Check Program**, **bit lang: Run with JIT**, **bit lang: Build
   Executable** (`bit build`: an executable beside the source, linked with
-  the packages the program uses), **Sunbit: Generate C**, and
-  **Sunbit: Show Compiler Output** in the Command Palette. The editor's play
+  the packages the program uses), **bit lang: Generate C**, and
+  **bit lang: Show Compiler Output** in the Command Palette. The editor's play
   button and **Run** status-bar button run the program in a task terminal,
   with stdin and clickable errors.
-- **Ctrl+Shift+B**, **F5**, and **Ctrl+F5** run with JIT while editing Sunbit
-  (**Cmd+Shift+B** for build on macOS). **Sunbit: Run with JIT** is also available
+- **Ctrl+Shift+B**, **F5**, and **Ctrl+F5** run with JIT while editing bit lang
+  (**Cmd+Shift+B** for build on macOS). **bit lang: Run with JIT** is also available
   in VS Code's Run configuration picker.
 - Without the language server, a lexical scan provides top-level
   declarations in Outline, breadcrumbs and Go to Symbol (**Ctrl+Shift+O**).
@@ -82,6 +82,9 @@ member completion there offers every field and function.
 
 ## Install the prebuilt extension
 
+Version 0.1.2 displays **bit lang**. Earlier packages display **Sunbit**.
+Both versions use the same extension ID, settings and command IDs.
+
 The repository includes [sunbit-language.vsix](sunbit-language.vsix). Download it
 and select **Extensions: Install from VSIX...** in VS Code, or install from a
 checkout with:
@@ -91,16 +94,16 @@ code --install-extension vscode/sunbit-language.vsix
 ```
 
 No Python, Node.js, or npm is needed to install the prebuilt extension. Compiler
-checks and running programs still require the Sunbit compiler (see below).
+checks and running programs still require the bit lang compiler (see below).
 
 ## Migrate from the Goose extension
 
-The Sunbit package ID is `sunbit.sunbit-language`. Existing `.goose` files,
+The bit lang package ID is `sunbit.sunbit-language`. Existing `.goose` files,
 language-specific settings under `[goose]`, and Goose Markdown fences work
 as before. Fences can also use `sunbit`. Custom themes that match the root
 TextMate scope can change `source.goose` to `source.sunbit`.
 
-| Existing configuration | Sunbit configuration |
+| Existing configuration | bit lang configuration |
 | --- | --- |
 | `goose.compilerPath`, `goose.entryFile` and other `goose.*` settings | The corresponding `sunbit.*` keys. An explicitly configured new key wins, including false, an empty string or an empty list. Unmigrated keys are read from the old configuration. |
 | `"type": "goose"` in tasks.json or launch.json | `"type": "sunbit"` |
@@ -108,8 +111,8 @@ TextMate scope can change `source.goose` to `source.sunbit`.
 | `goose.run` and other command IDs in keybindings | `sunbit.run` and the corresponding `sunbit.*` command IDs |
 
 When both extensions are enabled in a window, Goose owns automatic language
-services and the default shortcuts. Explicit **Sunbit** commands and tasks
-remain available. To select Sunbit as the language server, choose **Disable
+services and the default shortcuts. Explicit **bit lang** commands and tasks
+remain available. To select bit lang as the language server, choose **Disable
 (Workspace)** for `aardappel.goose-language` in Extensions and reload the
 window. Other workspaces can keep using Goose.
 
@@ -131,7 +134,7 @@ extension updates so people can install without building locally. The
 extension version still comes from `package.json`.
 
 Open this `vscode/` directory in VS Code and press **F5** to launch an Extension
-Development Host with the parent Sunbit repository open; the launch runs the
+Development Host with the parent bit lang repository open; the launch runs the
 bundler first (`npm run bundle`, after an `npm install`).
 Packaging is local; the package is not published to the Marketplace.
 The extension is under the repository's [Apache License 2.0](../LICENSE); the
@@ -140,7 +143,7 @@ ships inside the package.
 
 ## Compiler setup
 
-Build Sunbit separately. By default the extension looks in the workspace folder
+Build bit lang separately. By default the extension looks in the workspace folder
 for `bit`, `build/Release/bit`, `build/Debug/bit`, and `build/bit` (with
 `.exe` on Windows), then uses `bit` on PATH. For another location, set
 `sunbit.compilerPath` to the executable, without shell quotes or arguments.
@@ -161,32 +164,32 @@ program while editing any of its modules. For example:
 
 Paths are relative to the containing workspace folder, or the source directory
 when no folder is open. Settings can be configured per folder in a multi-root
-workspace. `sunbit.stdlibPath` supplies `--stdlib`; leave it empty to use Sunbit's
+workspace. `sunbit.stdlibPath` supplies `--stdlib`; leave it empty to use bit lang's
 usual lookup, including `GOOSE_STDLIB` and directories near the executable.
 
 The language server is started once per window. It uses the compiler and
 standard library of the first workspace folder (or of the open file, if
 there is no folder). With `bit`, each workspace folder with a root
 `bit.project` uses that project and its lock. Other folders can select a
-program with `sunbit.entryFile`. A Sunbit file that no entry file imports is analyzed on its own, as
+program with `sunbit.entryFile`. A bit lang file that no entry file imports is analyzed on its own, as
 `bit check` would analyze it. The extension asks the compiler whether it
 provides a language server (`bit lsp --probe`) at activation and whenever
-the Sunbit settings, the folders or the workspace's trust change, and
+the bit lang settings, the folders or the workspace's trust change, and
 otherwise falls back to the checks described below. The server's output is
-in the Sunbit output channel. The server does not fetch packages: an
-unfetched package is an error at its import, which **Sunbit: Check Program**
+in the bit lang output channel. The server does not fetch packages: an
+unfetched package is an error at its import, which **bit lang: Check Program**
 (with the language server, this runs `bit check` in a terminal) or
 `bit fetch` resolves.
 
 Without the language server, checks use `bit check --diagnostics json` and never run the program or
 generate C. A compiler that rejects the flag is checked with plain `bit check`
 from then on, until it is rebuilt, and its text output is parsed instead; the
-Sunbit output channel shows the compiler's text either way. Checks run on
-saved files, wait while any open Sunbit file in the same folder has unsaved
+bit lang output channel shows the compiler's text either way. Checks run on
+saved files, wait while any open bit lang file in the same folder has unsaved
 changes, and keep the last result, marked stale, until the next check completes.
-Changing Sunbit settings or workspace folders, or closing the files that use an
+Changing bit lang settings or workspace folders, or closing the files that use an
 entry file, clears its results instead.
-Explicit commands save edited Sunbit files, manifests and locks in the same folder first. The compiler
+Explicit commands save edited bit lang files, manifests and locks in the same folder first. The compiler
 currently stops at the first error and typechecks instantiated functions; the
 extension preserves those limitations. Configuring the entry file is particularly
 useful for libraries.
@@ -200,15 +203,15 @@ highlighting, snippets and the outline remain available.
 ## Tasks
 
 JIT Run is the extension's build task. **Ctrl+Shift+B** runs it directly while
-editing a Sunbit file; Check, Build Executable and Generate C remain explicit
+editing a bit lang file; Check, Build Executable and Generate C remain explicit
 commands under **Tasks: Run Task** and in the Command Palette. The editor and status-bar play
 buttons use the same JIT command. Check-on-save still only checks the program.
 
-The Sunbit shortcuts take precedence while a Sunbit editor has focus. To use
+The bit lang shortcuts take precedence while a bit lang editor has focus. To use
 your existing VS Code build/debug shortcuts instead, set
 `"sunbit.useRunKeybindings": false`. Existing `tasks.json` group/default choices
 are preserved. Buttons contributed by other extensions, such as CMake Tools,
-still control their own build systems; use the **Run** button for Sunbit.
+still control their own build systems; use the **Run** button for bit lang.
 
 **Tasks: Run Task** offers checks, builds and JIT runs for each workspace project,
 including when a dependency module is open or the editor has closed. For an
@@ -217,7 +220,7 @@ task in **Tasks: Run Task**. Generate C
 uses a source file.
 
 For a trusted workspace folder with a `bit.project`, choose **Tasks: Run Test
-Task** and select **Sunbit: Run Project Tests**. It runs `bit test` against
+Task** and select **bit lang: Run Project Tests**. It runs `bit test` against
 that folder's lock. The default backend is JIT. To run one test with the
 system C compiler, use the following task in `.vscode/tasks.json` with a
 compiler that supports test file arguments.
@@ -246,7 +249,7 @@ For a persistent task, add this to your project's `.vscode/tasks.json`:
   "tasks": [
     {
       "type": "sunbit",
-      "label": "Run Sunbit with JIT",
+      "label": "Run bit lang with JIT",
       "action": "run",
       "file": "main.goose",
       "group": { "kind": "build", "isDefault": true },
@@ -265,16 +268,16 @@ For a persistent task, add this to your project's `.vscode/tasks.json`:
 
 With `bit`, omitting `file` selects the task folder’s `bit.project` and existing
 `bit.lock`. A missing or stale lock produces the usual CLI error. Outside a
-project the default is `sunbit.entryFile` or the active Sunbit document. An
+project the default is `sunbit.entryFile` or the active bit lang document. An
 explicit `file` on a check, run or build task selects standalone mode and supports `${file}` and `${workspaceFolder}`. `output` defaults to the entry file with a
 `.c` suffix. Tasks use process arguments directly, including paths with spaces.
 Use VS Code's task save behavior to save edited files before running custom tasks.
 
 ## Run configurations
 
-Select **Sunbit: Run with JIT** in the Run and Debug configuration picker to use
+Select **bit lang: Run with JIT** in the Run and Debug configuration picker to use
 VS Code's native Run controls. This launches the same terminal task with the
-selected folder’s project, configured entry or active Sunbit file. An optional `.vscode/launch.json`
+selected folder’s project, configured entry or active bit lang file. An optional `.vscode/launch.json`
 configuration can choose a specific program:
 
 ```json
@@ -283,7 +286,7 @@ configuration can choose a specific program:
   "configurations": [{
     "type": "sunbit",
     "request": "launch",
-    "name": "Sunbit: Run with JIT",
+    "name": "bit lang: Run with JIT",
     "program": "${workspaceFolder}/main.goose",
     "noDebug": true
   }]
@@ -296,12 +299,12 @@ button. Program arguments still come from `sunbit.runArguments`.
 
 For native source breakpoints, install the LLVM **LLDB DAP** extension and
 point its `lldb-dap.executable-path` setting at the LLVM adapter if needed.
-Set a breakpoint in a dependency and choose **Sunbit: Debug Program with LLDB**
+Set a breakpoint in a dependency and choose **bit lang: Debug Program with LLDB**
 from the Command Palette. The extension runs `bit build -g` with the same
 project and lock, then launches the resulting executable with that folder as
 its working directory and `sunbit.runArguments` as its arguments. Each
 session uses its own temporary executable, removed when the session ends.
-You can also choose **Sunbit: Debug Program with LLDB** in the Run and Debug
+You can also choose **bit lang: Debug Program with LLDB** in the Run and Debug
 picker. A folder-scoped launch uses that project even while viewing a shared
 source outside the workspace. In `launch.json` use `"type": "sunbit"`,
 `"request": "launch"`, and `"mode": "native"`; add `"program"` to select a
@@ -317,13 +320,13 @@ task arguments, cancellation, and handling of stale results. Language-server
 tests cover probing and setup, then use the real protocol to check diagnostics
 after text changes and a hover response.
 
-Compiler integration tests run when a Sunbit build exists in the parent
+Compiler integration tests run when a bit lang build exists in the parent
 repository. Set `GOOSE_TEST_COMPILER` to test another executable. A missing
 compiler is reported as a skip. So are JSON tests with a compiler that lacks the
 flag, and server tests with one that lacks the verb.
 
 For the editor integration suite, create an empty directory
-`build/goose-extension-fixture` in the parent repository, then select **Test Sunbit
+`build/goose-extension-fixture` in the parent repository, then select **Test bit lang
 Extension** in this directory's Run and Debug menu. This suite writes fixtures
 and settings only in that disposable directory. With the language server off,
 it exercises activation, real compiler diagnostics, related error locations,
@@ -338,7 +341,7 @@ To test the installed package, supply the VS Code application executable and
 its CLI, the native LLDB adapter and the LLVM extension directory containing
 `package.json`. The runner uses temporary profiles and extension directories.
 The archived Goose VSIX below exercises both choices of language server with
-the two packages installed. Omit `--legacy-vsix` to test Sunbit alone.
+the two packages installed. Omit `--legacy-vsix` to test bit lang alone.
 
 ```sh
 python3 vscode/build_vsix.py

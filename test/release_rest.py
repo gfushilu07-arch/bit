@@ -9,6 +9,7 @@ import sys
 
 from logstored_service import serving
 from projtest_cli import check_report_json
+from release_project import release_language
 from release_target import check_release_target, standalone_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +32,7 @@ def runtime_id(root):
 
 def identities(version, identity, compatibility, root=ROOT):
     abi = runtime_id(root)
-    expected = f"Sunbit {version} (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build {version}, runtime {abi})"
+    expected = f"{release_language(version)} {version} (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build {version}, runtime {abi})"
     if identity != expected or compatibility != f"goose {version} (runtime {abi})":
         raise ValueError(f"compiler or runtime mismatch: expected {expected}, got {identity} / {compatibility}")
 

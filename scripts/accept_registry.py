@@ -1,4 +1,4 @@
-"""Review a signed Sunbit index bundle. Only --apply OID may advance main."""
+"""Review a signed bit lang index bundle. Only --apply OID may advance main."""
 import argparse
 import json
 import os

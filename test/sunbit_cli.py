@@ -179,21 +179,26 @@ def check(bin_dir, root, *, unpacked):
         return proc.stdout
 
     version = run([bit, "version"])
-    assert version.startswith("Sunbit ") and "Goose baseline 052dc6ff" in version, version
+    assert version.startswith("bit lang ") and "Goose baseline 052dc6ff" in version, version
     assert run([bit, "--version"]) == version
     assert run([goose, "version"]).startswith("goose ")
     for command, variable, default in ((bit, "SUNBIT_HOME", ".sunbit"), (goose, "GOOSE_HOME", ".goose")):
         help_text = run([command, "help"])
         assert f"usage: {command.stem} " in help_text and variable in help_text, help_text
         assert f"~/{default}" in help_text and "file.goose" in help_text
+        language = "bit lang" if command == bit else "Goose"
+        assert f"Rewrite {language} files" in help_text, help_text
         run_help = run([command, "help", "run"])
         build_help = run([command, "help", "build"])
         for name in ("dev-fast", "small"):
             assert f"--profile {name}" in build_help, build_help
         assert "--profile" not in run_help
+        assert f"under {command.stem} run the {language} frames" in run_help, run_help
         assert "without an external C compiler" in run_help, run_help
         assert f"Use {command.stem} build for C initialization hooks" in run_help, run_help
-        assert run([command, "help", "--man"]).startswith(f".TH {command.stem.upper()} 1")
+        manual = run([command, "help", "--man"])
+        assert manual.startswith(f".TH {command.stem.upper()} 1") and f"{language} Manual" in manual
+        assert "@language@" not in manual and "Sunbit" not in manual
         assert Path(json.loads(run([command, "toolchain", "--json"]))["home"]) == Path(env[variable])
         fallback = {**env, "HOME": str(profile), "USERPROFILE": str(profile)}
         del fallback[variable]
@@ -247,4 +252,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with TemporaryDirectory(prefix="sunbit cli ") as temp:
         check(args.bin_dir.resolve(), Path(temp), unpacked=args.unpacked)
-    print("Sunbit CLI checks passed")
+    print("bit lang CLI checks passed")

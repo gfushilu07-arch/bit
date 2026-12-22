@@ -195,7 +195,7 @@ def main():
         if previous:
             def version(tool):
                 result = run([tool, "version"], cwd=work, env=installer.environment(work / "identity"))
-                match = re.match(rb"Sunbit (\S+) \(", result.stdout)
+                match = re.match(rb"(?:bit lang|Sunbit) (\S+) \(", result.stdout)
                 if not match or result.stderr:
                     raise ValueError(f"unexpected compiler identity: {result}")
                 return match[1]

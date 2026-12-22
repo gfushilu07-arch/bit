@@ -16,6 +16,19 @@ import zipfile
 from release_target import RELEASE_TARGETS, check_executable, check_release_target, standalone_environment
 
 
+def release_language(version):
+    # These pre-rename downloads retain their original banner and init template.
+    # New candidates, even when later promoted to rollback, must use the current name.
+    legacy = {
+        "snapshot-039c79b", "snapshot-10d9ee0", "snapshot-54c07c9", "snapshot-6196c60",
+        "snapshot-69be123", "snapshot-765ef8d", "snapshot-80ce965", "snapshot-949caaa",
+        "snapshot-97d00b2", "snapshot-9e1eecd", "snapshot-a301346", "snapshot-a697ef0",
+        "snapshot-b1050d5", "snapshot-bf7427e", "snapshot-c234588", "snapshot-cad2e06",
+        "snapshot-ce39be6", "snapshot-da4dbf1", "snapshot-ea3d704", "snapshot-f88c51a",
+    }
+    return "Sunbit" if version in legacy else "bit lang"
+
+
 def archive_name(version, target):
     ext = ".zip" if target == "windows-x64" else ".tar.gz"
     return f"sunbit-{version}-{target}{ext}"
@@ -311,8 +324,9 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     if target == "windows-x64":
         env["GOOSE_CC"] = "msvc"
     identity = run([bit, "version"], work, env).stdout.decode().strip()
-    if not identity.startswith(f"Sunbit {version} ("):
-        raise ValueError(f"expected Sunbit {version}, got {identity}")
+    language = release_language(version)
+    if not identity.startswith(f"{language} {version} ("):
+        raise ValueError(f"expected {language} {version}, got {identity}")
     print(identity, flush=True)
     previous_bit = None
     previous_version = None
@@ -325,7 +339,8 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
         previous_bit = old / bit.name
         check_release_target(previous_bit, target)
         previous_id = run([previous_bit, "version"], work, env)
-        if not previous_id.stdout.startswith(f"Sunbit {previous_version} (".encode("ascii")) or previous_id.stderr:
+        prefix = f"{release_language(previous_version)} {previous_version} (".encode("ascii")
+        if not previous_id.stdout.startswith(prefix) or previous_id.stderr:
             raise ValueError(f"unexpected rollback compiler: {previous_id}")
         check_upgrade(bit, work / "roundtrip", old / "examples", target, env,
                       previous_bit=previous_bit, source_version=previous_version)
@@ -401,7 +416,8 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     flags = ["--locked", "--offline"]
     run([bit, "check", *flags], project, env)
     hello = run([bit, "run", *flags], project, env)
-    if hello.stdout.splitlines() != [b"Hello, Sunbit!"]:
+    greeting = f"Hello, {language}!"
+    if hello.stdout.splitlines() != [greeting.encode("ascii")]:
         raise ValueError(f"unexpected new project output: {hello.stdout!r}")
 
     tests = project / "tests"
@@ -412,7 +428,7 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     section = re.split(r"^#{1,3} ", section, maxsplit=1, flags=re.MULTILINE)[0]
     example = re.search(r"^```goose\n(.+?)^```[ \t]*$", section, re.MULTILINE | re.DOTALL)
     if not example:
-        raise ValueError("docs/packages.md: missing Sunbit example under 'Testing an application'")
+        raise ValueError("docs/packages.md: missing code example under 'Testing an application'")
     # The last candidate before file selection remains replayable with its original contract.
     selection = version != "snapshot-b1050d5"
     paths = ["tests/arithmetic_test.goose"]
@@ -448,7 +464,7 @@ def exercise(package, work, assets, target, version, digests, require_threaded_j
     check_release_target(hello_app, target)
     if lock.read_bytes() != original:
         raise ValueError("project lock changed during check, run, test or build")
-    print("New project: Hello, Sunbit!; documented test passed on JIT and native", flush=True)
+    print(f"New project: {greeting}; documented test passed on JIT and native", flush=True)
 
     source = package / "examples/sumcheck"
     original_lock = (source / "bit.lock").read_bytes()
