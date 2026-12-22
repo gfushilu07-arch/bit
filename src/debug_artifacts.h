@@ -62,19 +62,26 @@ struct DebugArtifacts {
             throw Failure { "unsupported_source_path" };
     }
 
+    // Removing "link/.." can select a different test root even when
+    // both roots share a hard-linked manifest. Recheck the caller's
+    // spelling at every handoff in case the link was redirected.
+    void CheckProjectPath() const {
+        if (request.project.empty()) return;
+        auto raw = filesystem::absolute(request.project);
+        if (raw == raw.lexically_normal()) return;
+        error_code ec;
+        if (!filesystem::equivalent(raw.parent_path(), filesystem::path(project).parent_path(), ec) ||
+            !filesystem::equivalent(raw, project, ec))
+            throw Failure { "unsupported_source_path" };
+    }
+
     // Capture these before parsing either root. Negative lookups can also
     // change the meaning of an import without changing any existing file.
     ProjectManifest Open() {
         PinDriverHome();
         project = ProjectManifestPath(request.project);
         CheckPath(project);
-        if (!request.project.empty()) {
-            error_code ec;
-            auto raw = filesystem::absolute(request.project);
-            if (raw != raw.lexically_normal() &&
-                (!filesystem::equivalent(raw, project, ec) || ec))
-                throw Failure { "unsupported_source_path" };
-        }
+        CheckProjectPath();
         cache = CacheDir();
         CheckPath(cache);
         inputs.Track(ProjectEditJournal(project), false);
@@ -169,6 +176,7 @@ struct DebugArtifacts {
     // publish observations for source text that has since been replaced.
     void VerifyGeneration() const {
         try {
+            CheckProjectPath();
             auto location = ResolveCache();
             if (location.dir != cache || location.source != SelectedCache().source)
                 throw Failure { "stale_source" };

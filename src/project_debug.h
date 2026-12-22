@@ -23,19 +23,33 @@ inline DebugBackend HostDebugger() {
 // The test-only handoff must keep its ordinary stdin/stdout checkpoint pipe.
 static FILE *OpenDebugOutput();
 
+// Only after the debugger, compiler and artifact cleanup have finished.
+// A client may keep its pipe open but stop reading either stream. Do not
+// change the caller's shared descriptor flags or flush a blocked stream
+// a second time during process exit.
+inline int FinishDebugReport(DebugReport report, FILE *output = stdout) {
+    try {
+        auto result = async(launch::async, [&] { return WriteDebugReport(std::move(report), output); });
+        if (result.wait_for(chrono::seconds(1)) != future_status::ready) _Exit(1);
+        return result.get();
+    } catch (const system_error &) {
+        return 1;
+    }
+}
+
 inline int RunProjectDebug(const vector<string> &args, const function<int(DebugArtifacts &)> &build,
                            DebugBackend backend, void (*probe)(const DebugArtifacts &) = nullptr) {
     SetBinaryStdio();
     // Also ignore SIGPIPE for reports rejected before a build starts.
     bool interrupts = InstallWatchInterrupt();
     DebugReport report;
-    if (!ParseDebugRequest(args, report)) return WriteDebugReport(report);
+    if (!ParseDebugRequest(args, report)) return FinishDebugReport(std::move(report));
     unique_ptr<FILE, decltype(&fclose)> stream(nullptr, fclose);
     if (!probe && HostDebugger() != DebugBackend::Unavailable) {
         stream.reset(OpenDebugOutput());
         if (!stream) {
             report.outcome = "protocol_error";
-            return WriteDebugReport(report);
+            return FinishDebugReport(std::move(report));
         }
     }
     auto output = stream ? stream.get() : stdout;
@@ -94,7 +108,7 @@ inline int RunProjectDebug(const vector<string> &args, const function<int(DebugA
     artifacts.Cleanup();
     if (cleanup_unknown) report.cleanup = "unconfirmed";
     report.elapsed_ms = chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - artifacts.start).count();
-    return WriteDebugReport(std::move(report), output);
+    return FinishDebugReport(std::move(report), output);
 }
 
 }  // namespace goose

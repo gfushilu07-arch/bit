@@ -206,8 +206,8 @@ def check(bit, work, env):
         shutil.rmtree(moved)
         shutil.rmtree(d)
 
-    def check_one(stage, change=None, embedded=None):
-        with session(command(bit, ENTRY + ":6"), app, env) as p:
+    def check_one(stage, change=None, embedded=None, options=()):
+        with session([*command(bit, ENTRY + ":6"), *options], app, env) as p:
             directory = ready(p, app, cache, app / ENTRY, inputs, embedded=embedded)
             finish(p, directory, stage, change)
 
@@ -324,7 +324,23 @@ def path_checks(app, work, args, reject, check_one):
     shutil.copytree(app, sibling)
     (sibling / "dir").mkdir()
     (app / "alias").symlink_to(sibling / "dir")
-    reject([*args, "--project", app / "alias/../bit.project"], "unsupported_source_path")
+    options = ["--project", app / "alias/../bit.project"]
+    reject([*args, *options], "unsupported_source_path")
+    # Identical manifest inodes do not imply identical test roots.
+    (sibling / "bit.project").unlink()
+    os.link(app / "bit.project", sibling / "bit.project")
+    reject([*args, *options], "unsupported_source_path")
+
+    def redirect(target):
+        (app / "alias").unlink()
+        (app / "alias").symlink_to(target)
+
+    # An initially unambiguous spelling must still identify this project
+    # at handoff, after a stop, and when publishing the observation.
+    redirect(app / "tests")
+    check_one(None, options=options)
+    check_one("report", lambda _: redirect(sibling / "dir"), options=options)
+    (app / "alias").unlink()
 
     main = app / "main.goose"
     first = main.rename(app / "original.goose")

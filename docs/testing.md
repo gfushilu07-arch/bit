@@ -651,7 +651,10 @@ rejected options, an unavailable debugger and format 1 reports. CI uses
 uses a scripted MI peer with a real native build to reject a launch or
 disconnect after the program starts. It checks the number of launch
 attempts and verifies cleanup. No GDB installation is needed for this
-part. Windows checks the unsupported backend response.
+part. Windows checks the unsupported backend response. POSIX checks
+both an early disconnect and a reader that keeps a full pipe open.
+The artifact tests also redirect a manifest path across two directories
+sharing one hard-linked manifest, before building and after handoff.
 
 Use `--require-debugger` for a real [Apple LLDB](#verify-the-lldb-dap-adapter)
 or [Linux GDB](#verify-the-gdb-mi2-adapter) run. Without either switch,

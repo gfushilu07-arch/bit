@@ -9,6 +9,24 @@ from debug_artifacts import ENTRY, require
 from debug_validate import validate_report
 
 
+def check_stalled_output(bit, work, env, args):
+    # Keep the reader alive, but never drain it. Bit must finish even
+    # when the pipe was already full before this request started.
+    r, w = os.pipe()
+    with os.fdopen(r, "rb"), os.fdopen(w, "wb") as stream:
+        os.set_blocking(w, False)
+        while True:
+            try:
+                os.write(w, b"x" * 512)
+            except BlockingIOError:
+                break
+        os.set_blocking(w, True)
+        for flags in ([], ["--json=1"], ["--json=1", *args]):
+            p = subprocess.run([bit, "debug", *flags], cwd=work, env=env,
+                               stdout=stream, stderr=stream, timeout=5)
+            require(p.returncode == 1 and os.get_blocking(w), (flags, p.returncode))
+
+
 def check_interface(bit, work):
     env = dict(os.environ, SUNBIT_HOME=str(work / "cache"), PATH=str(work / "missing-tools"),
                DEVELOPER_DIR=str(work / "no-xcode"))
@@ -52,6 +70,7 @@ def check_interface(bit, work):
             p = subprocess.run([bit, "debug", "--json=1"], cwd=work, env=env,
                                stdout=stream, stderr=subprocess.PIPE, timeout=10)
         require(p.returncode == 1 and not p.stderr, p)
+        check_stalled_output(bit, work, env, args)
     # Missing GDB, unavailable Xcode, or Windows. Do not even read a project.
     p = run("debug", "--json=1", *args)
     require(p.returncode == 2 and not p.stderr, p)

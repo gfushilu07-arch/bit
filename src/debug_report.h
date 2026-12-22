@@ -514,7 +514,7 @@ inline int DebugExitCode(const DebugReport &r) {
 inline int WriteDebugReport(DebugReport r, FILE *stream = stdout) {
     string bytes;
     auto code = debug_detail::Prepare(r, bytes);
-    if (!r.json) fputs("debug requires --json=1\n", stderr);
+    if (!r.json && (fputs("debug requires --json=1\n", stderr) == EOF || fflush(stderr))) return 1;
     if (bytes.empty()) return code;
     if (bytes.size() > DebugByteLimit || fwrite(bytes.data(), 1, bytes.size(), stream) != bytes.size() ||
         fflush(stream) || ferror(stream)) return 1;

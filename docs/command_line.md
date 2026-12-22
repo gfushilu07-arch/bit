@@ -80,7 +80,9 @@ Run in a trusted application project or select its manifest with
 `-g -O0` build, with locked and offline dependency resolution even when
 the two flags are omitted. Test code can still access host resources.
 Use Apple LLDB DAP on macOS or GDB MI2 on Linux. The driver selects
-one backend and never retries with another.
+one backend and never retries with another. A manifest path containing
+`..` must still point to the same project directory and manifest after
+normalization. Redirecting it during a session invalidates the snapshot.
 
 | Option | Meaning |
 | --- | --- |
@@ -98,7 +100,10 @@ for an example and platform requirements.
 diagnostic on stderr and leaves stdout empty. With format 1, read one
 [JSON report](design/sunbit-debug-v1.schema.json) from stdout, including
 on request errors. Stderr stays empty. Check both the report and the
-command status. Reject missing or malformed output. Reports are limited
+command status. Drain both streams while the command runs. After cleanup,
+the driver allows one additional second for final output. A stalled
+write exits 1 and may leave no report or a partial one. Reject missing
+or malformed output. Reports are limited
 to 16384 bytes including the newline. Check `truncated` and `omitted`
 before relying on the absence of a frame, variable or change.
 
