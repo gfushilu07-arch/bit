@@ -511,44 +511,60 @@ filesystem::file_type ReadWatchFile(const string &path, bool follow, optional<st
     return Type::regular;
 }
 
+thread_local const ProcessBudget *ProcessBudget::current = nullptr;
+
 FileLock::FileLock(const string &path, const string &waiting, ProcessDeadline deadline) {
+    auto budget = ProcessBudget::Current();
+    if (budget) {
+        budget->Check();
+        deadline = min(deadline, budget->deadline);
+    }
+    auto retry = [&] {
+        bool again = WaitForRetry(deadline);
+        if (budget) budget->Check();
+        return again;
+    };
     ProgressStep step(waiting);
-    bool timed = deadline != ProcessDeadline::max();
+    bool timed = budget || deadline != ProcessDeadline::max();
     #ifdef _WIN32
         auto h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
                              FILE_ATTRIBUTE_NORMAL, nullptr);
         auto error = h == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
         if (h != INVALID_HANDLE_VALUE) {
+            unique_ptr<void, decltype(&CloseHandle)> guard(h, &CloseHandle);
             OVERLAPPED offset = {};
             auto flags = LOCKFILE_EXCLUSIVE_LOCK | (timed ? LOCKFILE_FAIL_IMMEDIATELY : 0);
             do {
                 if (LockFileEx(h, flags, 0, 1, 0, &offset)) {
-                    handle = reinterpret_cast<intptr_t>(h);
+                    if (budget) budget->Check();
+                    handle = reinterpret_cast<intptr_t>(guard.release());
                     return;
                 }
                 error = GetLastError();
                 if (!timed || error != ERROR_LOCK_VIOLATION) break;
-            } while (WaitForRetry(deadline));
-            CloseHandle(h);
+            } while (retry());
             if (timed && error == ERROR_LOCK_VIOLATION) return;
         }
         throw CompileError { cat("cannot lock ", path, " (Windows error ", (unsigned)error, ")") };
     #else
         auto fd = open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0666);
         if (fd >= 0) {
+            auto close_fd = [](int *p) { close(*p); };
+            unique_ptr<int, decltype(close_fd)> guard(&fd, close_fd);
             for (;;) {
                 if (flock(fd, LOCK_EX | (timed ? LOCK_NB : 0)) == 0) {
+                    if (budget) budget->Check();
+                    guard.release();
                     handle = fd;
                     return;
                 }
                 auto error = errno;
                 if (error == EINTR || (timed && error == EWOULDBLOCK)) {
-                    if (!timed || WaitForRetry(deadline)) continue;
-                    close(fd);
+                    if (!timed || retry()) continue;
                     return;
                 }
-                close(fd);
+                guard.reset();
                 errno = error;
                 break;
             }

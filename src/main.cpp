@@ -2543,6 +2543,8 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
     if (artifacts) snapshot = [&](const string &path) { return inputs->Track(path); };
     if (watching) snapshot = [&](const string &path) { return watch.inputs.Lookup(path); };
     auto compile = [&]() -> int {
+        optional<ProcessBudget> budget;
+        if (artifacts) budget.emplace(artifacts->deadline, watch_interrupted);
         if (tokens && projectpath.empty()) {
             DumpTokens(filename);
             return 0;
@@ -2981,6 +2983,8 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
     #include <io.h>
     #include <fcntl.h>
 #else
+    #include <fcntl.h>
+    #include <sys/stat.h>
     #include <poll.h>
     #include <pthread.h>
     #include <signal.h>
@@ -2991,6 +2995,44 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
 #endif
 
 namespace goose {
+
+bool ArtifactDirectory::Open(const string &path) {
+#ifdef _WIN32
+    auto h = CreateFileW(filesystem::path(path).c_str(), FILE_READ_ATTRIBUTES,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    handle = reinterpret_cast<intptr_t>(h);
+#else
+    handle = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+#endif
+    return handle != -1;
+}
+
+bool ArtifactDirectory::Owns(const string &path) const {
+    if (handle == -1) return false;
+#ifdef _WIN32
+    ArtifactDirectory current;
+    BY_HANDLE_FILE_INFORMATION original {}, now {};
+    return current.Open(path) && GetFileInformationByHandle(reinterpret_cast<HANDLE>(handle), &original) &&
+           GetFileInformationByHandle(reinterpret_cast<HANDLE>(current.handle), &now) &&
+           (now.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(now.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+           original.dwVolumeSerialNumber == now.dwVolumeSerialNumber &&
+           original.nFileIndexHigh == now.nFileIndexHigh && original.nFileIndexLow == now.nFileIndexLow;
+#else
+    struct stat original {}, now {};
+    return !fstat(handle, &original) && !lstat(path.c_str(), &now) && S_ISDIR(now.st_mode) &&
+           original.st_dev == now.st_dev && original.st_ino == now.st_ino;
+#endif
+}
+
+ArtifactDirectory::~ArtifactDirectory() {
+    if (handle == -1) return;
+#ifdef _WIN32
+    CloseHandle(reinterpret_cast<HANDLE>(handle));
+#else
+    close(handle);
+#endif
+}
 
 // The internal probe accepts a few fixed tokens on a pipe. Never leave
 // its private outputs behind because a test stopped halfway through a token.

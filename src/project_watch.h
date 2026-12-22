@@ -14,6 +14,7 @@ struct ProjectInputs {
         filesystem::file_type type;
         optional<string> bytes;
         bool follow = true;
+        string resolved;
         bool operator==(const Snapshot &) const = default;
     };
     map<string, Snapshot> files;
@@ -34,9 +35,10 @@ struct ProjectInputs {
         tests.reset();
     }
 
-    static Snapshot Read(const string &path, bool follow) {
-        Snapshot result { filesystem::file_type::none, nullopt, follow };
+    static Snapshot Read(const string &path, bool follow, bool exact = false) {
+        Snapshot result { filesystem::file_type::none, nullopt, follow, {} };
         result.type = ReadWatchFile(path, follow, result.bytes);
+        if (exact && result.bytes) result.resolved = filesystem::canonical(path).generic_string();
         return result;
     }
 
@@ -44,7 +46,7 @@ struct ProjectInputs {
     // to the parser so an edit during analysis is visible on the next scan.
     const string *Track(const string &path, bool follow = true) {
         auto [it, fresh] = files.try_emplace(path);
-        if (fresh) it->second = Read(path, follow);
+        if (fresh) it->second = Read(path, follow, exact);
         const auto &file = it->second;
         // Never fall back to opening a named pipe or device on the check
         // thread. Keep it in the map so a regular replacement recovers.
@@ -78,7 +80,7 @@ struct ProjectInputs {
             }
         }
         for (auto &[path, old] : files) {
-            auto now = Read(path, old.follow);
+            auto now = Read(path, old.follow, exact);
             if (now == old) continue;
             old = std::move(now);
             changed = true;

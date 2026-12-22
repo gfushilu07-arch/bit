@@ -27,6 +27,29 @@ ProcessResult RunProcess(const vector<string> &argv, const string &cwd = "", boo
 ProcessResult RunQuietProcess(const vector<string> &argv);
 
 using ProcessDeadline = chrono::steady_clock::time_point;
+
+// Bind on each participating thread. Shared cache helpers without an
+// explicit deadline must still observe the enclosing request's budget.
+class ProcessBudget {
+    static thread_local const ProcessBudget *current;
+    const ProcessBudget *previous;
+public:
+    const ProcessDeadline deadline;
+    const atomic<bool> &cancel;
+    struct Expired { bool cancelled; };
+
+    ProcessBudget(ProcessDeadline end, const atomic<bool> &flag)
+        : previous(current), deadline(end), cancel(flag) { current = this; }
+    ~ProcessBudget() { current = previous; }
+    ProcessBudget(const ProcessBudget &) = delete;
+    ProcessBudget &operator=(const ProcessBudget &) = delete;
+    static const ProcessBudget *Current() { return current; }
+    void Check() const {
+        if (cancel.load()) throw Expired{true};
+        if (chrono::steady_clock::now() >= deadline) throw Expired{false};
+    }
+};
+
 // Run an absolute executable in its own process group or job. Both child
 // streams go directly to forward. No pipe has to reach EOF before cleanup.
 ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,

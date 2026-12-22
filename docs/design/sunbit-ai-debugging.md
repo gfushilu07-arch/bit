@@ -161,13 +161,15 @@ fn main() { triple(7); }
 
 | 平台 | 发布前的符号检查 |
 | --- | --- |
-| macOS | 64 位 Mach-O 程序与 dSYM 的 UUID 相同，DWARF 包含非空的行号和调试信息节。 |
-| Linux | 64 位小端 ELF 中存在非空的 `.debug_line` 和 `.debug_info`。 |
-| Windows | 将 PE32+ 的 CodeView GUID 和 age 与最终 MSF 7 PDB 比较，编译阶段的 PDB 另存。 |
+| macOS | 64 位 Mach-O 程序与 dSYM 的 UUID 相同，DWARF 包含非空的行号和调试信息节，字符串节能找到本次标识变量。 |
+| Linux | 64 位小端 ELF 中存在非空的 `.debug_line` 和 `.debug_info`，并在 `.debug_str` 核对本次标识变量。 |
+| Windows | 核对 PE32+ 的 CodeView 路径、GUID 和 age，检查最终 PDB 中的 DBI 和本次标识变量的符号记录。编译阶段的 PDB 另存。 |
 
 链接成功且输入与产物复核通过后，在私有目录中原子替换 `manifest.json`。清单含请求、平台和版本、实际链接命令、所选依赖图摘要、源码表和文件摘要。调用方在释放 `test.lock` 前用内存中的原件核对清单。每到一个检查点，重新比较清单、输入字节、物理路径、缓存选择和输出摘要。失配即终止本次请求，禁止回退到共享目录。取消和常规失败都回收本次目录。
 
-边界为可信的本地工程与工具链。构建标识用来排除误用旧程序，不能认证编译器。检查点之间先改后还原的外部写入、系统 SDK、任意 CMake 脚本的全部间接输入不在证明范围内。当前入口可限制锁等待与模拟检查点等待。外部工具卡住时的强制中断、调试器进程回收和总时间预算由进程管理层实现。
+所有读入的文件都记录实际指向。保留嵌入路径里的 `..`，否则先经过符号链接再返回上一级，可能把别的文件写入清单。显式工程路径在化简后若指向别处则拒绝请求。驱动和编译线程共用截止时间与取消信号，包括首次编译运行库的锁等待。核对和清理时都用保留的目录句柄检查归属。同名目录被替换时保留替代目录，返回 `unconfirmed`。
+
+边界为可信的本地工程与工具链。构建标识用来排除误用旧程序，不能认证编译器或保证每个局部量可读。检查点间改完即还原的写入、核对和删除之间的并发换名、系统 SDK、任意 CMake 脚本的全部间接输入不在证明范围内。外部工具卡住时的强制中断和调试器回收由进程管理层实现。
 
 ### 怎样证明变量可读
 
@@ -255,6 +257,8 @@ python3 -B test/project_test_cli.py --exe build/bit
 首版不含条件筛选、第 N 次命中、数组预览、常驻会话、MCP、Windows 调试后端或 JIT 交互断点。是否扩展取决于盲测中实际缺少的证据。当前已有的手工实验不能证明 AI 修复率提升。
 
 ## 参考与取舍
+
+- [Go 1.24 的路径处理说明](https://go.dev/blog/osroot)与 [CPython 3.13.3 的目录移除实现](https://github.com/python/cpython/blob/v3.13.3/Lib/shutil.py)分别说明链接与上级目录的语义、打开目录后核对身份的办法。用符号链接改指同内容文件和替换私有目录复验。Windows 符号流布局见 [LLVM DBI](https://llvm.org/docs/PDB/DbiStream.html)。
 
 - [Go 1.24.0 的构建标识](https://github.com/golang/go/blob/go1.24.0/src/cmd/go/internal/work/buildid.go#L22-L64)区分构建输入和产物内容。[Cargo 0.89.0 的指纹实现](https://github.com/rust-lang/cargo/blob/0.89.0/src/cargo/core/compiler/fingerprint/mod.rs#L15-L49)记录了时间戳检测的局限和内容比较的取舍。Sunbit 对单次调试同时保留输入与输出证据，用时间戳不变的编辑和旧产物重放检验。普通构建仍可复用原有缓存。
 - [Russ Cox 的 Go 工具链复现记录](https://go.dev/blog/rebuild)和 [2024 年构建环境复现研究](https://arxiv.org/abs/2402.00424)讨论了环境对产物的影响。这里验证同一次本机构建的交接，跨机器逐字节复现不在本项范围。

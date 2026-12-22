@@ -26,6 +26,7 @@ inline int ProbeDebugArtifacts(const vector<string> &args, const function<int(De
     report.outcome = "build_failed";
     try {
         if (!InstallWatchInterrupt()) throw DebugArtifacts::Failure { "cancelled" };
+        ProcessBudget budget(artifacts.deadline, watch_interrupted);
         if (build(artifacts) || !artifacts.published) throw DebugArtifacts::Failure { "build_failed" };
         send("ready", true);
         for (auto stage : { "launch", "stop", "report" }) {
@@ -38,6 +39,8 @@ inline int ProbeDebugArtifacts(const vector<string> &args, const function<int(De
             send(stage);
         }
         return artifacts.Cleanup() ? 0 : 1;
+    } catch (const ProcessBudget::Expired &expired) {
+        report.outcome = expired.cancelled ? "cancelled" : "timeout";
     } catch (const Cancelled &) {
         report.outcome = "cancelled";
     } catch (const DebugArtifacts::Failure &failure) {

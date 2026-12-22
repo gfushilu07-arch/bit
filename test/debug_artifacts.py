@@ -98,7 +98,7 @@ def session(args, cwd, env):
                 p.kill()
 
 
-def ready(p, app, cache, expected, inputs, entry=ENTRY):
+def ready(p, app, cache, expected, inputs, entry=ENTRY, embedded=None):
     raw = p.stdout.readline()
     require(raw, "build exited without a handoff")
     msg = json.loads(raw)
@@ -125,6 +125,8 @@ def ready(p, app, cache, expected, inputs, entry=ENTRY):
             require(path.is_absolute() and (digest(path) == sha if sha else not path.exists()), (path, sha))
         if key == "inputs":
             required = {*inputs.values(), app / "main.goose", app / "bit.project", app / "bit.lock"}
+            if embedded:
+                require(any(path.resolve() == embedded for path in files), embedded)
         else:
             required = {directory / BINARY, directory / "obj/test.c", directory / "obj/test.debug.json",
                         symbol(directory)}
@@ -190,9 +192,23 @@ def check(bit, work, env):
         finish(b, second, "launch", lambda d: (d / "manifest.json").unlink())
         finish(a, first)
 
-    def check_one(stage, change=None):
+    # An unrelated directory at the old pathname is not ours to remove.
+    with session(args, app, env) as p:
+        d = ready(p, app, cache, calc, inputs)
+        moved = d.rename(work / "moved")
+        d.mkdir()
+        replacement = d / "unrelated"
+        replacement.touch()
+        raw, _ = p.communicate(b"launch\n", timeout=15)
+        report = json.loads(raw)
+        require(p.returncode == 1 and report["outcome"] == "stale_source"
+                and report["cleanup"] == "unconfirmed" and replacement.exists(), report)
+        shutil.rmtree(moved)
+        shutil.rmtree(d)
+
+    def check_one(stage, change=None, embedded=None):
         with session(command(bit, ENTRY + ":6"), app, env) as p:
-            directory = ready(p, app, cache, app / ENTRY, inputs)
+            directory = ready(p, app, cache, app / ENTRY, inputs, embedded=embedded)
             finish(p, directory, stage, change)
 
     check_one("eof")
@@ -222,17 +238,50 @@ def check(bit, work, env):
             failure(out, p.returncode, outcome)
         require(not list(old.parent.glob("debug-*")), old.parent)
 
-    # A timed-out waiter owns no private directory and cannot disturb
-    # another request. Both guards are also used by ordinary native builds.
-    for name in ("test.lock", "program.lock"):
-        with (old.parent / name).open("r+b") as stream:
+    @contextmanager
+    def held_lock(path):
+        with path.open("r+b") as stream:
             if WINDOWS:
                 import msvcrt
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-            reject([*args[:-1], "200"], "timeout")
+            yield
+
+    for name in ("test.lock", "program.lock"):
+        with held_lock(old.parent / name):
+            with session([*args[:-1], "200"], app, env) as p:
+                out, _ = p.communicate(timeout=8)
+                failure(out, p.returncode, "timeout")
+            require(not list(old.parent.glob("debug-*")), old.parent)
+
+    # Force a cold runtime build after the private source map is written.
+    # Keep the lock held until the waiter has exited and cleaned up.
+    runtime, = (path for path in cache.glob("build/runtime/*/*-debug/goose_runtime.*")
+                if path.suffix in (".o", ".obj"))
+    with held_lock(runtime.parent / "build.lock"):
+        saved = runtime.rename(runtime.with_suffix(".saved"))
+        try:
+            with session([*args[:-1], "1000"], app, env) as p:
+                out, _ = p.communicate(timeout=8)
+                failure(out, p.returncode, "timeout")
+            require(not list(old.parent.glob("debug-*")), old.parent)
+            if not WINDOWS:
+                import signal
+                import time
+                with session(args, app, env) as p:
+                    end = time.monotonic() + 10
+                    while not any(old.parent.glob("debug-*/obj/test.debug.json")):
+                        require(p.poll() is None and time.monotonic() < end, "missing private map")
+                        time.sleep(0.01)
+                    p.send_signal(signal.SIGINT)
+                    out, _ = p.communicate(timeout=8)
+                    failure(out, p.returncode, "cancelled")
+                require(not list(old.parent.glob("debug-*")), old.parent)
+            require(not runtime.exists(), "waiter rebuilt a locked runtime")
+        finally:
+            saved.rename(runtime)
 
     edit(calc, b"namespace calc; fn broken(\n")
     reject(args, "build_failed")
@@ -252,6 +301,8 @@ def check(bit, work, env):
     (app / ENTRY).write_bytes(b"\xef\xbb\xbf" + TEST.replace("fn main() {", 'fn main() {\n    print(embed_file("data.bin").len);').encode())
     check_one("report", lambda _: edit(embedded, b"ac"))
     (app / ENTRY).write_bytes(TEST.encode())
+    if not WINDOWS:
+        path_checks(app, work, args, reject, check_one)
     sidecar = app / "main.build"
     sidecar.write_bytes(b'c_sources = ["part.c"];\nc_headers = ["part.h"];\n')
     (app / "part.c").write_bytes(b'#include "part.h"\nint native_value(void) { return VALUE; }\n')
@@ -265,6 +316,38 @@ def check(bit, work, env):
     require(not list(work.rglob("executed")), "debug handoff ran the test")
     require((app / "bit.lock").read_bytes() == lock, "lock changed")
     require(not list(old.parent.glob("debug-*")), old.parent)
+
+
+def path_checks(app, work, args, reject, check_one):
+    # Removing a symlink followed by ".." would silently select another project.
+    sibling = work / "sibling"
+    shutil.copytree(app, sibling)
+    (sibling / "dir").mkdir()
+    (app / "alias").symlink_to(sibling / "dir")
+    reject([*args, "--project", app / "alias/../bit.project"], "unsupported_source_path")
+
+    main = app / "main.goose"
+    first = main.rename(app / "original.goose")
+    main.symlink_to(first)
+
+    def retarget(_):
+        main.unlink()
+        main.symlink_to(sibling / "main.goose")
+
+    check_one("launch", retarget)
+    main.unlink()
+    first.rename(main)
+
+    # ready checks both the digest of the actual file and unique input paths.
+    test = app / ENTRY
+    (test.parent / "alias").symlink_to(sibling / "dir")
+    (test.parent / "value").write_bytes(b"shadow")
+    value = sibling / "value"
+    value.write_bytes(b"actual")
+    for path, expected in (("alias/../value", value), ("./area_test.goose", test)):
+        test.write_text(TEST.replace("fn main() {", 'fn main() {\n    print(embed_file("' + path + '").len);'))
+        check_one(None, embedded=expected)
+    test.write_text(TEST)
 
 
 def link_checks(work, calc, args, env, reject, old):
@@ -298,6 +381,11 @@ for arg do
         echo strip >> "$TRACE"
         exit 0
       fi
+      if [ "$ACTION" = lines ]; then
+        "$CC_REAL" "$@" -gline-tables-only
+        echo lines >> "$TRACE"
+        exit 0
+      fi
       echo '// changed during link' >> "$SOURCE"
       echo edit >> "$TRACE"
       ;;
@@ -317,7 +405,11 @@ exec "$CC_REAL" "$@"
     reject(args, "build_failed", dict(local, ACTION="strip"))
     reject(args, "build_failed", dict(local, ACTION="replay", OLD=str(old)))
     reject(args, "stale_source", dict(local, ACTION="edit"))
-    require(trace.read_text().splitlines() == ["fail", "strip", "replay", "edit"], "unexpected relink")
+    actions = ["fail", "strip", "replay", "edit"]
+    if sys.platform == "darwin":
+        reject(args, "build_failed", dict(local, ACTION="lines"))
+        actions.append("lines")
+    require(trace.read_text().splitlines() == actions, "unexpected relink")
     calc.write_bytes(source)
 
 

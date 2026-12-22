@@ -11,9 +11,19 @@ const char *SunbitVersion();
 const char *GooseBaseline();
 static bool CanLaunchArtifact(const string &path);
 
+// Pin the directory itself. A pathname and a matching manifest alone
+// cannot prove that a directory still belongs to this request.
+struct ArtifactDirectory {
+    intptr_t handle = -1;
+    bool Open(const string &path);
+    bool Owns(const string &path) const;
+    ~ArtifactDirectory();
+};
+
 struct DebugArtifacts {
     struct Failure { const char *outcome; };
-    struct Source { string path, name, resolved; };
+    struct Source { string path, name; };
+    ArtifactDirectory owner;
     DebugReport &report;
     const DebugRequest &request;
     ProjectInputs inputs;
@@ -34,10 +44,10 @@ struct DebugArtifacts {
     bool Cleanup() {
         if (directory.empty()) return true;
         error_code ec;
-        filesystem::remove_all(directory, ec);
-        report.cleanup = ec ? "unconfirmed" : "confirmed";
-        if (!ec) directory.clear();
-        return !ec;
+        bool removed = owner.Owns(directory) && filesystem::remove_all(directory, ec) && !ec;
+        report.cleanup = removed ? "confirmed" : "unconfirmed";
+        directory.clear();
+        return removed;
     }
 
     void CheckTime() const {
@@ -56,6 +66,13 @@ struct DebugArtifacts {
         PinDriverHome();
         project = ProjectManifestPath(request.project);
         CheckPath(project);
+        if (!request.project.empty()) {
+            error_code ec;
+            auto raw = filesystem::absolute(request.project);
+            if (raw != raw.lexically_normal() &&
+                (!filesystem::equivalent(raw, project, ec) || ec))
+                throw Failure { "unsupported_source_path" };
+        }
         cache = CacheDir();
         CheckPath(cache);
         inputs.Track(ProjectEditJournal(project), false);
@@ -75,8 +92,10 @@ struct DebugArtifacts {
             CheckPath(path);
             auto index = ast.filepkg[i];
             const auto &pkg = ast.packages[index];
-            auto &item = sources.emplace_back(Source { ForwardSlashes(AbsolutePath(path)), {},
-                                                       filesystem::canonical(path).generic_string() });
+            auto &item = sources.emplace_back(Source { ForwardSlashes(AbsolutePath(path)), {} });
+            const auto &physical = inputs.files.at(path).resolved;
+            if (physical.empty() || filesystem::canonical(item.path).generic_string() != physical)
+                throw Failure { "unsupported_source_path" };
             string root = DirOf(project), prefix;
             if (index) {
                 auto selected = resolution.current.packages.find(pkg.name);
@@ -88,7 +107,7 @@ struct DebugArtifacts {
             auto relative = filesystem::path(item.path).lexically_relative(root).generic_string();
             if (!debug_detail::Path(relative) || relative.front() == '@')
                 throw Failure { "unsupported_source_path" };
-            auto real = filesystem::path(item.resolved).lexically_relative(filesystem::canonical(root));
+            auto real = filesystem::path(physical).lexically_relative(filesystem::canonical(root));
             if (real.empty() || *real.begin() == "..") throw Failure { "unsupported_source_path" };
             item.name = prefix + relative;
             if (!names.insert(item.name).second) throw Failure { "breakpoint_unresolved" };
@@ -108,17 +127,19 @@ struct DebugArtifacts {
         auto base = filesystem::canonical(parent).generic_string();
         CheckPath(base);
         for (;;) {
+            CheckTime();
             id = ContentDigest(cat(base, "\n", project, "\n", request.test, "\n", stamp++)).substr(0, 24);
             auto candidate = cat(base, "/debug-", id);
             if (!filesystem::create_directory(candidate)) continue;
             directory = std::move(candidate);
             break;
         }
+        report.cleanup = "unconfirmed";
+        if (!owner.Open(directory)) throw Failure { "build_failed" };
 #ifndef _WIN32
         filesystem::permissions(directory, filesystem::perms::owner_all);
 #endif
         program = NativeTestBuild::Program(directory);
-        report.cleanup = "unconfirmed";
     }
 
     // A copied executable and its own matching symbols are still the wrong
@@ -148,12 +169,9 @@ struct DebugArtifacts {
             auto location = ResolveCache();
             if (location.dir != cache || location.source != SelectedCache().source)
                 throw Failure { "stale_source" };
-            if (!CanLaunchArtifact(program)) throw Failure { "stale_source" };
-            for (const auto &file : sources)
-                if (filesystem::canonical(file.path).generic_string() != file.resolved)
-                    throw Failure { "stale_source" };
+            if (!owner.Owns(directory) || !CanLaunchArtifact(program)) throw Failure { "stale_source" };
             for (const auto &[path, captured] : inputs.files)
-                if (ProjectInputs::Read(path, captured.follow) != captured) throw Failure { "stale_source" };
+                if (ProjectInputs::Read(path, captured.follow, true) != captured) throw Failure { "stale_source" };
             for (const auto &[path, digest] : outputs)
                 if (ContentDigest(ReadOutput(path)) != digest) throw Failure { "stale_source" };
             if (published && ReadOutput(directory + "/manifest.json") != manifest)
@@ -224,9 +242,17 @@ struct DebugArtifacts {
             out.EndObject();
         };
         out.Key("inputs"); out.BeginArray();
-        for (auto &[path, input] : inputs.files)
-            if (input.type != filesystem::file_type::directory)
-                record(ForwardSlashes(AbsolutePath(path)), input.bytes ? ContentDigest(*input.bytes) : string());
+        set<string> recorded;
+        for (auto &[path, input] : inputs.files) {
+            if (input.type == filesystem::file_type::directory) continue;
+            // './' can be omitted, but 'link/..' can cross a symlink.
+            // Keep the actual spelling for that lookup, even when absent.
+            filesystem::path name;
+            for (const auto &part : filesystem::absolute(path))
+                if (part != ".") name /= part;
+            if (recorded.insert(name.generic_string()).second)
+                record(name.generic_string(), input.bytes ? ContentDigest(*input.bytes) : string());
+        }
         out.EndArray();
         out.Key("outputs"); out.BeginArray();
         for (auto &[path, digest] : outputs) record(path, digest);
@@ -251,7 +277,8 @@ struct DebugArtifacts {
             symbols = ReadOutput(symbol_path);
             outputs.emplace(symbol_path, ContentDigest(symbols));
         }
-        if (image.find(Marker()) == string::npos || !DebugSymbolsMatch(image, symbols))
+        if (image.find(Marker()) == string::npos ||
+            !DebugSymbolsMatch(image, symbols, cat("sunbit_debug_build_", id), symbol_path))
             throw Failure { "build_failed" };
         outputs.emplace(program, ContentDigest(image));
         manifest = Encode(tc, command);

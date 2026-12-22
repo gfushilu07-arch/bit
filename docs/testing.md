@@ -634,6 +634,7 @@ Build `bit` from the same checkout and run these checks from the repository root
 
 ```sh
 python3 -B test/debug_artifacts.py --exe build/bit
+python3 -B test/debug_symbols.py
 python3 -B test/project_test_debug.py --exe build/bit
 ```
 
@@ -643,8 +644,12 @@ identically named modules. A normal native test leaves a known executable
 and a marker. Two private builds then have to select the right source, keep
 their outputs separate and leave the marker absent. The probe only checks
 the handoff points for launch, stop and report. It never starts the test.
-It checks both build locks, cache changes, edits with preserved timestamps,
-incomplete manifests, missing symbols, embedded data and native headers.
+It checks the test, program and cold runtime locks, cache changes, edits
+with preserved timestamps, incomplete manifests, missing symbols, embedded
+data and native headers. Replacing the entire private directory must leave
+the replacement intact and mark cleanup unconfirmed. The separate symbol
+test builds a tiny C executable, then passes mismatched or truncated bytes
+to the same C++ checker used by the driver.
 
 On macOS and Linux the test also wraps the C compiler to fail the link,
 remove symbols, substitute an old executable with its own symbols or edit
