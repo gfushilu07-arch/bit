@@ -36,7 +36,8 @@ class ProcessBudget {
 public:
     const ProcessDeadline deadline;
     const atomic<bool> &cancel;
-    struct Expired { bool cancelled; };
+    struct Expired { bool cancelled; bool unconfirmed = false; };
+    struct CleanupFailed {};
 
     ProcessBudget(ProcessDeadline end, const atomic<bool> &flag)
         : previous(current), deadline(end), cancel(flag) { current = this; }
@@ -48,6 +49,27 @@ public:
         if (cancel.load()) throw Expired{true};
         if (chrono::steady_clock::now() >= deadline) throw Expired{false};
     }
+};
+
+// Each adapter owns one session. Send/Receive exchange payloads, either
+// Content-Length framed (DAP) or one record per line (MI). The owner must
+// check Finish even after a Failure. Success also requires !ProtocolError()
+// after the last drain, in case invalid input followed a valid response.
+class DebugSession {
+    struct State;
+    unique_ptr<State> state;
+public:
+    struct Failure { string outcome; };
+    DebugSession(ProcessDeadline deadline, const atomic<bool> &cancel, bool lines = false);
+    ~DebugSession();
+    void Start(const vector<string> &debugger, const string &cwd = "");
+    void StartProgram(const vector<string> &program, const string &cwd = "");
+    void Send(const string &payload);
+    string Receive();
+    uint64_t ProgramBytes() const;
+    uint64_t LogBytes() const;
+    bool ProtocolError() const;
+    bool Finish();
 };
 
 // Run an absolute executable in its own process group or job. Both child

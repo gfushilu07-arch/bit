@@ -1,0 +1,468 @@
+// Included only by process.cpp: keep OS types out of the compiler headers.
+namespace session_detail {
+using SessionClock = chrono::steady_clock;
+using SessionFailure = DebugSession::Failure;
+#ifdef _WIN32
+constexpr gs_group_stream NoStream = nullptr;
+#else
+constexpr gs_group_stream NoStream = -1;
+#endif
+
+// Only the parent's endpoint is nonblocking. A backend may use ordinary
+// buffered stdio. Each child gets only its own end via gs_group_start_io.
+struct SessionPipe {
+    gs_group_stream parent = NoStream, child = NoStream;
+    bool eof = false;
+    SessionPipe() = default;
+    SessionPipe(const SessionPipe &) = delete;
+    SessionPipe &operator=(const SessionPipe &) = delete;
+    ~SessionPipe() { Reset(); }
+    void Reset() { Close(child); Close(parent); }
+
+    static void Close(gs_group_stream &stream) {
+        if (stream == NoStream) return;
+#ifdef _WIN32
+        CloseHandle(stream);
+#else
+        close(stream);
+#endif
+        stream = NoStream;
+    }
+
+    void Open(bool input = false) {
+#ifdef _WIN32
+        if (!input) {
+            if (!CreatePipe(&parent, &child, nullptr, 65536)) throw SessionFailure{"launch_failed"};
+            return;
+        }
+        // PIPE_NOWAIT on a byte pipe permits partial writes. In particular
+        // never wait on a debugger that stopped reading its command channel.
+        static atomic<unsigned> serial {0};
+        auto name = L"\\\\.\\pipe\\sunbit-session-" + to_wstring(GetCurrentProcessId()) + L"-" +
+                    to_wstring(++serial);
+        parent = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                  PIPE_TYPE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                                  1, 65536, 0, 0, nullptr);
+        if (parent == INVALID_HANDLE_VALUE) {
+            parent = NoStream;
+            throw SessionFailure{"launch_failed"};
+        }
+        child = CreateFileW(name.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (child == INVALID_HANDLE_VALUE) {
+            child = NoStream;
+            throw SessionFailure{"launch_failed"};
+        }
+#else
+        int fd[2];
+        if (input ? socketpair(AF_UNIX, SOCK_STREAM, 0, fd) : pipe(fd))
+            throw SessionFailure{"launch_failed"};
+        parent = fd[0];
+        child = fd[1];
+        for (auto stream : {&parent, &child}) {
+            if (*stream <= STDERR_FILENO) {
+                int moved = fcntl(*stream, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+                if (moved < 0) throw SessionFailure{"launch_failed"};
+                close(*stream);
+                *stream = moved;
+            } else if (fcntl(*stream, F_SETFD, FD_CLOEXEC) < 0) throw SessionFailure{"launch_failed"};
+        }
+        if (fcntl(parent, F_SETFL, O_NONBLOCK) < 0) throw SessionFailure{"launch_failed"};
+#ifdef SO_NOSIGPIPE
+        int yes = 1;
+        if (input && setsockopt(parent, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof yes))
+            throw SessionFailure{"launch_failed"};
+#endif
+#endif
+    }
+
+    // An empty read and a temporarily empty pipe are different evidence
+    // when a grandchild may still own a writer.
+    int Read(char *buf, unsigned capacity) {
+        if (eof || parent == NoStream) return 0;
+#ifdef _WIN32
+        DWORD ready = 0, n = 0;
+        if (PeekNamedPipe(parent, nullptr, 0, nullptr, &ready, nullptr)) {
+            if (!ready) return 0;
+            if (ReadFile(parent, buf, min<DWORD>(ready, capacity), &n, nullptr)) return (int)n;
+        }
+        if (GetLastError() != ERROR_BROKEN_PIPE) return -1;
+#else
+        auto n = read(parent, buf, capacity);
+        if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+        if (n) return (int)n;
+#endif
+        eof = true;
+        return 0;
+    }
+
+    int Write(string_view bytes) {
+#ifdef _WIN32
+        DWORD written = 0;
+        if (WriteFile(parent, bytes.data(), (DWORD)bytes.size(), &written, nullptr)) return (int)written;
+        return -1;
+#else
+#ifdef MSG_NOSIGNAL
+        auto n = send(parent, bytes.data(), bytes.size(), MSG_NOSIGNAL);
+#else
+        auto n = send(parent, bytes.data(), bytes.size(), 0);
+#endif
+        if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+        return (int)n;
+#endif
+    }
+};
+
+struct SessionChild {
+    gs_group group {};
+    bool active = false, attempted = false;
+    int code = -1;
+    SessionChild() = default;
+    SessionChild(const SessionChild &) = delete;
+    SessionChild &operator=(const SessionChild &) = delete;
+    ~SessionChild() { Stop(SessionClock::now() + chrono::seconds(2)); }
+
+    int Start(const vector<string> &argv, const string &cwd, SessionPipe &out,
+              SessionPipe *err = nullptr, SessionPipe *in = nullptr) {
+        if (exchange(attempted, true) || argv.empty() || argv.front().empty())
+            throw SessionFailure{"launch_failed"};
+        out.Open();
+        if (err) err->Open();
+        if (in) in->Open(true);
+        vector<char *> args;
+        for (auto &s : argv) args.push_back(const_cast<char *>(s.c_str()));
+        args.push_back(nullptr);
+        auto error = gs_group_start_io(&group, args.data(), cwd.c_str(), in ? in->child : NoStream,
+                                       out.child, err ? err->child : out.child);
+        active = !error;
+        SessionPipe::Close(out.child);
+        if (err) SessionPipe::Close(err->child);
+        if (in) SessionPipe::Close(in->child);
+        return error;
+    }
+
+    bool Exited() {
+        int done = 0;
+#ifdef _WIN32
+        int error = gs_group_wait(&group, 0, &done);
+#else
+        int error = gs_group_poll(&group, &done);
+#endif
+        if (error) throw SessionFailure{"protocol_error"};
+        return done != 0;
+    }
+
+    // Never use the normal gs_group_finish's unbounded wait in a session.
+    // Retain the guard until after signalling so a recycled group id can
+    // never be mistaken for a descendant of this request.
+    bool Stop(ProcessDeadline end) {
+        if (!active) return true;
+        active = false;
+#ifdef _WIN32
+        bool ok = TerminateJobObject(group.job, 1) != 0;
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION counts {};
+        do {
+            if (!QueryInformationJobObject(group.job, JobObjectBasicAccountingInformation,
+                                            &counts, sizeof counts, nullptr)) { ok = false; break; }
+            if (!counts.ActiveProcesses) break;
+        } while (WaitForRetry(end));
+        DWORD status;
+        auto left = chrono::ceil<chrono::milliseconds>(end - SessionClock::now()).count();
+        if (counts.ActiveProcesses || WaitForSingleObject(group.process, (DWORD)max<int64_t>(0, left)) != WAIT_OBJECT_0 ||
+            !GetExitCodeProcess(group.process, &status)) ok = false;
+        else code = (int)status;
+        CloseHandle(group.process);
+        CloseHandle(group.job);
+        return ok;
+#else
+        int done = 0;
+        bool ok = !gs_group_peek(group.guard, &done);
+        int error = ok && kill(-group.guard, SIGKILL) < 0 ? errno : 0;
+        close(group.owner);
+        if (gs_group_peek(group.pid, &done)) ok = false;
+        else {
+#ifdef __APPLE__
+            if (done && error == EPERM) error = 0;
+#endif
+            if (!done && kill(group.pid, SIGKILL) < 0 && errno != ESRCH) ok = false;
+        }
+        auto reap = [&](pid_t child, int *status) {
+            do {
+                auto result = waitpid(child, status, WNOHANG);
+                if (result == child) return true;
+                if (result < 0 && errno != EINTR) return false;
+            } while (WaitForRetry(end));
+            return false;
+        };
+        int status;
+        if (!reap(group.guard, nullptr)) ok = false;
+        if (!reap(group.pid, &status)) return false;
+        code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+        return ok && (!error || error == ESRCH);
+#endif
+    }
+};
+
+constexpr size_t MaxFrame = 1024 * 1024, MaxPending = 4 * MaxFrame;
+} // namespace session_detail
+
+// Build helpers use a single merged output pipe. Keep draining an oversized
+// diagnostic until exit or cancellation, never parse a truncated tool reply.
+static ProcessResult RunBudgeted(const vector<string> &argv, const string &cwd, const ProcessBudget &budget,
+                                 const atomic<bool> *additional) {
+    using namespace session_detail;
+    constexpr size_t limit = 8 * 1024 * 1024;
+    SessionPipe output;
+    SessionChild tool;
+    ProcessResult result;
+    bool overflow = false;
+    auto check = [&] {
+        budget.Check();
+        if (additional && additional->load()) throw Cancelled {};
+    };
+    auto read = [&] {
+        char bytes[32768];
+        int n = output.Read(bytes, sizeof bytes);
+        if (n < 0) throw SessionFailure{"protocol_error"};
+        if (result.output.size() + n > limit) overflow = true;
+        if (!overflow) result.output.append(bytes, (size_t)n);
+        return n;
+    };
+    auto cleanup = [&] {
+        auto end = SessionClock::now() + chrono::seconds(2);
+        bool ok = tool.Stop(end);
+        while (!output.eof && SessionClock::now() < end) {
+            try {
+                if (!read() && !output.eof) WaitForRetry(end);
+            } catch (...) { return false; }
+        }
+        return ok && output.eof && SessionClock::now() <= end;
+    };
+    check();
+    if (argv.empty() || argv.front().empty()) return {false, -1, "cannot start (nothing)"};
+    try {
+        auto command = argv;
+        if (command.front().find_first_of("/\\") == string::npos) {
+            auto exe = FindOnPath(command.front());
+            if (exe.empty()) return {false, -1, cat("cannot find ", command.front())};
+            command.front() = exe;
+        }
+        auto error = tool.Start(command, cwd, output);
+        if (error) return {false, -1, cat("cannot start ", argv.front(), " (error ", error, ")")};
+        result.started = true;
+        for (;;) {
+            check();
+            if (tool.Exited()) break;
+            if (!read()) WaitForRetry(budget.deadline);
+        }
+    } catch (const ProcessBudget::Expired &expired) {
+        throw ProcessBudget::Expired{expired.cancelled, tool.active && !cleanup()};
+    } catch (const SessionFailure &) {
+        if (tool.active && !cleanup()) throw ProcessBudget::CleanupFailed{};
+        throw CompileError { cat("cannot capture ", argv.front()) };
+    } catch (...) {
+        if (tool.active && !cleanup()) throw ProcessBudget::CleanupFailed{};
+        throw;
+    }
+    bool confirmed = cleanup();
+    if (budget.cancel || SessionClock::now() >= budget.deadline)
+        throw ProcessBudget::Expired{budget.cancel.load(), !confirmed};
+    if (!confirmed) throw ProcessBudget::CleanupFailed{};
+    if (overflow) throw CompileError { cat("too much output from ", argv.front()) };
+    result.code = tool.code;
+    return result;
+}
+
+using session_detail::SessionClock;
+using session_detail::MaxFrame;
+using session_detail::MaxPending;
+
+struct DebugSession::State {
+    ProcessDeadline deadline;
+    const atomic<bool> &cancel;
+    bool lines;
+    session_detail::SessionChild debugger, program;
+    session_detail::SessionPipe input, protocol, log, output;
+    atomic<uint64_t> log_bytes{0}, program_bytes{0};
+    atomic<bool> program_ready{false}, stop{false}, failed{false}, closed{false};
+    thread reader;
+    optional<bool> cleaned;
+
+    mutex lock;
+    deque<string> queue;
+    size_t pending = 0;
+    string partial;
+    size_t length = 0;
+
+    State(ProcessDeadline end, const atomic<bool> &flag, bool line_mode)
+        : deadline(end), cancel(flag), lines(line_mode) {}
+
+    void Check() const {
+        if (cancel) throw Failure{"cancelled"};
+        if (SessionClock::now() >= deadline) throw Failure{"timeout"};
+        if (failed || cleaned) throw Failure{"protocol_error"};
+    }
+
+    // After EOF, queued replies remain readable but no new action can
+    // receive a response. A descendant may keep a dead backend's pipe open.
+    void CheckWritable() {
+        Check();
+        if (!debugger.active || closed || debugger.Exited()) throw Failure{"protocol_error"};
+    }
+
+    // Consume the header separately so it never determines an allocation
+    // before both the per-frame and outstanding byte limits have been checked.
+    bool Feed(string_view bytes) {
+        while (!bytes.empty()) {
+            if (!lines && !length) {
+                partial += bytes.front();
+                bytes.remove_prefix(1);
+                if (partial.size() > 64) return false;
+                if (!partial.ends_with("\r\n\r\n")) continue;
+                constexpr string_view prefix = "Content-Length: ";
+                if (!partial.starts_with(prefix)) return false;
+                auto end = partial.data() + partial.size() - 4;
+                auto parsed = from_chars(partial.data() + prefix.size(), end, length);
+                if (parsed.ec != errc{} || parsed.ptr != end || !length ||
+                    length > MaxFrame || length + pending > MaxPending) return false;
+                partial.clear();
+                continue;
+            }
+            auto count = lines ? bytes.find('\n') : length - partial.size();
+            auto take = min(count, bytes.size());
+            if (lines && partial.size() + take > min(MaxFrame, MaxPending - pending) + 1) return false;
+            partial.append(bytes.data(), take);
+            bytes.remove_prefix(take);
+            if (lines) {
+                bool cr = partial.ends_with('\r');
+                if (partial.size() - cr > MaxFrame || pending + partial.size() - cr > MaxPending) return false;
+                if (bytes.empty()) break;
+                bytes.remove_prefix(1);
+                if (cr) partial.pop_back();
+                if (partial.empty() || partial.find('\r') != string::npos) return false;
+            } else if (partial.size() != length) break;
+            if (queue.size() >= 65536) return false;
+            pending += partial.size();
+            queue.push_back(std::move(partial));
+            partial.clear();
+            length = 0;
+        }
+        return true;
+    }
+
+    // A single reader services all three streams fairly, including while
+    // the adapter is interpreting an event or blocked on a long send.
+    int Drain() {
+        char buffer[32768];
+        int a = protocol.Read(buffer, sizeof buffer);
+        if (a > 0 && !failed) {
+            lock_guard guard(lock);
+            try {
+                if (!Feed(string_view(buffer, (size_t)a))) failed = true;
+            } catch (...) { failed = true; }
+        }
+        if (protocol.eof && !closed) {
+            lock_guard guard(lock);
+            if (length || !partial.empty()) failed = true;
+            closed = true;
+        }
+        int b = log.Read(buffer, sizeof buffer);
+        if (b > 0) log_bytes += b;
+        int c = program_ready ? output.Read(buffer, sizeof buffer) : 0;
+        if (c > 0) program_bytes += c;
+        return a < 0 || b < 0 || c < 0 ? -1 : a + b + c;
+    }
+
+    void ReadLoop() {
+        try {
+            while (!stop && !cancel && SessionClock::now() < deadline) {
+                int n = Drain();
+                if (n < 0) { failed = true; break; }
+                if (!n) WaitForRetry(deadline);
+            }
+        } catch (...) { failed = true; }
+    }
+
+    bool Finish() {
+        if (cleaned) return *cleaned;
+        auto end = SessionClock::now() + chrono::seconds(2);
+        bool started = debugger.active;
+        bool ok = program.Stop(end);
+        if (!debugger.Stop(end)) ok = false;
+        stop = true;
+        if (reader.joinable()) reader.join();
+        input.Reset();
+        if (started) {
+            auto drained = [&] { return protocol.eof && log.eof && (!program_ready || output.eof); };
+            while (!drained()) {
+                if (SessionClock::now() >= end) { ok = false; break; }
+                int n = Drain();
+                if (n < 0) { ok = false; break; }
+                if (!n && !drained()) WaitForRetry(end);
+            }
+        }
+        protocol.Reset();
+        log.Reset();
+        output.Reset();
+        cleaned = ok && SessionClock::now() <= end;
+        return *cleaned;
+    }
+};
+
+DebugSession::DebugSession(ProcessDeadline deadline, const atomic<bool> &cancel, bool lines)
+    : state(make_unique<State>(deadline, cancel, lines)) {}
+DebugSession::~DebugSession() { Finish(); }
+
+void DebugSession::Start(const vector<string> &debugger, const string &cwd) {
+    state->Check();
+    if (state->debugger.Start(debugger, cwd, state->protocol, &state->log, &state->input))
+        throw Failure{"launch_failed"};
+    try {
+        state->reader = thread(&State::ReadLoop, state.get());
+    } catch (const system_error &) { throw Failure{"launch_failed"}; }
+}
+
+void DebugSession::StartProgram(const vector<string> &program, const string &cwd) {
+    state->CheckWritable();
+    if (state->program.Start(program, cwd, state->output))
+        throw Failure{"launch_failed"};
+    state->program_ready = true;
+}
+
+void DebugSession::Send(const string &payload) {
+    state->CheckWritable();
+    if (payload.empty() || payload.size() > MaxFrame ||
+        (state->lines && payload.find_first_of("\r\n") != string::npos)) throw Failure{"protocol_error"};
+    auto frame = state->lines ? payload + "\n" : cat("Content-Length: ", payload.size(), "\r\n\r\n", payload);
+    string_view remaining(frame);
+    while (!remaining.empty()) {
+        state->CheckWritable();
+        int n = state->input.Write(remaining);
+        if (n < 0) throw Failure{"protocol_error"};
+        if (!n) WaitForRetry(state->deadline);
+        remaining.remove_prefix((size_t)n);
+    }
+    state->Check();
+}
+
+string DebugSession::Receive() {
+    if (!state->debugger.active) throw Failure{"protocol_error"};
+    for (;;) {
+        {
+            lock_guard guard(state->lock);
+            state->Check();
+            if (!state->queue.empty()) {
+                auto result = std::move(state->queue.front());
+                state->queue.pop_front();
+                state->pending -= result.size();
+                return result;
+            }
+            if (state->closed) throw Failure{"protocol_error"};
+        }
+        WaitForRetry(state->deadline);
+    }
+}
+
+uint64_t DebugSession::ProgramBytes() const { return state->program_bytes; }
+uint64_t DebugSession::LogBytes() const { return state->log_bytes; }
+bool DebugSession::ProtocolError() const { return state->failed; }
+bool DebugSession::Finish() { return state->Finish(); }

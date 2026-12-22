@@ -2779,8 +2779,12 @@ struct Ast {
     // declaration and the checker at each body and statement, and throw
     // Cancelled when it is set.
     const atomic<bool> *cancel = nullptr;
+    // An interactive driver may impose a deadline in addition to a user
+    // interrupt. Only that driver needs a clock or a timeout policy.
+    function<void()> check_budget;
     void CheckCancel() const {
         if (cancel && cancel->load(memory_order_relaxed)) throw Cancelled {};
+        if (check_budget) check_budget();
     }
     // Set by the language server: the checker gives each generic function
     // nothing instantiated an exemplar check (TypeCheck::CheckExemplars).

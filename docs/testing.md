@@ -16,6 +16,7 @@
   - [Verify the internal debug report](#verify-the-internal-debug-report)
   - [Verify native debug artifacts](#verify-native-debug-artifacts)
   - [Replay source variables](#replay-source-variables)
+  - [Verify debug session cleanup](#verify-debug-session-cleanup)
 - [Fixture layout](#fixture-layout)
 - [Configurations and backends](#configurations-and-backends)
 - [Expected output and diagnostics](#expected-output-and-diagnostics)
@@ -675,6 +676,34 @@ initialization, shadowing, 64-bit limits, unsupported types, stale builds,
 call identity and stack truncation. The compiler supplies the declarations.
 The fixture supplies the native values and invocation identities. This
 check does not start a debugger or evaluate expressions.
+
+### Verify debug session cleanup
+
+Use the same build and Python environment as for the private artifact checks.
+Run from the checkout with local loopback sockets available.
+
+```sh
+python3 -B test/debug_session.py --exe build/bit
+python3 -I -B test/project_dev_process.py --exe build/bit
+python3 -B test/project_test_timeout.py --exe build/bit
+python3 -B test/process_capture.py --exe build/bit
+```
+
+The first script links a temporary C++ driver against the process layer.
+A local Python backend exchanges framed and line-based messages, then
+simulates blocked writes, partial replies, premature EOF and continuous
+output. A separate program and its worker exercise stdin EOF, output
+isolation, port reuse and cancellation. An unrelated service using the
+same executable must survive. The script checks open descriptors or handles
+after one and eight pairs of sessions. On POSIX it also checks a writer
+outside the group and sends SIGINT during a native compile.
+
+The real compiler runs a separate preflight deadline test and a deliberately
+slow C compiler. The session log shows the requested budget, wall time
+and cleanup time. Tests allow 500 ms of scheduling variation beyond the
+2000 ms cleanup budget. The other scripts cover existing watch, test and
+capture behavior. Use the [live checks](#verify-native-source-debugging)
+separately for actual debugger stops.
 
 ### Replay the HTTP clients
 

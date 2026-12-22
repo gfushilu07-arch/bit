@@ -2551,6 +2551,10 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
         }
         astp = make_unique<Ast>();
         auto &ast = *astp;
+        if (artifacts) {
+            ast.check_budget = [artifacts] { artifacts->CheckTime(); };
+            ast.CheckCancel();
+        }
         if (jsondiag) ast.sink = [&](const Diagnostic &d) { found.push_back(d); };
         if (inputs) {
             ast.embedded_input = [&](const string &path) { return inputs->Track(path); };
@@ -2605,6 +2609,7 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
             fclose(f);
         }
         ResolveTypeNames(ast);
+        if (artifacts) artifacts->CheckTime();
         // As after the parse, which an unknown type name is part of.
         if (!ast.errors.empty()) return 1;
         // With --stats, printed by every run that gets this far, so that one
@@ -2621,10 +2626,12 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
         }
         if (parseonly) return 0;
         TypeCheckProgram(ast, library, nocgen);
+        if (artifacts) artifacts->CheckTime();
         // The checker reported the errors it went on past, root by root.
         if (!ast.errors.empty()) return 1;
         if (optlevel < 0) optlevel = debuginfo ? 0 : DEFAULTOPTLEVEL;
         Optimizer opt(ast, optlevel);
+        if (artifacts) artifacts->CheckTime();
         if (specs) {
             string s;
             opt.DumpSpecs(s);
@@ -2834,6 +2841,7 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
             // as large as the compile thread's where the platform lets it
             // (CMakeLists.txt).
             auto code = RunOnCompilerStack(compile);
+            if (artifacts) artifacts->CheckTime();
             if (code) return code;
             if (building) {
                 // Inspection modes can stop before code generation. Never link

@@ -169,8 +169,14 @@ def check(bit, work):
             dict(path=slow, status="timeout", exit_code=None, timeout_ms=1000)], (out, err[:100])
 
     assert lock.read_bytes() == original
-    (root / slow).write_text('import os;\nfn main() { assert(append_file("bit.lock", "\\n")); sleep_ms(10000); }\n')
-    r = suite("--timeout-ms", "1000", "--json=2")
+    (root / slow).write_text('import os;\nfn main() { assert(append_file("bit.lock", "\\n")); '
+                             'sleep_ms(10000); print("finished sleep"); }\n')
+    # The file budget includes JIT startup. Allow the worker to reach the
+    # edit on a busy host, then prove it timed out before the snapshot check.
+    edit_budget = 3000
+    start = time.monotonic()
+    r = suite("--timeout-ms", str(edit_budget), "--json=2")
+    assert time.monotonic() - start >= edit_budget / 1000 and b"finished sleep" not in r.stderr, r
     assert not r.stdout and b"manifest or lock changed" in r.stderr and b"later test" not in r.stderr, r
     assert lock.read_bytes() == original + b"\n"
     lock.write_bytes(original)

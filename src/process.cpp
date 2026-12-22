@@ -33,6 +33,9 @@
 
 namespace goose {
 
+static ProcessResult RunBudgeted(const vector<string> &argv, const string &cwd, const ProcessBudget &budget,
+                                 const atomic<bool> *additional);
+
 static ProcessResult RunProcessImpl(const vector<string> &argv, const string &cwd, bool echo,
                                     FILE *forward, bool progress) {
     ProcessResult r;
@@ -40,6 +43,7 @@ static ProcessResult RunProcessImpl(const vector<string> &argv, const string &cw
         r.output = "cannot start (nothing)";
         return r;
     }
+    if (auto budget = ProcessBudget::Current()) return RunBudgeted(argv, cwd, *budget, nullptr);
     vector<const char *> args;
     for (auto &a : argv) args.push_back(a.c_str());
     args.push_back(nullptr);
@@ -120,6 +124,8 @@ static bool WaitForRetry(ProcessDeadline deadline) {
     this_thread::sleep_until(min(deadline, now + chrono::milliseconds(3)));
     return true;
 }
+
+#include "debug_session.inc"
 
 ProcessResult RunProcessUntil(const vector<string> &argv, const string &cwd,
                               FILE *forward, ProcessDeadline deadline) {
@@ -241,6 +247,7 @@ int WatchProcess::Stop() {
 // Only the preflight helper needs capture. The watcher must be able to
 // cancel it during a silent command, a flood or a wait for pipe EOF.
 ProcessResult WatchProcess::Capture(const vector<string> &argv, const atomic<bool> &cancel) {
+    if (auto budget = ProcessBudget::Current()) return RunBudgeted(argv, "", *budget, &cancel);
     if (cancel) throw Cancelled {};
     struct Pipe {
 #ifdef _WIN32

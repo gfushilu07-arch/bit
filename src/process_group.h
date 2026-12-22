@@ -65,8 +65,8 @@ static wchar_t *gs_group_command(char *const *args) {
     return w;
 }
 
-static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
-                          HANDLE out, HANDLE err) {
+static int gs_group_start_io(gs_group *g, char *const *argv, const char *cwd,
+                             HANDLE input, HANDLE out, HANDLE err) {
 #if !defined(PROC_THREAD_ATTRIBUTE_JOB_LIST) || defined(SUNBIT_TEST_NO_PROCESS_GROUP)
     return ERROR_NOT_SUPPORTED;
 #else
@@ -87,8 +87,11 @@ static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if (!SetInformationJobObject(g->job, JobObjectExtendedLimitInformation, &limits, sizeof limits))
         goto done;
-    streams[0] = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                              &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (input) {
+        if (!DuplicateHandle(self, input, self, &streams[0], 0, TRUE, DUPLICATE_SAME_ACCESS))
+            goto done;
+    } else streams[0] = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                    &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (streams[0] == INVALID_HANDLE_VALUE) goto done;
     for (DWORD i = 1; i < count; i++) {
         if (!DuplicateHandle(self, i == 1 ? out : err, self, &streams[i], 0, TRUE,
@@ -272,8 +275,8 @@ static int gs_group_guard(gs_group *g) {
     return rc;
 }
 
-static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
-                          int out, int err) {
+static int gs_group_start_io(gs_group *g, char *const *argv, const char *cwd,
+                             int input, int out, int err) {
 #if !defined(POSIX_SPAWN_SETPGROUP) || !defined(POSIX_SPAWN_SETSIGDEF) || \
     !defined(POSIX_SPAWN_SETSIGMASK) || !defined(WNOWAIT) || defined(SUNBIT_TEST_NO_PROCESS_GROUP)
     return ENOTSUP;
@@ -312,7 +315,8 @@ static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
         /* A diagnostic file opened with stdin closed can itself be fd 0. */
         if (!rc) rc = posix_spawn_file_actions_adddup2(&io, out, STDOUT_FILENO);
         if (!rc) rc = posix_spawn_file_actions_adddup2(&io, out == err ? STDOUT_FILENO : err, STDERR_FILENO);
-        if (!rc) rc = posix_spawn_file_actions_addopen(&io, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+        if (!rc && input >= 0) rc = posix_spawn_file_actions_adddup2(&io, input, STDIN_FILENO);
+        else if (!rc) rc = posix_spawn_file_actions_addopen(&io, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
         if (!rc) rc = gs_group_guard(g);
         if (!rc) {
             rc = posix_spawnattr_setpgroup(&attr, g->guard);
@@ -378,3 +382,12 @@ static int gs_group_finish(gs_group *g, int *code, int *sig) {
     return rc;
 }
 #endif
+
+static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
+                          gs_group_stream out, gs_group_stream err) {
+#ifdef _WIN32
+    return gs_group_start_io(g, argv, cwd, NULL, out, err);
+#else
+    return gs_group_start_io(g, argv, cwd, -1, out, err);
+#endif
+}

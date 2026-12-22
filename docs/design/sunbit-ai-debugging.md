@@ -4,7 +4,9 @@
 
 建议从一个失败测试开始。让 AI 指出想验证的源码位置和变量，工具在本机完成启动、命中断点、单步和回收，返回一份能与源码逐项核对的结果。开发者可以按记录的构建选项和源码位置用 LLDB 或 GDB 复查。AI 修改代码后，仍由原来失败的命令判断修复是否有效。
 
-当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。[SUNB-140](https://multica.ai/sunbit/issues/01a2988e-8404-7c34-9ac4-1a782e36eeef) 可用真实构建和录制的暂停帧[核对变量](#已实现的变量判定)。`bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，下面的失败测试仍用现有工具手工串联。
+当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。[SUNB-140](https://multica.ai/sunbit/issues/01a2988e-8404-7c34-9ac4-1a782e36eeef) 可用真实构建和录制的暂停帧[核对变量](#已实现的变量判定)。[SUNB-141](https://multica.ai/sunbit/issues/01a2988e-8f1a-74a7-beff-1d2295206d43) 已实现[双向会话与回收](#已实现的双向会话)。
+
+`bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，下面的失败测试仍用现有工具手工串联。
 
 **首版决策**　一个请求选择一个测试、一个精确断点和最多一次单步。返回值只说明这次运行看到的事实。先读[观测与退出判定](#调用方如何判读)，再看[接口边界](#首版请求边界)和[复验方法](#怎样复验)。实施依赖及进度见 [SUNB-137](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae) 的子任务。
 
@@ -204,6 +206,16 @@ macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [
 
 同一预算覆盖预检、等待锁、编译链接、调试器握手、暂停和后续执行，输出不断时也检查截止时间。超时或取消先请求终止被调程序，再终止调试器并回收本次创建的资源。另留最多 2000 毫秒清理预算，独立记录总耗时。沿用[受管进程](sunbit-dev.md#嵌套受管进程)的归属检查，针对另建进程组的被调程序验证清理。只结束己方拥有的进程。超限或证据缺失必须标记 `unconfirmed`，不得假报成功。主动脱离、宿主被强杀和内核阻塞不提供同步清理保证。
 
+#### 已实现的双向会话
+
+[DebugSession](../../src/process.h) 由一个适配器持有，接收本次构建的绝对截止时间和取消标记。[进程层](../../src/debug_session.inc)只拆分带 `Content-Length` 的消息或以 LF、CRLF 结束的记录。后台读线程轮流排空调试器标准输出、调试器错误流和程序输出。只有第一路进入协议队列，另外两路仅计字节。写入端在管道满时仍能响应取消。单条载荷最多 1 MiB，待处理载荷最多 4 MiB、65536 条。EOF 前到达的完整回复仍可读，发现 EOF 后拒绝发送新命令或启动程序。
+
+`StartProgram` 只管理本次直接启动的独立程序，标准输入为 EOF。POSIX 以守护子进程保留进程组，Windows 以 Job Object 管理进程树。`Finish()` 先终止程序组，再终止调试器组，等待退出并排空管道，共用 2000 毫秒。调用者要检查它的返回值及收尾后的 `ProtocolError()`，避免忽略最后一条有效回复之后的坏帧。继承写端仍未关闭、归属或回收未确认时禁止成功。主动脱离进程组且关闭全部继承管道的进程无法靠此机制追踪。
+
+同一截止时间从工程预检前开始。编译线程在解析声明、检查函数与语句以及阶段交接时协作检查。外部构建工具受同一预算约束，合并诊断最多保留 8 MiB，溢出后继续排空并拒绝使用残缺结果。系统调用或单次编译步骤本身可能晚于检查点返回。普通构建、`bit dev` 和 `bit test` 继续走原来的调用路径。
+
+本层验证了独立进程和模拟对端。真实调试器自行启动程序时，适配器仍须证明程序归属、输出隔离和自然退出状态，不能用调试器进程退出代替。尚未实现真实会话的请求关联、断点或单步。
+
 ## 调用方如何判读
 
 [JSON Schema](sunbit-debug-v1.schema.json)验证字段形态。[读取端](../../test/debug_validate.py)同时核对跨记录的身份、顺序、数值范围、路径、字节上限和进程退出码。绑定不明时不允许带 `binding`。声明变量变化时，两次暂停中可对照的上层调用帧必须一致。即使帧一致，生成方仍须独立证明调用实例相同。报告有四个独立维度。
@@ -260,6 +272,10 @@ python3 -B test/project_test_cli.py --exe build/bit
 
 运行 `python3 -B test/debug_values.py --exe build/bit`。用三个真实构建的清单重放暂停，检查本例的 6、7 和 48、分支遮蔽、类型边界、调用切换及栈裁剪。原生调试器能否在这些位置停住并提供相应的槽，由适配器另验。
 
+### 复验通信与回收
+
+运行 `python3 -B test/debug_session.py --exe build/bit`。对端模拟握手、阻塞写、半包、最后继续与输出洪流。检查超时、取消、端口、延迟写入标记和多轮句柄数量，同时验证同名无关服务存活。独立编译入口覆盖预检和卡住的外部编译器。配套进程回归见[测试指南](../testing.md#verify-debug-session-cleanup)。
+
 ### 如何评价 AI 收益
 
 先用已指定断点和预期的夹具验证工具正确性。另设盲测，至少包含同一断言下的算式错误和上游输入错误、看日志即可解决的编译失败、仅在原配置出现的故障、无故障对照。只给模型相同的源码版本、失败报告和必要诊断，不提供正确断点、变量、答案或补丁。
@@ -269,6 +285,8 @@ python3 -B test/project_test_cli.py --exe build/bit
 首版不含条件筛选、第 N 次命中、数组预览、常驻会话、MCP、Windows 调试后端或 JIT 交互断点。是否扩展取决于盲测中实际缺少的证据。当前已有的手工实验不能证明 AI 修复率提升。
 
 ## 参考与取舍
+
+- [Go 1.24.0 的 WaitDelay](https://github.com/golang/go/blob/go1.24.0/src/os/exec/exec.go)处理子进程退出与继承管道尚未关闭之间的差异。[Go 团队关于取消的说明](https://go.dev/blog/pipelines)讨论了下游停止消费时的阻塞。[libuv 1.51.0](https://github.com/libuv/libuv/blob/v1.51.0/src/unix/process.c)展示了分别配置子进程标准流的方法。Sunbit 复用现有进程组和 Job Object，用独立读线程排空三路数据，不额外启动事件循环。以保留写端的孙进程和停止读取输入的调试器检验。
 
 - [LLVM 20.1.0 源码调试](https://releases.llvm.org/20.1.0/docs/SourceLevelDebugging.html)与[赋值跟踪](https://releases.llvm.org/20.1.0/docs/AssignmentTracking.html)区分变量位置和赋值。[Delve 1.24.2](https://github.com/go-delve/delve/blob/v1.24.2/service/dap/server.go)会标记被遮蔽的局部量。Sunbit 在生成 C 前保留声明身份，无法选定唯一绑定时不展示值，无需引入 LLVM 或 Delve 依赖。
 - [CC 2024 对调试信息覆盖率的研究](https://arxiv.org/abs/2402.04811)和 [PLDI 2025 对控制流与调试信息一致性的研究](https://doi.org/10.1145/3729267)提供了两种核对角度。这里分别测试缺少值与给出错误值的情形，用未赋值的 C 槽和循环重入验证拒绝规则。

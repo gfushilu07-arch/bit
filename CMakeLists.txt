@@ -13,6 +13,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 add_executable(goose
     src/main.cpp
     src/process.cpp
+    src/debug_session.inc
     src/vendor.cpp
     src/vendor.h
     src/vendor_hash.h

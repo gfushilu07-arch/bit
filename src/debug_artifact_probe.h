@@ -24,10 +24,13 @@ inline int ProbeDebugArtifacts(const vector<string> &args, const function<int(De
         if (puts(out.s.c_str()) == EOF || fflush(stdout)) throw DebugArtifacts::Failure { "protocol_error" };
     };
     report.outcome = "build_failed";
+    bool cleanup_unknown = false;
     try {
         if (!InstallWatchInterrupt()) throw DebugArtifacts::Failure { "cancelled" };
         ProcessBudget budget(artifacts.deadline, watch_interrupted);
-        if (build(artifacts) || !artifacts.published) throw DebugArtifacts::Failure { "build_failed" };
+        auto code = build(artifacts);
+        artifacts.CheckTime();
+        if (code || !artifacts.published) throw DebugArtifacts::Failure { "build_failed" };
         send("ready", true);
         for (auto stage : { "launch", "stop", "report" }) {
             for (auto expected : cat(stage, "\n")) {
@@ -41,6 +44,9 @@ inline int ProbeDebugArtifacts(const vector<string> &args, const function<int(De
         return artifacts.Cleanup() ? 0 : 1;
     } catch (const ProcessBudget::Expired &expired) {
         report.outcome = expired.cancelled ? "cancelled" : "timeout";
+        cleanup_unknown = expired.unconfirmed;
+    } catch (const ProcessBudget::CleanupFailed &) {
+        cleanup_unknown = true;
     } catch (const Cancelled &) {
         report.outcome = "cancelled";
     } catch (const DebugArtifacts::Failure &failure) {
@@ -51,6 +57,7 @@ inline int ProbeDebugArtifacts(const vector<string> &args, const function<int(De
         fprintf(stderr, "%s\n", e.what());
     }
     artifacts.Cleanup();
+    if (cleanup_unknown) report.cleanup = "unconfirmed";
     report.elapsed_ms = chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - artifacts.start).count();
     return WriteDebugReport(report);
 }
