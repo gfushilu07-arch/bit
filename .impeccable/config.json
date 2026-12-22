@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "website/index.html"
+        ],
+        "createdAt": "2026-12-22T12:30:11.685Z",
+        "reason": "Codex verified the hero, examples and docs sections use full-width backgrounds with inner .wrap gutters. The closest visible text was at least 16 px from a section edge in both languages at 10 widths from 320 to 1440 px."
+      }
+    ]
+  }
+}
