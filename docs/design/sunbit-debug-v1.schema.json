@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Sunbit native debug report format 1 (internal)",
+  "title": "Sunbit native debug report format 1",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "outcome", "observation", "program", "cleanup", "elapsed_ms", "truncated", "stops"],

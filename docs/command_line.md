@@ -4,6 +4,7 @@
 <summary>Table of contents</summary>
 
 - [1. Commands](#1-commands)
+  - [bit debug](#bit-debug)
 - [2. Running a program](#2-running-a-program)
 - [3. Building an executable](#3-building-an-executable)
 - [4. Checking a program](#4-checking-a-program)
@@ -24,7 +25,8 @@ One executable, `goose`, is the compiler, the in-process runner, the build
 tool, the package fetcher, the formatter and the language server. This page
 describes all of it. `goose help` prints a summary, and `goose help
 <command>` the options of one command. How a program uses libraries, and how
-to make one, is in [packages.md](packages.md).
+to make one, is in [packages.md](packages.md). Sunbit-specific commands
+on this page use the `bit` driver.
 
 ## 1. Commands
 
@@ -62,6 +64,55 @@ one program, its *root file*: the file that holds `main` and declares the
 program's packages. Everything after `--` belongs to the program being run.
 `--help` or `-h` anywhere before a `--` prints the help on the command given,
 and `goose --version` is `goose version`.
+
+### bit debug
+
+Use `bit debug --help` or `bit help debug` for the command summary.
+Only `bit` accepts this command.
+
+```text
+bit debug --json=1 --test tests/NAME_test.goose --break PATH:LINE --watch NAME[,NAME...]
+          [--project FILE] [--next 0|1] [--timeout-ms N] [--locked] [--offline]
+```
+
+Run in a trusted application project or select its manifest with
+`--project path/to/bit.project`. The command uses a fresh native
+`-g -O0` build, with locked and offline dependency resolution even when
+the two flags are omitted. Test code can still access host resources.
+Use Apple LLDB DAP on macOS or GDB MI2 on Linux. The driver selects
+one backend and never retries with another.
+
+| Option | Meaning |
+| --- | --- |
+| `--test` | One exact discovered test path relative to the manifest directory. |
+| `--break` | One source file from this build and a positive line number, split at the final colon. Use a project-relative path or `@alias/file.goose:3` for a direct path dependency. Use forward slashes and omit `.` and `..` components. |
+| `--watch` | 1 to 16 distinct source identifiers, comma-separated without spaces. Only verified integer and boolean values in the top frame are returned. |
+| `--next` | 0 for the first exact hit only (default), 1 to also step over a source line. |
+| `--timeout-ms` | 1 to 2147483647 milliseconds, default 10000, shared by preparation, build, debugger and execution. Cleanup has up to 2000 additional milliseconds. |
+
+Supply each option at most once. The command takes no program arguments
+or debugger commands. See [Inspect a failing test](debugger.md#inspect-a-failing-test)
+for an example and platform requirements.
+
+`--json=1` is required. A missing or unsupported format gives a brief
+diagnostic on stderr and leaves stdout empty. With format 1, read one
+[JSON report](design/sunbit-debug-v1.schema.json) from stdout, including
+on request errors. Stderr stays empty. Check both the report and the
+command status. Reject missing or malformed output. Reports are limited
+to 16384 bytes including the newline. Check `truncated` and `omitted`
+before relying on the absence of a frame, variable or change.
+
+| Status | Meaning |
+| ---: | --- |
+| 0 | `observed` with all requested stops, natural program exit and confirmed cleanup. The test itself may have failed. |
+| 1 | Missed or unresolved breakpoint, build or execution failure, interruption, timeout, stale inputs or other failure. Unconfirmed cleanup or a failed report write also gives 1. |
+| 2 | Invalid request, unsupported source path or unavailable backend, including Windows. |
+
+Read `program.exit_code` only for `program.state` equal to `exited`.
+A program can exit with 124 normally. A deadline expiry has
+`outcome` equal to `timeout`, even when `observation` is already
+`complete`. If `cleanup` is `unconfirmed`, check for surviving processes
+before another run.
 
 ## 2. Running a program
 
@@ -767,7 +818,8 @@ own C, the libraries it links and the executable's name
 | `build`, `check`, `fetch`, `-o` | 0 on success, 1 on an error in the program, a failed C compile or a failed fetch. |
 | `format` | 0 when every file is formatted, 1 when `--check` found one that is not, 2 on a file that does not parse or a wrong option. |
 | `toolchain` | 1 when there is no C compiler. |
-| any | 1 on a wrong option, a mistyped command, or a missing file. |
+| [`bit debug`](#bit-debug) | 0 for a complete observation with confirmed exit and cleanup, 2 for an invalid or unsupported request, 1 for other failures. |
+| Other `goose` commands | 1 on a wrong option, a mistyped command, or a missing file. |
 
 ## 14. Options for working on the compiler
 

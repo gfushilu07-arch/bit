@@ -77,9 +77,7 @@
 #include "project_vendor.h"
 #include "project_doc.h"
 #include "project_watch.h"
-#include "debug_artifacts.h"
-#include "debug_dap.h"
-#include "debug_mi.h"
+#include "project_debug.h"
 #include "debug_artifact_probe.h"
 
 extern "C" char **gs_cli_args(int *argc, char **argv);
@@ -1259,6 +1257,33 @@ a save. Errors and exits wait for another edit. Ctrl-C stops watching.
   --offline             Use local sources only (always in effect).
   --vendored            Verify vendor/ beside the manifest, or use --vendored=DIR.
 )";
+    if (sunbit_driver && topic == "debug") return
+R"(usage: bit debug --json=1 --test TEST_FILE --break PATH:LINE --watch NAME[,NAME...]
+                 [--next 0|1] [--timeout-ms N] [--project FILE] [--locked] [--offline]
+
+Run one trusted project test once with native -g -O0. Requires Apple LLDB DAP
+(LLVM 21) on macOS or GDB MI2 on Linux. The program reads EOF. Its output,
+compiler diagnostics and debugger logs are discarded.
+
+  --test TEST_FILE      Select a discovered tests/*_test.goose file.
+  --break PATH:LINE     First hit at this exact line (1-based). Use a path
+                        relative to the manifest or @alias/path for a direct
+                        local dependency.
+  --watch NAMES         Inspect 1 to 16 distinct comma-separated identifiers.
+                        Only integer and boolean scalars are readable.
+  --next N              Step over one source line after the hit (0 or 1,
+                        default 0).
+  --timeout-ms N        Budget for build and run, 1..2147483647 (default 10000).
+  --project FILE        Read this manifest (default ./bit.project).
+  --locked              Require a current lock (always in effect).
+  --offline             Resolve dependencies locally (always in effect).
+  --json=1              Required. Write one format 1 report to stdout.
+
+Exit 0 means a complete observation with natural exit and confirmed cleanup.
+Check program.exit_code separately and rerun the original test after editing.
+Exit 2 indicates an invalid request or unsupported path or backend.
+Other failures, including uncertain cleanup, exit 1.
+)";
     if (sunbit_driver && topic == "test") return
 R"(usage: bit test [--project FILE] [--locked] [--offline] [--vendored[=DIR]] [--jit | --native] [-O0 | -O1 | -O2]
                 [--debug | -g | --debug-info] [--stats] [--list | --timeout-ms N]
@@ -1472,6 +1497,7 @@ static string DriverText(string text) {
                                                  "  lock       Record exact project dependencies in bit.lock.\n"
                                                   "  dev        Run, check or test the project after edits.\n"
                                                   "  test       Run the project tests.\n"
+                                                  "  debug      Observe one test at a source breakpoint.\n"
                                                   "  deps       Inspect the locked dependency graph.\n"
                                                   "  doc        Query declarations, signatures and examples.\n"
                                                   "  vendor     Export verified dependency sources.\n"
@@ -1623,7 +1649,7 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
 // The commands, in the order the help lists them.
 static vector<string> DriverVerbs() {
     vector<string> verbs { "run", "build", "check", "fetch" };
-    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "dev", "test", "deps", "doc", "vendor", "upgrade",
+    if (sunbit_driver) verbs.insert(verbs.end(), { "init", "lock", "dev", "test", "debug", "deps", "doc", "vendor", "upgrade",
                                                  "add", "remove", "cache", "registry", "search", "info", "publish", "yank" });
     verbs.insert(verbs.end(), { "format", "toolchain", "version", "lsp", "completion", "help" });
     return verbs;
@@ -2075,13 +2101,21 @@ int Main(int argc, char **argv) {
     }
     // Errors and warnings in color on a terminal (--color changes it).
     stderrcolor = StderrColor(false);
-    auto probe = sunbit_driver && argc >= 2 ? string_view(argv[1]) : string_view{};
-    if (probe == "--sunbit-debug-dap" || probe == "--sunbit-debug-mi" || probe == "--sunbit-debug-artifacts") {
-        auto backend = probe == "--sunbit-debug-dap" ? DebugProbe::Dap :
-                       probe == "--sunbit-debug-mi" ? DebugProbe::Mi : DebugProbe::Artifacts;
-        return ProbeDebugArtifacts(vector<string>(argv + 2, argv + argc), [&](DebugArtifacts &build) {
+    // A malformed JSON request must never turn into a successful help
+    // page. Accept the normal help forms only when used on their own.
+    auto entry = sunbit_driver && argc >= 2 ? string_view(argv[1]) : string_view{};
+    if (verb == "debug" || entry == "--sunbit-debug-dap" || entry == "--sunbit-debug-mi" ||
+        entry == "--sunbit-debug-artifacts") {
+        if (verb == "debug" && argc == 3 && (string_view(argv[2]) == "--help" || string_view(argv[2]) == "-h")) {
+            fputs(HelpText(verb).c_str(), stdout);
+            return 0;
+        }
+        auto backend = HostDebugger();
+        if (entry == "--sunbit-debug-dap") backend = DebugBackend::Dap;
+        if (entry == "--sunbit-debug-mi") backend = DebugBackend::Mi;
+        return RunProjectDebug(vector<string>(argv + 2, argv + argc), [&](DebugArtifacts &build) {
             return CompileCommand(exe, {}, "build", 0, nullptr, 0, {}, &build);
-        }, backend);
+        }, backend, entry == "--sunbit-debug-artifacts" ? ProbeDebugArtifacts : nullptr);
     }
     // --help anywhere before a `--` is the help on the command given, or on
     // all of them when none is; --version likewise prints the version.
@@ -3009,6 +3043,28 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
 #endif
 
 namespace goose {
+
+// A debug invocation is the only operation of this driver process. Keep
+// the JSON destination out of all compiler and debugger child processes.
+static FILE *OpenDebugOutput() {
+#ifdef _WIN32
+    // No Windows backend. The private adapter probes also fail before build.
+    return nullptr;
+#else
+    int fd = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3);
+    if (fd < 0) return nullptr;
+    auto output = fdopen(fd, "wb");
+    if (!output) { close(fd); return nullptr; }
+    int sink = open("/dev/null", O_WRONLY | O_CLOEXEC);
+    if (sink < 0 || dup2(sink, STDERR_FILENO) < 0 || dup2(sink, STDOUT_FILENO) < 0) {
+        if (sink >= 0) close(sink);
+        fclose(output);
+        return nullptr;
+    }
+    if (sink > STDERR_FILENO) close(sink);
+    return output;
+#endif
+}
 
 bool ArtifactDirectory::Open(const string &path) {
 #ifdef _WIN32

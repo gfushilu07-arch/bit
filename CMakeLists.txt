@@ -47,6 +47,7 @@ add_executable(goose
     src/project_git.h
     src/project_registry.h
     src/project_test.h
+    src/project_debug.h
     src/project_watch.h
     src/project_lock.h
     src/toolchain.h

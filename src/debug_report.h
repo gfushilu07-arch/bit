@@ -1,4 +1,4 @@
-// Internal native debug contract. Included after lexer.h and json.h.
+// Native debug contract for bit debug --json=1. Included after lexer.h and json.h.
 // No process, filesystem discovery or debugger-specific protocol lives here.
 #pragma once
 #include "project_names.h"

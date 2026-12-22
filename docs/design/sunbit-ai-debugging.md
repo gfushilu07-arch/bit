@@ -1,12 +1,12 @@
 # 让 AI 用源码调试验证一个猜想
 
-2026-12-22 · 设计提案 · [SUNB-126 原生调试基线](https://multica.ai/sunbit/issues/01a2932b-ea95-7ca4-abc9-fdc5ec3a0b39) · [SUNB-137 AI 调试快照](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae)
+2026-12-22 · 首版实现与验证 · [SUNB-126 原生调试基线](https://multica.ai/sunbit/issues/01a2932b-ea95-7ca4-abc9-fdc5ec3a0b39) · [SUNB-137 AI 调试快照](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae)
 
 建议从一个失败测试开始。让 AI 指出想验证的源码位置和变量，工具在本机完成启动、命中断点、单步和回收，返回一份能与源码逐项核对的结果。开发者可以按记录的构建选项和源码位置用 LLDB 或 GDB 复查。AI 修改代码后，仍由原来失败的命令判断修复是否有效。
 
-当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。[SUNB-140](https://multica.ai/sunbit/issues/01a2988e-8404-7c34-9ac4-1a782e36eeef) 可用真实构建和录制的暂停帧[核对变量](#已实现的变量判定)。[SUNB-141](https://multica.ai/sunbit/issues/01a2988e-8f1a-74a7-beff-1d2295206d43) 已实现[双向会话与回收](#已实现的双向会话)。[SUNB-142](https://multica.ai/sunbit/issues/01a2988e-9baf-7f0d-a926-264ddd1d9fd9) 已在 macOS 接通 [Apple LLDB DAP](#已实现的-apple-lldb-dap-适配器)。[SUNB-143](https://multica.ai/sunbit/issues/01a2988e-a809-7906-928e-5628644585a1) 已在 Linux 接通 [GDB MI2](#已实现的-linux-gdb-mi2-适配器)。
+已有的调试入口包括 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。[SUNB-140](https://multica.ai/sunbit/issues/01a2988e-8404-7c34-9ac4-1a782e36eeef) 可用真实构建和录制的暂停帧[核对变量](#已实现的变量判定)。[SUNB-141](https://multica.ai/sunbit/issues/01a2988e-8f1a-74a7-beff-1d2295206d43) 已实现[双向会话与回收](#已实现的双向会话)。[SUNB-142](https://multica.ai/sunbit/issues/01a2988e-9baf-7f0d-a926-264ddd1d9fd9) 已在 macOS 接通 [Apple LLDB DAP](#已实现的-apple-lldb-dap-适配器)。[SUNB-143](https://multica.ai/sunbit/issues/01a2988e-a809-7906-928e-5628644585a1) 已在 Linux 接通 [GDB MI2](#已实现的-linux-gdb-mi2-适配器)。
 
-`bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，[内部验收](#复验-apple-lldb-dap)覆盖下面的失败测试。
+[SUNB-144](https://multica.ai/sunbit/issues/01a2988e-b4db-7302-a201-60e3693012fc) 已在本次源码构建中开放 [`bit debug`](../command_line.md#bit-debug)。可在 macOS 或 Linux 上[复验失败测试](../debugger.md#inspect-a-failing-test)。Windows 可以构建带 PDB 的程序，调试请求会返回 `unsupported_backend`。
 
 **首版决策**　一个请求选择一个测试、一个精确断点和最多一次单步。返回值只说明这次运行看到的事实。先读[观测与退出判定](#调用方如何判读)，再看[接口边界](#首版请求边界)和[复验方法](#怎样复验)。实施依赖及进度见 [SUNB-137](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae) 的子任务。
 
@@ -28,14 +28,14 @@ fn main() {
 
 已有命令 `bit test --locked --offline --json=2 tests/area_test.goose` 指出失败的测试文件，标准错误指向第 7 行。此时 `area` 已经返回，断言处的栈里找不到它的局部变量。AI 可以从调用处提出一个具体问题，传入的参数是否正确，还是第 2 行的计算有误？
 
-建议一次请求就能回答这个问题。下面的命令仅展示拟议用法。
+在工程目录运行以下命令。它会执行测试，请只在受信任的工程中使用。
 
 ```sh
 bit debug --test tests/area_test.goose --break tests/area_test.goose:2 \
   --watch w,h,a --next 1 --timeout-ms 10000 --locked --offline --json=1
 ```
 
-下面是[内部格式 1](sunbit-debug-v1.schema.json)的示例。数值来自 macOS 手工实验。标识和耗时为示意值。
+下面是[格式 1](sunbit-debug-v1.schema.json)的示例。两次暂停的位置、变量和程序退出码来自相同的失败测试。标识和耗时为示意值。
 
 ```json
 {
@@ -146,6 +146,8 @@ fn main() { triple(7); }
 
 [请求解析器](../../src/debug_report.h)与 [`bit test` 共用测试文件名和词法规则](../../src/project_names.h)。它检查参数拼写、范围和相对路径结构。测试是否存在、源码行是否属于本次构建、变量是否已初始化，需要分别由测试发现、构建清单和暂停事件证明。内部用例提供模拟记录，不会根据请求自动认定断点命中。
 
+[工程调试入口](../../src/project_debug.h)在参数校验后选择一个本地后端。构建前单独保存带 `CLOEXEC` 的报告通道，把编译器、测试程序和后端的原始输出与对外报告隔离。正常格式请求只向标准输出写一份报告，标准错误为空。缺失或未知格式只向标准错误写简短提示。只有单独的 `bit debug --help`、`bit debug -h` 和 `bit help debug` 返回帮助文本。调用方应核对进程状态，并拒绝缺失或不完整的报告。
+
 ### 只启动本次构建
 
 1. 驱动在工程检查前建立单调时钟截止时间。复用[工程测试驱动](../../src/project_test.h)的应用检查、测试专属依赖、文件发现和锁校验，把测试编译与执行分开。每次请求至多启动一次被调程序。缺少调试器、构建失败或启动前发现输入变化时为零次。禁止先跑一次测试来查路径，禁止切换后端后自动重试。
@@ -155,7 +157,7 @@ fn main() { triple(7); }
 
 #### 已实现的构建交接
 
-[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 的[内部测试入口](../../src/debug_artifact_probe.h)在一个进程中复用工程检查与测试编译。它用固定的 `launch`、`stop`、`report` 三个检查点模拟后续调用者，不启动测试程序。内部消息含本机绝对路径，供[集成测试](../../test/debug_artifacts.py)读取，不能作为面向 AI 的报告。公开命令仍未开放。
+[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 的[内部测试入口](../../src/debug_artifact_probe.h)在一个进程中复用工程检查与测试编译。它用固定的 `launch`、`stop`、`report` 三个检查点模拟后续调用者，不启动测试程序。内部消息含本机绝对路径，供[集成测试](../../test/debug_artifacts.py)读取，仅用于核验构建过程。公开命令直接接收内存中的构建产物，输出脱敏后的报告。
 
 [DebugArtifacts](../../src/debug_artifacts.h) 持有本次构建的输入快照。应用检查、测试解析、编译期嵌入读取同一份原始字节，去除 BOM 只作用于解析副本。快照还包括可能遮蔽已有导入的缺失文件、清单、锁、声明的原生输入和缓存选择。选取断点时遍历测试编译单元实际加载的文件表，工程文件相对清单目录，直接路径依赖相对其包根。只接受唯一匹配且行号在文件范围内的条目。源行能否真正停住由后续适配器确认。
 
@@ -202,7 +204,7 @@ macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [
 
 #### 已实现的 Apple LLDB DAP 适配器
 
-[内部入口](../../src/debug_artifact_probe.h)复用测试构建、源码表与截止时间。[适配器](../../src/debug_dap.cpp)只接受 `/usr/bin/xcrun --find lldb-dap` 选出的 Apple LLVM 21.x。版本限制来自对初始化扩展、作用域和事件时序的依赖。目前实际验证的是 macOS arm64 上的 LLVM 21.0.0、LLDB 2103.0.37.1。其他工具链在编译前返回 `unsupported_backend`。
+[命令入口](../../src/project_debug.h)复用测试构建、源码表与截止时间。[适配器](../../src/debug_dap.cpp)只接受 `/usr/bin/xcrun --find lldb-dap` 选出的 Apple LLVM 21.x。版本限制来自对初始化扩展、作用域和事件时序的依赖。目前实际验证的是 macOS arm64 上的 LLVM 21.0.0、LLDB 2103.0.37.1。其他工具链在编译前返回 `unsupported_backend`。
 
 - 调试器以私有产物目录为工作目录，程序仍在工程目录执行。初始化禁用 LLDB 启动文件，只发送固定的设置和回读命令。确认工程初始化文件、符号脚本和动态值加载已关闭，并确认支持配置完成和终止程序，才允许发送一次 `launch`。关闭标准输入输出、终端、参数展开和自动摘要。项目测试实际读到 EOF，可向两个输出流写入伪协议文本且报告不受影响。适配器不发送 `evaluate`，也不使用响应里的 `evaluateName`。
 - 同时只发一个请求，以 `request_seq` 和命令配对。事件可以先于响应，模块和控制台事件不会产生暂停。首停需关联本地启动的程序、断点编号、线程、栈顶符号及本次构建的精确路径与行号。若断点被移行，保留解析位置并拒绝采集。仅在精确断点已验证、没有命中且程序自然退出时报告 `not_hit`。
@@ -274,6 +276,12 @@ bit test --native -g --locked --offline --json=2 tests/area_test.goose
 
 在同一工作目录，用 `lldb -x` 打开刚生成的原生测试程序，依次执行 `b area_test.goose:2`、`run`、`bt`、`frame variable`、`next`、`frame variable`、`continue`。上面的错误版本观察到 48 和退出码 1。改成 `w * h` 后重跑原命令。跨平台断点实验则把正确版本存入 `main.goose`，用 `print(answer);` 替换断言，执行 `bit build -g --locked --offline -o ./demo`。GDB 12.1 可用 `gdb -nx -q --interpreter=mi2 ./demo`，依次发送 `-break-insert main.goose:2`、`-exec-run`、`-stack-list-frames`、`-stack-list-variables --simple-values`、`-exec-next`、再次读变量、`-exec-continue`。每次执行后等待停止事件。
 
+### 复验公开命令
+
+运行 `python3 -B test/debug_cli.py --exe build/bit --require-debugger`。[真实调试用例](../../test/debug_cli_live.py)保留原始 JIT 命令，先确认第 7 行断言失败，再用原生调试报告验证实参和计算结果。把返回值硬编码为 42 时，原输入通过，保留输入 `area(2, 9)` 失败。改正算式后两个输入都通过，锁文件逐字节不变。另验重复调用、执行期间改源、构建失败和已取得快照后的超时。
+
+[故障用例](../../test/debug_cli_failure.py)在 Linux 用脚本模拟拒绝启动和通信中断，核对启动记录与真实测试写入的计数文件。两种情形都只选择一个后端、发送一次启动请求，分别执行零次和一次测试。跨平台运行方式见[测试指南](../testing.md#verify-bit-debug)。
+
 ### 复验内部报告
 
 按[测试指南](../testing.md#verify-the-internal-debug-report)准备 C++20 编译器、当前构建的 `bit` 和 Python 测试环境，从仓库根目录运行。测试专用的 `jsonschema` 不进入编译器或发行包。
@@ -316,6 +324,8 @@ python3 -B test/project_test_cli.py --exe build/bit
 首版不含条件筛选、第 N 次命中、数组预览、常驻会话、MCP、Windows 调试后端或 JIT 交互断点。是否扩展取决于盲测中实际缺少的证据。当前已有的手工实验不能证明 AI 修复率提升。
 
 ## 参考与取舍
+
+- [Delve 1.24.2 的 dlv test](https://github.com/go-delve/delve/blob/v1.24.2/Documentation/usage/dlv_test.md)在调试前编译专用的测试程序。[Cargo 0.89.0 的 cargo test --no-run](https://github.com/rust-lang/cargo/blob/0.89.0/src/doc/src/commands/cargo-test.md)将构建和执行分开。[debugpy 1.8.14](https://github.com/microsoft/debugpy/blob/v1.8.14/README.md)提供可连接的调试服务。Sunbit 复用测试发现与构建，在驱动内直接交接本次产物，只进行一次本地观测，不监听端口。原测试可能使用不同的后端或优化级别，仍要单独复验。
 
 - 对照 [pygdbmi 0.11.0.0 的解析器](https://github.com/cs01/pygdbmi/blob/v0.11.0.0/pygdbmi/gdbmiparser.py)、[MIEngine 的命令层](https://github.com/microsoft/MIEngine/blob/main/src/MICore/MICommandFactory.cs)和 GNU GDB 的[执行事件](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Program-Execution.html)、[栈命令](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Stack-Manipulation.html)。本次按 GDB 12.1 实录把有界解析、请求关联、来源判定分开，只发固定的 MI 命令，沿用 C++ 会话和 JSON 容器，运行时无需 Python 或 .NET。
 

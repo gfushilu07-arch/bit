@@ -14,10 +14,12 @@
   - [Replay edit and build measurements](#replay-edit-and-build-measurements)
   - [Verify native source debugging](#verify-native-source-debugging)
   - [Verify the internal debug report](#verify-the-internal-debug-report)
+  - [Verify bit debug](#verify-bit-debug)
   - [Verify native debug artifacts](#verify-native-debug-artifacts)
   - [Replay source variables](#replay-source-variables)
   - [Verify debug session cleanup](#verify-debug-session-cleanup)
   - [Verify the LLDB DAP adapter](#verify-the-lldb-dap-adapter)
+  - [Verify the GDB MI2 adapter](#verify-the-gdb-mi2-adapter)
 - [Fixture layout](#fixture-layout)
 - [Configurations and backends](#configurations-and-backends)
 - [Expected output and diagnostics](#expected-output-and-diagnostics)
@@ -629,7 +631,46 @@ UTF-8 byte budget, omitted records and rejection of inconsistent evidence.
 It also runs four different native failures through `bit test`, compares
 their identical format 2 output, then verifies the repaired test in both
 formats. The fixture needs no debugger. Use the live checks above to
-verify actual stops. The driver does not expose `bit debug` yet.
+verify actual stops or [run the public command](#verify-bit-debug).
+
+### Verify bit debug
+
+Use the Python environment above and a compiler built from the same
+checkout. The [command example](debugger.md#inspect-a-failing-test) shows
+the expected stops, values, program status and original test command.
+
+```sh
+python3 -B test/debug_cli.py --exe build/bit
+python3 -B test/debug_cli.py --exe build/bit --no-live
+python3 -B test/debug_cli.py --exe build/bit --require-debugger
+```
+
+All modes check usage, shell completions, the distinction from `goose`,
+rejected options, an unavailable debugger and format 1 reports. CI uses
+`--no-live` alongside both protocol replay suites. On Linux this also
+uses a scripted MI peer with a real native build to reject a launch or
+disconnect after the program starts. It checks the number of launch
+attempts and verifies cleanup. No GDB installation is needed for this
+part. Windows checks the unsupported backend response.
+
+Use `--require-debugger` for a real [Apple LLDB](#verify-the-lldb-dap-adapter)
+or [Linux GDB](#verify-the-gdb-mi2-adapter) run. Without either switch,
+the script reports a skip if the platform or debugger is unavailable.
+The test checks a failure with the default JIT, a native observation
+where the tool exits 0 and the program exits 1, then the same JIT
+command after correcting the source. A second input catches a constant
+answer. It also checks an unchanged lock, rejected source paths, zero
+launches on build failure, one launch across repeated hits, source
+edits, and a timeout after observation. After timeout the test also
+checks that the recorded process is gone. It requires a single JSON
+document and empty stderr for format 1, even on a compile error.
+
+Run `python3 -B test/sunbit_cli.py --bin-dir build` for ordinary builds
+and `dev-fast`. On Windows, run this check in a fresh shell without
+preloading `vcvars64.bat` so the MSVC discovery test can initialize
+the toolchain itself. Run `test/project_test_cli.py`, `test/project_test_json.py`,
+`test/project_test_debug.py` and `test/project_test_timeout.py` with
+`--exe build/bit` for the existing project test interfaces.
 
 ### Verify native debug artifacts
 
@@ -771,7 +812,7 @@ MI-shaped output. In the debug run the program reads EOF and writes to
 `/dev/null`. The test compares a separate result file, checks that no
 program output entered the report, and verifies that both the child
 and its group leader are gone after normal exit, cancellation and
-debugger loss. The public `bit debug` command is still under development.
+debugger loss. The [public command tests](#verify-bit-debug) run separately.
 
 ### Replay the HTTP clients
 

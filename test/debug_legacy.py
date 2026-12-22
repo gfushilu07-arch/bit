@@ -20,9 +20,9 @@ fn main() {
 def check_legacy(bit: Path, work: Path):
     env = dict(os.environ, SUNBIT_HOME=str(work / "cache"), GIT_ALLOW_PROTOCOL="")
     env.pop("SUNBIT_CACHE_DIR", None)
-    unknown = run([bit, "debug"], work, env, expected_code=1)
-    if unknown.stdout or b"unknown command debug" not in unknown.stderr:
-        raise AssertionError(unknown)
+    missing = run([bit, "debug"], work, env, expected_code=2)
+    if missing.stdout or missing.stderr.strip() != b"debug requires --json=1":
+        raise AssertionError(missing)
 
     project = work / "观察 样例"
     run([bit, "init", project], work, env)

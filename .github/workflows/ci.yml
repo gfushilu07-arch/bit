@@ -181,6 +181,7 @@ jobs:
           python -B test/debug_session.py --exe "$compiler"
           python -B test/debug_dap.py --exe "$compiler" --replay-only
           python -B test/debug_mi.py --exe "$compiler" --replay-only
+          python -B test/debug_cli.py --exe "$compiler" --no-live
           python test/project_test_json.py --exe "$compiler"
           python test/project_test_timeout.py --exe "$compiler"
           python test/candidate_bytecount.py --exe "$compiler"

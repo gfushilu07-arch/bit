@@ -1,4 +1,4 @@
-"""Independent wire checks for the internal Sunbit native debug report."""
+"""Independent wire checks for the Sunbit native debug report."""
 import json
 from pathlib import Path
 import re

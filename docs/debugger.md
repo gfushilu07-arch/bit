@@ -1,9 +1,11 @@
 # Debugging Sunbit programs
 
-Run `bit build -g` in the project directory, then open the executable in
-LLDB on macOS or GDB on Linux. With MSVC on Windows, keep the linked PDB
-beside the executable. The `goose` compatibility command accepts the same
-build flags in the examples below.
+For a [snapshot of a failing project test](#inspect-a-failing-test), use
+`bit debug`. For an interactive session, run `bit build -g` in the project
+directory, then open the executable in LLDB on macOS or GDB on Linux.
+With MSVC on Windows, keep the linked PDB beside the executable.
+The `goose` compatibility command accepts the same build flags in the
+interactive examples below.
 
 | Goal | Build option | Default inlining | Generated C |
 | --- | --- | --- | --- |
@@ -16,8 +18,113 @@ Use `-g` alone for the most predictable stepping. An explicit `-O1` or
 `-O2` can inline calls, in either order with `-g`. Plain `-O0` controls
 inlining only. The fast profile rejects debug options. The [native
 checks](testing.md#verify-native-source-debugging) exercise these modes.
-The [AI debugging proposal](design/sunbit-ai-debugging.md) describes a
-future `bit debug` command.
+
+## Inspect a failing test
+
+Use a trusted local application and toolchain. The Sunbit command
+`bit debug` builds one discovered test with `-g -O0`, stops at the first
+exact hit, removes the breakpoint and optionally steps over one source
+line. It then continues the test to exit. Each request launches the
+test at most once, even if debugging fails.
+
+Try this in an empty parent directory. The generated project includes a
+passing test that you can keep as a regression check.
+
+```sh
+bit init --with-tests demo
+cd demo
+```
+
+Save the following as `tests/area_test.goose`. Keep the first statement
+inside `area` on line 2.
+
+<!-- check-only -->
+```goose
+fn area(w: i64, h: i64) -> i64 {
+    let a = w * (h + 1);
+    return a;
+}
+fn main() {
+    let answer = area(6, 7);
+    assert(answer == 42);
+}
+```
+
+Run the original test first. Keep the command, its exit status and the
+failing assertion. Here the test should fail.
+
+```sh
+bit test --locked --offline --json=2 tests/area_test.goose
+```
+
+Now ask what arguments reached the function and what it computed.
+
+```sh
+bit debug --json=1 --test tests/area_test.goose \
+  --break tests/area_test.goose:2 --watch w,h,a --next 1 --timeout-ms 30000
+```
+
+Look at the first frame and the variables of each entry in `stops`.
+
+| Stop | Line | `w` | `h` | `a` |
+| --- | ---: | ---: | ---: | --- |
+| `breakpoint` | 2 | 6 | 7 | `unknown` with reason `declaration_line` |
+| `step` | 3 | 6 | 7 | 48 |
+
+The stack slot for `a` can contain arbitrary data on line 2. Only the
+second stop establishes the value. When the same binding and invocation
+can be verified across the step, `changes` records `first_readable`.
+Compare the binding within this report only. Values are strings, and a
+missing value never means zero.
+
+Here `outcome` is `observed`, `observation` is `complete`, and `cleanup` is
+`confirmed`. The debug command returns 0. The assertion still fails, so
+`program.state` is `exited` and `program.exit_code` is 1. If the debugger
+moves a breakpoint off the requested line, inspect `resolved` and choose
+an executable line. If inputs change during the request, `stale_source`
+withdraws the snapshots. Review the edits before running again.
+
+Change the expression to `w * h`. Restore any external inputs and repeat
+the original test under its original settings.
+
+```sh
+bit test --locked --offline --json=2 tests/area_test.goose
+```
+
+The original test should now pass. To catch a hard-coded result of 42,
+add `assert(area(2, 9) == 18);` after the first assertion and run the
+whole suite, including the generated test.
+
+```sh
+bit test --locked --offline
+```
+
+Expect both files to pass and `bit.lock` to remain unchanged.
+The debug build uses additional checks and a different execution mode
+from the default test run. A successful observation alone cannot
+verify the fix.
+
+### Requirements and limits
+
+- On macOS, use Apple LLVM 21.x with `lldb-dap` available through
+  `xcrun`. On Linux, put GDB on PATH and allow it to trace its own
+  child. The [GDB checks](testing.md#verify-the-gdb-mi2-adapter) use
+  GDB 12.1, procfs, pidfds and child subreaping. Signalling an entire
+  process group by pidfd needs Linux 6.9 or later. Windows supports
+  native builds with PDBs but has no `bit debug` backend.
+- The command uses locked, offline dependency resolution. It still runs
+  native build tools and test code with your permissions. File writes,
+  network access and other side effects are possible. Test input reads
+  EOF. The report omits program output and raw debugger messages.
+  Review source names and watched values before sharing a report.
+- Watch local integer and boolean names in the top frame. Expressions,
+  memory reads by address, arbitrary debugger commands and backend
+  selection are unavailable. For interactive work, use the native
+  tools below.
+
+See the [command reference](command_line.md#bit-debug) for request
+options and exit codes, and the [format 1 schema](design/sunbit-debug-v1.schema.json)
+for report fields.
 
 ## 1. What `-g` does
 
