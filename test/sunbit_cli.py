@@ -107,26 +107,34 @@ def check_diagnostic(bit, cwd, run):
         client.close()
 
 
-def check_dev_fast(bit, source, binary, run):
-    fast = ["--profile", "dev-fast"]
-    for option in ("--debug", "-g", "--debug-info", "--shared", "--standalone", "--jit"):
-        for flags in ([option, *fast], [*fast, option]):
-            run([bit, "build", *flags, source.name], status=1, stderr_contains="cannot be combined")
-    for flags in (["--profile"], ["--profile", "other"], [*fast, *fast]):
-        run([bit, "build", source.name, *flags], status=1, stderr_contains="--profile dev-fast")
-    for verb in ("run", "check", "toolchain"):
-        run([bit, verb, *fast, source.name], status=1, stderr_contains="--profile")
-    assert run([bit, "run", source.name, "--", *fast]) == "hello\n--profile\ndev-fast\n"
+def check_profiles(command, source, binary, run):
+    profiles = (["--profile", "dev-fast"], ["--profile", "small"])
 
-    # The language-level inliner is independent of the host C profile.
-    for level in ("-O0", "-O1", "-O2"):
-        flags = [level, *fast] if level == "-O0" else [*fast, level]
-        stats = run([bit, "build", "--stats", *flags, "-o", binary, source.name])
-        assert f"optimized {level}:" in stats, stats
-        assert run([binary]) == "hello\n"
+    def build(flags, *args):
+        # Windows discovery can select a gcc-style driver ahead of vcvars.
+        cc = ["--cc", "msvc"] if os.name == "nt" and "small" in flags else []
+        return run([command, "build", *cc, *flags, *args])
 
-    # Release overflow wraps, but a zero divisor must still fail. Check the
-    # ordinary and fast native paths against the same expected results.
+    for flags in (["--profile"], ["--profile", "other"]):
+        run([command, "build", source.name, *flags], status=1, stderr_contains="--profile dev-fast")
+    for profile in profiles:
+        for other in profiles:
+            run([command, "build", source.name, *profile, *other], status=1, stderr_contains="--profile")
+        for option in ("--debug", "-g", "--debug-info", "--shared", "--standalone", "--jit"):
+            for flags in ([option, *profile], [*profile, option]):
+                run([command, "build", *flags, source.name], status=1, stderr_contains="cannot be combined")
+        for verb in ("run", "check", "toolchain"):
+            run([command, verb, *profile, source.name], status=1, stderr_contains="--profile")
+        assert run([command, "run", source.name, "--", *profile]) == f"hello\n--profile\n{profile[1]}\n"
+
+        # The language-level inliner is independent of the host C profile.
+        for level in ("-O0", "-O1", "-O2"):
+            flags = [level, *profile] if level == "-O0" else [*profile, level]
+            stats = build(flags, "--stats", "-o", binary, source.name)
+            assert f"optimized {level}:" in stats, stats
+            assert run([binary]) == "hello\n"
+
+    # Release overflow wraps, but a zero divisor must still fail.
     fixture = source.with_name("arithmetic.goose")
     fixture.write_text("""import os;
 fn main() {
@@ -135,18 +143,18 @@ fn main() {
     else { print(values[0] / values[2]); }
 }
 """, encoding="utf-8")
-    for flags in ([], ["-O0"], fast):
-        run([bit, "build", *flags, "-o", binary, fixture.name])
+    for flags in ([], ["-O0"], *profiles):
+        build(flags, "-o", binary, fixture.name)
         assert run([binary]) == "-1294967296\n"
         assert run([binary, "zero"], status=1, stderr_contains="division by zero") == ""
 
-    # Both profiles now have generated C on disk. Stop before code generation
-    # on a different program and verify that neither reuses that stale C.
+    # Stop before code generation on a different program and verify that
+    # no profile reuses the stale C from the previous build.
     fixture.write_text('fn main() { print("changed"); }\n', encoding="utf-8")
     unopened = source.with_name("unopened" + EXE_SUFFIX)
-    for flags in ([], fast):
+    for flags in ([], *profiles):
         for inspect in ("--parse", "--tokens", "--dump", "--dump-docs", "--check"):
-            output = run([bit, "build", *flags, inspect, "--cc", "sunbit-no-such-cc",
+            output = run([command, "build", *flags, inspect, "--cc", "sunbit-no-such-cc",
                           "-o", unopened, fixture.name])
             assert "built " not in output and not unopened.exists(), (inspect, output)
 
@@ -179,7 +187,9 @@ def check(bin_dir, root, *, unpacked):
         assert f"usage: {command.stem} " in help_text and variable in help_text, help_text
         assert f"~/{default}" in help_text and "file.goose" in help_text
         run_help = run([command, "help", "run"])
-        assert "--profile dev-fast" in run([command, "help", "build"])
+        build_help = run([command, "help", "build"])
+        for name in ("dev-fast", "small"):
+            assert f"--profile {name}" in build_help, build_help
         assert "--profile" not in run_help
         assert "without an external C compiler" in run_help, run_help
         assert f"Use {command.stem} build for C initialization hooks" in run_help, run_help
@@ -220,7 +230,8 @@ def check(bin_dir, root, *, unpacked):
     expected = "hello\n" + "".join(arg + "\n" for arg in arguments)
     assert run([binary, *arguments]) == expected
     assert run([bit, "run", source.name, "--", *arguments]) == expected
-    check_dev_fast(bit, source, binary, run)
+    for command in (bit, goose):
+        check_profiles(command, source, binary, run)
     run([bit, "build", "--cc", "sunbit-no-such-cc", source.name], status=1,
         stderr_contains="sunbit-no-such-cc")
     check_diagnostic(bit, cwd, run)

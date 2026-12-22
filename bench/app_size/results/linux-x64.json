@@ -1,0 +1,1799 @@
+{
+  "format": 1,
+  "target": "linux-x64",
+  "host": {
+    "os": "6.18.33.2-microsoft-standard-WSL2",
+    "compiler": "gcc",
+    "version": "11.4.0"
+  },
+  "bit": "0fd69465797e6863aea76b371e58bdb42119902dc04195e0d81612f31faf7717",
+  "fixtures": {
+    "hello": "351c23b22cbddf206937cea63ca27e9684e1f2215dae190f9515e092482b8efb",
+    "logq": "16a16af88ccfb6e1aa4149da604662d0e11bb3d0df47c5fe874b94c7c60d782d",
+    "countd": "e3a6a8869704e647d9f447e7db141139810fc83b85159c63aed6d820ebae168f"
+  },
+  "revision": "8bf32123043402adbf19bc42dc657ce60c1d0a7e",
+  "rounds": 4,
+  "samples": [
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 0,
+      "build_ns": 1120294847,
+      "generated_c": 89364,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 16592,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 507,
+          "debug": false,
+          "external": {},
+          "bytes": 138648,
+          "total": 138648,
+          "sha256": "5c42a91d28bface8296268f4f0e90d4e0f70d991e58ca06b8088f5233cb278f1",
+          "first": {
+            "start_ns": 570888,
+            "run_ns": 570888,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 533029,
+            "run_ns": 533029,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 16592,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 117104,
+          "total": 117104,
+          "sha256": "d452f312d7fd67b3fa803b9b0c5efa829bba12ac5bf4e9767c161dbaf9d9c255",
+          "first": {
+            "start_ns": 612441,
+            "run_ns": 612441,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 574257,
+            "run_ns": 574257,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 0,
+      "build_ns": 927267131,
+      "generated_c": 89364,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 5408,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 108,
+          "debug": false,
+          "external": {},
+          "bytes": 19144,
+          "total": 19144,
+          "sha256": "cf7f8623406e92e5707590987fb3160602336a83e0ae97c281f438a7032e7266",
+          "first": {
+            "start_ns": 582877,
+            "run_ns": 582877,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 561713,
+            "run_ns": 561713,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 5408,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 14696,
+          "total": 14696,
+          "sha256": "59ce0a7d7af7a6f7d0a64720165f704e419dbd8932890de34dcb667c45f318a9",
+          "first": {
+            "start_ns": 554225,
+            "run_ns": 554225,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 490126,
+            "run_ns": 490126,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 0,
+      "build_ns": 1274128620,
+      "generated_c": 310592,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 12048,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 208,
+          "debug": false,
+          "external": {},
+          "bytes": 64032,
+          "total": 64032,
+          "sha256": "1000b177f2db2dc6cb9a25b25f7ffbb953a7dec4883d8de77055da245f895a29",
+          "first": {
+            "start_ns": 665441,
+            "run_ns": 4859851,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 1129982,
+            "run_ns": 4794390,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 12048,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 55656,
+          "total": 55656,
+          "sha256": "57e2836bb1fe7dcf970e16b9413eea09fc08a1ab925a81d4c3a6a1db4521def1",
+          "first": {
+            "start_ns": 809565,
+            "run_ns": 4855713,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 728997,
+            "run_ns": 4766643,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 0,
+      "build_ns": 1523038117,
+      "generated_c": 310592,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 18864,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 542,
+          "debug": false,
+          "external": {},
+          "bytes": 168696,
+          "total": 168696,
+          "sha256": "f80137c70a443c0f57bf0ee4682eb6105be362e6d69bbde2a5eaa09e15e31e98",
+          "first": {
+            "start_ns": 749118,
+            "run_ns": 4693009,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 788292,
+            "run_ns": 4864825,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 18864,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 145776,
+          "total": 145776,
+          "sha256": "fffcf5eccfed2205e7b74539b279bb90931ee318a65baf2a24cf4e452218b182",
+          "first": {
+            "start_ns": 825935,
+            "run_ns": 4704374,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 786820,
+            "run_ns": 4670197,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 0,
+      "build_ns": 1365781757,
+      "generated_c": 326872,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 30528,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 1399,
+          "debug": false,
+          "external": {},
+          "bytes": 380496,
+          "total": 380496,
+          "sha256": "0f9b12149e5c0d929aa3fa53f2fc0a9730c322722ba7029b60ebf23acab4168c",
+          "first": {
+            "start_ns": 1120147,
+            "run_ns": 1308898,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 18409419,
+            "run_ns": 542629,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 30528,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 321968,
+          "total": 321968,
+          "sha256": "61273df249df5a8abaa0d33d432a773626c5b0c5359ae04bf61459b912655e96",
+          "first": {
+            "start_ns": 833678,
+            "run_ns": 550099,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19582615,
+            "run_ns": 987105,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 0,
+      "build_ns": 1050436403,
+      "generated_c": 326872,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 29104,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 1154,
+          "debug": false,
+          "external": {},
+          "bytes": 300472,
+          "total": 300472,
+          "sha256": "4de75633279b6e95de9c38b35a2f11070e32bbe32922877065a7685199f504f8",
+          "first": {
+            "start_ns": 1443258,
+            "run_ns": 631609,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19516272,
+            "run_ns": 670322,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 29104,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 252336,
+          "total": 252336,
+          "sha256": "d023e2eac65c22c1bc053c47b8f2f9c4f22d3fdfae939d6687e9abc7a6b9505f",
+          "first": {
+            "start_ns": 7804316,
+            "run_ns": 703468,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19518585,
+            "run_ns": 820146,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 1,
+      "build_ns": 893086716,
+      "generated_c": 89364,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 5408,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 108,
+          "debug": false,
+          "external": {},
+          "bytes": 19144,
+          "total": 19144,
+          "sha256": "cf7f8623406e92e5707590987fb3160602336a83e0ae97c281f438a7032e7266",
+          "first": {
+            "start_ns": 766497,
+            "run_ns": 766497,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 468805,
+            "run_ns": 468805,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 5408,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 14696,
+          "total": 14696,
+          "sha256": "59ce0a7d7af7a6f7d0a64720165f704e419dbd8932890de34dcb667c45f318a9",
+          "first": {
+            "start_ns": 511736,
+            "run_ns": 511736,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 487818,
+            "run_ns": 487818,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 1,
+      "build_ns": 1061091912,
+      "generated_c": 89364,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 16592,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 507,
+          "debug": false,
+          "external": {},
+          "bytes": 138648,
+          "total": 138648,
+          "sha256": "5c42a91d28bface8296268f4f0e90d4e0f70d991e58ca06b8088f5233cb278f1",
+          "first": {
+            "start_ns": 535494,
+            "run_ns": 535494,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 468134,
+            "run_ns": 468134,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 16592,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 117104,
+          "total": 117104,
+          "sha256": "d452f312d7fd67b3fa803b9b0c5efa829bba12ac5bf4e9767c161dbaf9d9c255",
+          "first": {
+            "start_ns": 510474,
+            "run_ns": 510474,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 525415,
+            "run_ns": 525415,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 1,
+      "build_ns": 1581908480,
+      "generated_c": 310592,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 18864,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 542,
+          "debug": false,
+          "external": {},
+          "bytes": 168696,
+          "total": 168696,
+          "sha256": "3f84ba6ae89e0edb5048e4888ec7d4670b7b52ce530e2163a7e6fd75be17c551",
+          "first": {
+            "start_ns": 596878,
+            "run_ns": 4368066,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 578972,
+            "run_ns": 4304971,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 18864,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 145776,
+          "total": 145776,
+          "sha256": "4f6cae02421d4ae0c53c794f98d46b56f29ff73038b0a3cbcf93bb196f50ca28",
+          "first": {
+            "start_ns": 606617,
+            "run_ns": 4363176,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 519246,
+            "run_ns": 4332970,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 1,
+      "build_ns": 1212506065,
+      "generated_c": 310592,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 12048,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 208,
+          "debug": false,
+          "external": {},
+          "bytes": 64032,
+          "total": 64032,
+          "sha256": "e19c18c8f5c4e6d72983d408449967a9a25b69721ed73d2a89de41c1ab7d05ef",
+          "first": {
+            "start_ns": 716626,
+            "run_ns": 4460615,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 693428,
+            "run_ns": 4160698,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 12048,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 55656,
+          "total": 55656,
+          "sha256": "4fb5f252be2c46c79f2a0e0fa6fb985cc5625ca3b23603581dc1020667dab71e",
+          "first": {
+            "start_ns": 573886,
+            "run_ns": 4260346,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 557782,
+            "run_ns": 4471377,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 1,
+      "build_ns": 1111830121,
+      "generated_c": 326872,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 29104,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 1154,
+          "debug": false,
+          "external": {},
+          "bytes": 300472,
+          "total": 300472,
+          "sha256": "7137f1c05c34b0fb6e5e4ca458046a2b40d07d30b7ee8a35f3740b949d401403",
+          "first": {
+            "start_ns": 1166121,
+            "run_ns": 655423,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19047318,
+            "run_ns": 515680,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 29104,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 252336,
+          "total": 252336,
+          "sha256": "1133a82df3900a72c908984d0e0590c2d89f0aaa17822cf08d425a74cdaf6ae6",
+          "first": {
+            "start_ns": 9340377,
+            "run_ns": 632439,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19722433,
+            "run_ns": 1225915,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 1,
+      "build_ns": 1247949213,
+      "generated_c": 326872,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 30528,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 1399,
+          "debug": false,
+          "external": {},
+          "bytes": 380496,
+          "total": 380496,
+          "sha256": "e53f9b719bd0310e36afdea0224df1a30aa21a9816ce7ff3de49c1088e195f49",
+          "first": {
+            "start_ns": 1319022,
+            "run_ns": 650205,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 9232363,
+            "run_ns": 632728,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 30528,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 321968,
+          "total": 321968,
+          "sha256": "652f22aa8495b49db0c8bdf6d33f8502dc680fda6a9b1d62b57799726d703164",
+          "first": {
+            "start_ns": 8306947,
+            "run_ns": 700951,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19215401,
+            "run_ns": 619401,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 2,
+      "build_ns": 1096445632,
+      "generated_c": 89364,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 16592,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 507,
+          "debug": false,
+          "external": {},
+          "bytes": 138648,
+          "total": 138648,
+          "sha256": "5c42a91d28bface8296268f4f0e90d4e0f70d991e58ca06b8088f5233cb278f1",
+          "first": {
+            "start_ns": 454997,
+            "run_ns": 454997,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 409128,
+            "run_ns": 409128,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 16592,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 117104,
+          "total": 117104,
+          "sha256": "d452f312d7fd67b3fa803b9b0c5efa829bba12ac5bf4e9767c161dbaf9d9c255",
+          "first": {
+            "start_ns": 451721,
+            "run_ns": 451721,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 391340,
+            "run_ns": 391340,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 2,
+      "build_ns": 883783235,
+      "generated_c": 89364,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 5408,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 108,
+          "debug": false,
+          "external": {},
+          "bytes": 19144,
+          "total": 19144,
+          "sha256": "cf7f8623406e92e5707590987fb3160602336a83e0ae97c281f438a7032e7266",
+          "first": {
+            "start_ns": 639755,
+            "run_ns": 639755,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 413094,
+            "run_ns": 413094,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 5408,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 14696,
+          "total": 14696,
+          "sha256": "59ce0a7d7af7a6f7d0a64720165f704e419dbd8932890de34dcb667c45f318a9",
+          "first": {
+            "start_ns": 512172,
+            "run_ns": 512172,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 455372,
+            "run_ns": 455372,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 2,
+      "build_ns": 1250759520,
+      "generated_c": 310592,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 12048,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 208,
+          "debug": false,
+          "external": {},
+          "bytes": 64032,
+          "total": 64032,
+          "sha256": "b5451b38764065af1fcc18d8769e91fff7d81f95e6154f002b2b4b2ca56f9816",
+          "first": {
+            "start_ns": 677835,
+            "run_ns": 4407767,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 517124,
+            "run_ns": 4248720,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 12048,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 55656,
+          "total": 55656,
+          "sha256": "179b24d47c45e6bef2d4a1542715a7015d15df1cf3c46fa20d83e23419539eed",
+          "first": {
+            "start_ns": 655666,
+            "run_ns": 4118097,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 554611,
+            "run_ns": 4401718,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 2,
+      "build_ns": 1438437730,
+      "generated_c": 310592,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 18864,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 542,
+          "debug": false,
+          "external": {},
+          "bytes": 168696,
+          "total": 168696,
+          "sha256": "4ffb438b10bc67c35d986b408c56e756fa213eaa10bb47466a992a9d08cf8836",
+          "first": {
+            "start_ns": 529711,
+            "run_ns": 4000331,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 606872,
+            "run_ns": 4293553,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 18864,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 145776,
+          "total": 145776,
+          "sha256": "41c1fa43c01a34354f62df6e20b7d703680bdebcfa5b31f5bb5a320b26ecb136",
+          "first": {
+            "start_ns": 519653,
+            "run_ns": 4157906,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 541898,
+            "run_ns": 4112843,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 2,
+      "build_ns": 1243959295,
+      "generated_c": 326872,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 30528,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 1399,
+          "debug": false,
+          "external": {},
+          "bytes": 380496,
+          "total": 380496,
+          "sha256": "8c8d95d21c8772596f99ddd32d8f82d6890155df4ffbff71e2a8b78bc9d3ca95",
+          "first": {
+            "start_ns": 1309069,
+            "run_ns": 798137,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19869928,
+            "run_ns": 572268,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 30528,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 321968,
+          "total": 321968,
+          "sha256": "13bc94024fed9014c17e46948c61453893bcaac1bf64aaa71ba9797b27cec331",
+          "first": {
+            "start_ns": 10810918,
+            "run_ns": 518654,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19564315,
+            "run_ns": 835131,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 2,
+      "build_ns": 1046226124,
+      "generated_c": 326872,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 29104,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 1154,
+          "debug": false,
+          "external": {},
+          "bytes": 300472,
+          "total": 300472,
+          "sha256": "8b5ed0e98436c1e6b82a3da95eafc876913af459b68a35b0de45d6e3e9142555",
+          "first": {
+            "start_ns": 1271777,
+            "run_ns": 722060,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 9164235,
+            "run_ns": 698599,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 29104,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 252336,
+          "total": 252336,
+          "sha256": "667d73cb6e556ef9d4c2bd64215f89078c651eab3f2cf66532f59c9faef891a3",
+          "first": {
+            "start_ns": 11293176,
+            "run_ns": 731524,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19597724,
+            "run_ns": 931377,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 3,
+      "build_ns": 850974198,
+      "generated_c": 89364,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 5408,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 108,
+          "debug": false,
+          "external": {},
+          "bytes": 19144,
+          "total": 19144,
+          "sha256": "cf7f8623406e92e5707590987fb3160602336a83e0ae97c281f438a7032e7266",
+          "first": {
+            "start_ns": 444138,
+            "run_ns": 444138,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 413098,
+            "run_ns": 413098,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 5408,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 14696,
+          "total": 14696,
+          "sha256": "59ce0a7d7af7a6f7d0a64720165f704e419dbd8932890de34dcb667c45f318a9",
+          "first": {
+            "start_ns": 412653,
+            "run_ns": 412653,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 393823,
+            "run_ns": 393823,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 3,
+      "build_ns": 1019539649,
+      "generated_c": 89364,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 16592,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 507,
+          "debug": false,
+          "external": {},
+          "bytes": 138648,
+          "total": 138648,
+          "sha256": "5c42a91d28bface8296268f4f0e90d4e0f70d991e58ca06b8088f5233cb278f1",
+          "first": {
+            "start_ns": 475985,
+            "run_ns": 475985,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 419991,
+            "run_ns": 419991,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 16592,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 117104,
+          "total": 117104,
+          "sha256": "d452f312d7fd67b3fa803b9b0c5efa829bba12ac5bf4e9767c161dbaf9d9c255",
+          "first": {
+            "start_ns": 425871,
+            "run_ns": 425871,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 387140,
+            "run_ns": 387140,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 3,
+      "build_ns": 1395580335,
+      "generated_c": 310592,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 18864,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 542,
+          "debug": false,
+          "external": {},
+          "bytes": 168696,
+          "total": 168696,
+          "sha256": "7fae2958e72c85ad0d36f6f9aa7693e74e1997df33d77c77eca9fe8f5977029f",
+          "first": {
+            "start_ns": 526893,
+            "run_ns": 3980532,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 501607,
+            "run_ns": 3896313,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 18864,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 145776,
+          "total": 145776,
+          "sha256": "d88de58d21e3234c90fa7b98b365915bcb2cc9435aa1e9b9b313a139c2045d1f",
+          "first": {
+            "start_ns": 526763,
+            "run_ns": 3931544,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 482751,
+            "run_ns": 3772090,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 3,
+      "build_ns": 1145164222,
+      "generated_c": 310592,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 12048,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 208,
+          "debug": false,
+          "external": {},
+          "bytes": 64032,
+          "total": 64032,
+          "sha256": "f753d99b87f7db9a04fb5a5d0f1deaf9bfc45fa2824bb1e88473fe66f52b68a4",
+          "first": {
+            "start_ns": 556123,
+            "run_ns": 3942806,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 594054,
+            "run_ns": 4002888,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 12048,
+          "imports": [
+            "libc.so.6",
+            "libm.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 55656,
+          "total": 55656,
+          "sha256": "3faa3ddaa3ceb59d0b7f79fd4a0b6370ab9f2a4b1f8c59b26c402a9de693e257",
+          "first": {
+            "start_ns": 554668,
+            "run_ns": 3946817,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 498485,
+            "run_ns": 4112729,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 3,
+      "build_ns": 1021021881,
+      "generated_c": 326872,
+      "runtime_object": 180464,
+      "flags": [
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections"
+        ],
+        [
+          "-Os",
+          "-ffunction-sections",
+          "-fdata-sections",
+          "-Wl,--gc-sections"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 29104,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 1154,
+          "debug": false,
+          "external": {},
+          "bytes": 300472,
+          "total": 300472,
+          "sha256": "1613b2c3ce59d9e8ce6bb0d17946932fa1e5cbcac7d0ffabe87607e7cf7916da",
+          "first": {
+            "start_ns": 1421810,
+            "run_ns": 687119,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19343515,
+            "run_ns": 1034524,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 29104,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 2,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 252336,
+          "total": 252336,
+          "sha256": "9a1875f5844664c4ac6055e1a8daf1f42864724ba1e915fcae26941a2f6dbbca",
+          "first": {
+            "start_ns": 8588502,
+            "run_ns": 538176,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19473869,
+            "run_ns": 645786,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 3,
+      "build_ns": 1212798304,
+      "generated_c": 326872,
+      "runtime_object": 158048,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "ELF",
+          "entry": 30528,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 1399,
+          "debug": false,
+          "external": {},
+          "bytes": 380496,
+          "total": 380496,
+          "sha256": "5962d21410b37b844fd397d813960821347e584122307f0c2f089644c2f49730",
+          "first": {
+            "start_ns": 1648403,
+            "run_ns": 655258,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19782011,
+            "run_ns": 640924,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "ELF",
+          "entry": 30528,
+          "imports": [
+            "libc.so.6"
+          ],
+          "exports": 3,
+          "symbols": 0,
+          "debug": false,
+          "external": {},
+          "bytes": 321968,
+          "total": 321968,
+          "sha256": "c65452c297d4b34f47796c661c75cf0071744e9a53f80e971a961ff72fec5270",
+          "first": {
+            "start_ns": 8398570,
+            "run_ns": 676248,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19399551,
+            "run_ns": 621300,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -584,6 +584,24 @@ For a new paired run, follow the [edit and build protocol](../bench/edit_build/R
 It needs the original accepted archive and a separate Release build for
 the same OS and CPU. Keep timing thresholds out of shared CI runners.
 
+### Verify native delivery size
+
+Replay the [delivery measurements](../bench/app_size/README.md) with
+Python 3.10+ and test a relocated executable, its callback library and
+the ordinary shared-library exports. Use `build/Release/bit.exe` on Windows
+with MSVC. The format tests use the native strip tool on macOS and Linux.
+
+```sh
+python3 -B -m unittest discover -s bench/app_size
+python3 -B test/small_abi.py --exe build/bit --profile small
+python3 -B test/sunbit_cli.py --bin-dir build
+```
+
+The replay checks recorded compiler flags, executable metadata, first
+and repeat runs, diagnostics and the published table. The ABI test builds
+fresh binaries, deletes the build tree and checks the missing-library
+diagnostic as well. Use the full protocol for new size or timing claims.
+
 ### Verify native source debugging
 
 From the repository root, use a matching `bit` and Python 3.10 or later.
@@ -669,8 +687,8 @@ edits, and a timeout after observation. After timeout the test also
 checks that the recorded process is gone. It requires a single JSON
 document and empty stderr for format 1, even on a compile error.
 
-Run `python3 -B test/sunbit_cli.py --bin-dir build` for ordinary builds
-and `dev-fast`. On Windows, run this check in a fresh shell without
+Run `python3 -B test/sunbit_cli.py --bin-dir build` for ordinary builds,
+`dev-fast` and `small`. On Windows, run this check in a fresh shell without
 preloading `vcvars64.bat` so the MSVC discovery test can initialize
 the toolchain itself. Run `test/project_test_cli.py`, `test/project_test_json.py`,
 `test/project_test_debug.py` and `test/project_test_timeout.py` with

@@ -11,6 +11,8 @@ namespace goose {
 string RuntimeVersion();
 string RuntimeObjectSource();
 
+enum class BuildProfile { Default, DevFast, Small };
+
 struct BuildOptions {
     bool debug = false;       // --debug: GS_DEBUG=1, debug information, no C optimization
     bool verbose = false;     // -v: print every command and what it prints
@@ -18,7 +20,7 @@ struct BuildOptions {
     bool standalone = false;  // --standalone: no runtime object
     bool shared = false;      // --shared: build a self-contained shared library
     string exe;               // -o: the executable/library; "" puts it beside the root source
-    bool devfast = false;     // --profile dev-fast: skip C optimization only for the generated program
+    BuildProfile profile = BuildProfile::Default;
 };
 
 inline string AbsolutePath(const string &path) {
@@ -60,18 +62,30 @@ struct Builder {
     const BuildOptions &opts;
     FILE *msgs;
 
-    // Only the final link compiles the generated program. Keep cached runtime
-    // and native objects byte-compatible across ordinary and dev-fast builds.
-    enum class Input { Object, Program };
+    // A native package can be shared with the JIT. Never let an executable
+    // profile change its object files or a user-supplied C sidecar.
+    enum class Input { Object, Runtime, Program };
+    bool SmallObjects() const {
+        #ifdef __APPLE__
+            // ld already sees the individual functions in Mach-O objects.
+            if (tc.style != "msvc") return false;
+        #endif
+        return opts.profile == BuildProfile::Small;
+    }
+
     vector<string> CFlags(Input input) const {
-        bool fast = input == Input::Program && opts.devfast;
+        bool fast = input == Input::Program && opts.profile == BuildProfile::DevFast;
+        bool small = input != Input::Object && SmallObjects();
         vector<string> f;
         if (tc.style == "msvc") {
             f = { "/nologo" };
             if (opts.debug) f.push_back("/Od"), f.push_back("/Zi");
+            else if (small) f.insert(f.end(), { "/O1", "/Gy", "/Gw" });
             else f.push_back(fast ? "/Od" : "/O2");
         } else if (opts.debug) {
             f = { "-O0", "-g" };
+        } else if (small) {
+            f = { "-Os", "-ffunction-sections", "-fdata-sections" };
         } else {
             f = { fast ? "-O0" : "-O2" };
         }
@@ -127,9 +141,9 @@ struct Builder {
     // Compiles the C file `src` to the object `obj`, with `extra` flags
     // (a package's includes and defines) after the usual ones.
     bool CompileObject(const string &src, const string &obj, const string &what,
-                       const string &logfile, const vector<string> &extra = {}) const {
+                       const string &logfile, const vector<string> &extra = {}, Input input = Input::Object) const {
         auto argv = tc.CompilerCommand();
-        for (auto &f : CFlags(Input::Object)) argv.push_back(f);
+        for (auto &f : CFlags(input)) argv.push_back(f);
         for (auto &f : extra) argv.push_back(f);
         if (tc.style == "msvc") {
             argv.push_back("/c");
@@ -176,7 +190,7 @@ struct Builder {
     // position independent already (native.h).
     bool Link(const string &src, const vector<string> &objects, const vector<string> &rsps,
               const string &exe, const string &builddir, const string &logfile,
-              vector<string> *linked_command = nullptr) const {
+              const vector<string> &exports, vector<string> *linked_command = nullptr) const {
         auto argv = tc.CompilerCommand();
         for (auto &f : CFlags(Input::Program)) argv.push_back(f);
         if (tc.style == "msvc") {
@@ -220,6 +234,22 @@ struct Builder {
             for (auto &r : rsps) argv.push_back(cat("@", r));
             for (auto &l : SystemLibs()) argv.push_back(l);
         }
+        // An exported wrapper need not be called by the generated main.
+        // Its checked C identifier is a link root even with section GC.
+        if (opts.profile == BuildProfile::Small) {
+            if (tc.style == "msvc") {
+                argv.insert(argv.end(), { "/link", "/OPT:REF" });
+                for (auto &symbol : exports) argv.push_back(cat("/INCLUDE:", symbol));
+            } else {
+                #ifdef __APPLE__
+                    argv.push_back("-Wl,-dead_strip");
+                    for (auto &symbol : exports) argv.push_back(cat("-Wl,-u,_", symbol));
+                #else
+                    argv.push_back("-Wl,--gc-sections");
+                    for (auto &symbol : exports) argv.push_back(cat("-Wl,-u,", symbol));
+                #endif
+            }
+        }
         if (!Run(argv, cat("building ", exe), logfile)) return false;
         if (linked_command && !opts.dryrun) *linked_command = std::move(argv);
         return true;
@@ -232,13 +262,13 @@ struct Builder {
 // built, after the builder said why.
 inline string RuntimeObject(const Builder &b) {
     auto dir = cat(CacheDir(), "/build/runtime/", RuntimeVersion(), "/", b.tc.id, "-",
-                   b.opts.debug ? "debug" : "release");
+                   b.opts.debug ? "debug" : b.SmallObjects() ? "small" : "release");
     auto obj = cat(dir, "/goose_runtime.", b.tc.style == "msvc" ? "obj" : "o");
     if (PathExists(obj) && !b.opts.dryrun) return obj;
     auto src = cat(dir, "/goose_runtime.c");
     auto log = cat(dir, "/cc.log");
     if (b.opts.dryrun) {
-        b.CompileObject(src, obj, "compiling the runtime", log);
+        b.CompileObject(src, obj, "compiling the runtime", log, {}, Builder::Input::Runtime);
         return obj;
     }
     std::error_code ec;
@@ -256,7 +286,7 @@ inline string RuntimeObject(const Builder &b) {
     auto tmp = cat(dir, "/goose_runtime.tmp.", b.tc.style == "msvc" ? "obj" : "o");
     filesystem::remove(filesystem::path(tmp), ec);
     if (ec) throw CompileError { cat("cannot remove ", tmp, ": ", ec.message()) };
-    if (!b.CompileObject(src, tmp, "compiling the runtime", log)) return "";
+    if (!b.CompileObject(src, tmp, "compiling the runtime", log, {}, Builder::Input::Runtime)) return "";
     ec = RenamePath(tmp, obj);
     if (ec) throw CompileError { cat("cannot publish ", obj, ": ", ec.message()) };
     return obj;
@@ -273,6 +303,7 @@ inline string RuntimeObject(const Builder &b) {
 inline int BuildExecutable(const string &rootfile, const string &cfile, const string &builddir,
                            const Toolchain &tc, const BuildOptions &opts, FILE *msgs,
                            const vector<string> &nativersps, const string &output, const string &io_dir,
+                           const vector<string> &exports,
                            vector<string> *linked_command = nullptr,
                            const function<void(const string &)> &record_input = {}) {
     Builder b { tc, opts, msgs };
@@ -316,7 +347,7 @@ inline int BuildExecutable(const string &rootfile, const string &cfile, const st
         for (auto &file : objects) record_input(file);
         for (auto &file : nativersps) record_input(file);
     }
-    if (!b.Link(cfile, objects, nativersps, exe, builddir, cat(builddir, "/cc.log"), linked_command)) return 1;
+    if (!b.Link(cfile, objects, nativersps, exe, builddir, cat(builddir, "/cc.log"), exports, linked_command)) return 1;
     if (!opts.dryrun) fprintf(msgs, "built %s\n", exe.c_str());
     return 0;
 }

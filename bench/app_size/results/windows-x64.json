@@ -1,0 +1,1203 @@
+{
+  "format": 1,
+  "target": "windows-x64",
+  "host": {
+    "os": "11",
+    "compiler": "msvc",
+    "version": "19.44.35224"
+  },
+  "bit": "37b4ad90557d7b17cf49bf19a8e563f0c252dc9f6a8388534bbf9b42249b33c5",
+  "fixtures": {
+    "hello": "351c23b22cbddf206937cea63ca27e9684e1f2215dae190f9515e092482b8efb",
+    "logq": "16a16af88ccfb6e1aa4149da604662d0e11bb3d0df47c5fe874b94c7c60d782d",
+    "countd": "e3a6a8869704e647d9f447e7db141139810fc83b85159c63aed6d820ebae168f"
+  },
+  "revision": "8bf32123043402adbf19bc42dc657ce60c1d0a7e",
+  "rounds": 4,
+  "samples": [
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 0,
+      "build_ns": 642158200,
+      "generated_c": 89380,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 8768,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 161280,
+          "total": 161280,
+          "sha256": "897ab65ed07e620e49819f30b856f98b73408b2ae4341b6df2bad85be1dca7b4",
+          "first": {
+            "start_ns": 26521800,
+            "run_ns": 26521800,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 4068000,
+            "run_ns": 4068000,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 0,
+      "build_ns": 905344000,
+      "generated_c": 89380,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 8544,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 159232,
+          "total": 159232,
+          "sha256": "3018f51093f5e29076c4dbb7dab57243c49a1ac4b805efc8529b7e4a7c6d8e36",
+          "first": {
+            "start_ns": 34038000,
+            "run_ns": 34038000,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 4143700,
+            "run_ns": 4143700,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 0,
+      "build_ns": 1257489200,
+      "generated_c": 310656,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 29888,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 221696,
+          "total": 221696,
+          "sha256": "3c35dcdd86720ee081414bdf1158c74876f7887c13a14a2b3c1176e29dcc3b7f",
+          "first": {
+            "start_ns": 29637000,
+            "run_ns": 17221900,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 7227200,
+            "run_ns": 16729700,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 0,
+      "build_ns": 1167267700,
+      "generated_c": 310656,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 31664,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 224256,
+          "total": 224256,
+          "sha256": "9c17007d1f54e98fa25fb5d7d138daf42d80dd77f6a92d4e2b5a29a89c314c6a",
+          "first": {
+            "start_ns": 34481900,
+            "run_ns": 16202300,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 5707800,
+            "run_ns": 16478400,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 0,
+      "build_ns": 980576600,
+      "generated_c": 326904,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 142992,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "advapi32.dll",
+            "api-ms-win-core-synch-l1-2-0.dll",
+            "kernel32.dll",
+            "user32.dll",
+            "ws2_32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 359936,
+          "total": 359936,
+          "sha256": "ee5889e74e592c024a2b819dd64d1a8746990c3517a850c8ada15bbc16436708",
+          "first": {
+            "start_ns": 39136700,
+            "run_ns": 5685000,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 10171400,
+            "run_ns": 7992100,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 0,
+      "build_ns": 1100223200,
+      "generated_c": 326904,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 138080,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "advapi32.dll",
+            "api-ms-win-core-synch-l1-2-0.dll",
+            "kernel32.dll",
+            "user32.dll",
+            "ws2_32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 340992,
+          "total": 340992,
+          "sha256": "a98db625db3e913419da935eb1161d0ca80f02ca6db5010e939bbb36b66eaa4e",
+          "first": {
+            "start_ns": 41439900,
+            "run_ns": 2514800,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 11174900,
+            "run_ns": 2355200,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 1,
+      "build_ns": 669011800,
+      "generated_c": 89380,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 8544,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 159232,
+          "total": 159232,
+          "sha256": "926e23b436da010e9af78229ed367ba8795802abb7bf05622008374b895c8adb",
+          "first": {
+            "start_ns": 27057600,
+            "run_ns": 27057600,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 5359600,
+            "run_ns": 5359600,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 1,
+      "build_ns": 557574300,
+      "generated_c": 89380,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 8768,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 161280,
+          "total": 161280,
+          "sha256": "7c5dfc13d7414b2300f73c57c69785bd7d4d5c0604acd719c22094f2ed83a53e",
+          "first": {
+            "start_ns": 35977500,
+            "run_ns": 35977500,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 6609100,
+            "run_ns": 6609100,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 1,
+      "build_ns": 949333600,
+      "generated_c": 310656,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 31664,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 224256,
+          "total": 224256,
+          "sha256": "11f544ff266f3a9821c8762bf134bbff12e541023377c62bc202e6208f5edbbf",
+          "first": {
+            "start_ns": 41328500,
+            "run_ns": 13595300,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 7153400,
+            "run_ns": 17987000,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 1,
+      "build_ns": 975357800,
+      "generated_c": 310656,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 29888,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 221696,
+          "total": 221696,
+          "sha256": "f3caaacae9223951c06f28a697c1105bbdc5de15bf91912c296d63d995ccb8d5",
+          "first": {
+            "start_ns": 29710800,
+            "run_ns": 15631400,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 5985200,
+            "run_ns": 17175600,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 1,
+      "build_ns": 1123045800,
+      "generated_c": 326904,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 138080,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "advapi32.dll",
+            "api-ms-win-core-synch-l1-2-0.dll",
+            "kernel32.dll",
+            "user32.dll",
+            "ws2_32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 340992,
+          "total": 340992,
+          "sha256": "b4766522c3735be68c059c864233475870325ee5c34ea47bab1af683bf896a6f",
+          "first": {
+            "start_ns": 44641400,
+            "run_ns": 2783900,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 15331500,
+            "run_ns": 2222800,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 1,
+      "build_ns": 1160840300,
+      "generated_c": 326904,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 142992,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "advapi32.dll",
+            "api-ms-win-core-synch-l1-2-0.dll",
+            "kernel32.dll",
+            "user32.dll",
+            "ws2_32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 359936,
+          "total": 359936,
+          "sha256": "c8956407571db6c434d8fbf812ceb6548e82f0d0de94d068bdddcdbd264d2ebd",
+          "first": {
+            "start_ns": 53966100,
+            "run_ns": 2626700,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 11067000,
+            "run_ns": 2294800,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 2,
+      "build_ns": 1061964000,
+      "generated_c": 89380,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 8768,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 161280,
+          "total": 161280,
+          "sha256": "2302e8e52398b070e181a972d72c8fd396a8999cd70f3957f61ea2f467a7559d",
+          "first": {
+            "start_ns": 33273900,
+            "run_ns": 33273900,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 5187300,
+            "run_ns": 5187300,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 2,
+      "build_ns": 522060100,
+      "generated_c": 89380,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 8544,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 159232,
+          "total": 159232,
+          "sha256": "f8fe68a3ba2c5268b29fa0941ecba09ef9892d98600d7b8dbe2916b35eaa8d71",
+          "first": {
+            "start_ns": 32400300,
+            "run_ns": 32400300,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 6001800,
+            "run_ns": 6001800,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 2,
+      "build_ns": 814835800,
+      "generated_c": 310656,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 29888,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 221696,
+          "total": 221696,
+          "sha256": "9e12544cb9d796d2142d95ebe076f960d3d9fdef8b2810f6a77960dd2049615a",
+          "first": {
+            "start_ns": 40714300,
+            "run_ns": 16473700,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 6871900,
+            "run_ns": 16549900,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 2,
+      "build_ns": 867656100,
+      "generated_c": 310656,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 31664,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 224256,
+          "total": 224256,
+          "sha256": "6bffa0a8acf59aee960ac66e538a9b285ece0ba3fa0e54f304f3477332502bc2",
+          "first": {
+            "start_ns": 30812200,
+            "run_ns": 15898800,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 7258300,
+            "run_ns": 16003100,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 2,
+      "build_ns": 805701600,
+      "generated_c": 326904,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 142992,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "advapi32.dll",
+            "api-ms-win-core-synch-l1-2-0.dll",
+            "kernel32.dll",
+            "user32.dll",
+            "ws2_32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 359936,
+          "total": 359936,
+          "sha256": "9919f8a694eb9d3100d9aacc538eec8ce66d87c618f9a12645aa84fdd8e54b1f",
+          "first": {
+            "start_ns": 45145000,
+            "run_ns": 2426600,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 9485100,
+            "run_ns": 2221400,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 2,
+      "build_ns": 1169670900,
+      "generated_c": 326904,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 138080,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "advapi32.dll",
+            "api-ms-win-core-synch-l1-2-0.dll",
+            "kernel32.dll",
+            "user32.dll",
+            "ws2_32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 340992,
+          "total": 340992,
+          "sha256": "b035841548942ee92f10432c12b3238ec0086cfa043b7c634cb16dd151d6e190",
+          "first": {
+            "start_ns": 38390600,
+            "run_ns": 2490500,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 8745100,
+            "run_ns": 2092300,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 3,
+      "build_ns": 1122589000,
+      "generated_c": 89380,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 8544,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 159232,
+          "total": 159232,
+          "sha256": "4041cbffb79e8ff5c96161592e0e4b10499973499431f4fd8ca4bea71822138f",
+          "first": {
+            "start_ns": 36739700,
+            "run_ns": 36739700,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 5748400,
+            "run_ns": 5748400,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 3,
+      "build_ns": 839318500,
+      "generated_c": 89380,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 8768,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 161280,
+          "total": 161280,
+          "sha256": "97483123adac62dd62ac5af89f18a4bff2081541d1c69fb9daf3d9bad54f0620",
+          "first": {
+            "start_ns": 37201100,
+            "run_ns": 37201100,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 6007200,
+            "run_ns": 6007200,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 3,
+      "build_ns": 1430118600,
+      "generated_c": 310656,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 31664,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 224256,
+          "total": 224256,
+          "sha256": "0cba250cfc684ebac198de232ef449ae3fbe4c4570cbedda46fa3a0d52b1515e",
+          "first": {
+            "start_ns": 29394900,
+            "run_ns": 15308400,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 6829800,
+            "run_ns": 16267800,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 3,
+      "build_ns": 1232204000,
+      "generated_c": 310656,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 29888,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "kernel32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 221696,
+          "total": 221696,
+          "sha256": "2ab8a68b4da437f4598485eba51d2669b254750d934f39656161e9958084fc86",
+          "first": {
+            "start_ns": 29452300,
+            "run_ns": 17114900,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 6689100,
+            "run_ns": 16545300,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 3,
+      "build_ns": 985377000,
+      "generated_c": 326904,
+      "runtime_object": 239815,
+      "flags": [
+        [
+          "/O1",
+          "/Gy",
+          "/Gw"
+        ],
+        [
+          "/O1",
+          "/Gy",
+          "/Gw",
+          "/link",
+          "/OPT:REF"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 138080,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "advapi32.dll",
+            "api-ms-win-core-synch-l1-2-0.dll",
+            "kernel32.dll",
+            "user32.dll",
+            "ws2_32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 340992,
+          "total": 340992,
+          "sha256": "8e423bd3390bf26f5ec722a1a9e856036dfa21823c4b7499935e260953471af6",
+          "first": {
+            "start_ns": 40413800,
+            "run_ns": 2624700,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 8627400,
+            "run_ns": 2162100,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 3,
+      "build_ns": 981447200,
+      "generated_c": 326904,
+      "runtime_object": 316272,
+      "flags": [
+        [
+          "/O2"
+        ],
+        [
+          "/O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "PE",
+          "entry": 142992,
+          "symbols": 0,
+          "exports": 0,
+          "imports": [
+            "advapi32.dll",
+            "api-ms-win-core-synch-l1-2-0.dll",
+            "kernel32.dll",
+            "user32.dll",
+            "ws2_32.dll"
+          ],
+          "external": {},
+          "debug": false,
+          "bytes": 359936,
+          "total": 359936,
+          "sha256": "87e3212ccf6bfb071c12eb8c387e484a1c36e2f29a8ca63ebc3ba953d57d2caf",
+          "first": {
+            "start_ns": 36414400,
+            "run_ns": 2596200,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 10023100,
+            "run_ns": 2190100,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    }
+  ]
+}

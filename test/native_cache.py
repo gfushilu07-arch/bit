@@ -14,6 +14,7 @@ import time
 import toolchain as tc
 
 FAST = ("--profile", "dev-fast")
+SMALL = ("--profile", "small")
 WAITING = "waiting for another goose building the package shared's C"
 
 
@@ -92,13 +93,17 @@ def _check_case(exe, compiler, base):
             if "-c" in words or "/c" in words:
                 src = next((s for s in ("shared.c", "local.c", "goose_runtime.c") if s in line), None)
                 require(src, f"unexpected object compilation: {line}")
-                opts = [w for w in words if w in ("-O2", "/O2", "-O0", "/Od")]
+                opts = [w for w in words if w in ("-O2", "/O2", "-O0", "/Od", "-Os",
+                                                 "-ffunction-sections", "-fdata-sections", "/O1", "/Gy", "/Gw")]
                 result.append((src, opts))
         return sorted(result)
 
     workers = []
+    # Start with small to detect accidental publication of size-optimized
+    # objects under the ordinary package or local sidecar cache key.
+    initial = FAST if tc.IS_WINDOWS and compiler.stem != "clang-cl" else SMALL
     try:
-        workers.append(start("first", (*FAST, "-v")))
+        workers.append(start("first", (*initial, "-v")))
         wait_for(lambda: package_compiles() or workers[0].poll() is not None,
                  "the package's C did not start compiling")
         require(package_compiles(), "".join(workers[0].text))
@@ -124,16 +129,16 @@ def _check_case(exe, compiler, base):
     for name in ["first"] + [f"concurrent_{i}" for i in range(3)]:
         require((base / (name + tc.EXE_SUFFIX)).read_text() == "linked",
                 f"{name} did not link")
-    # Compile the program's own sidecar under dev-fast first. Only --debug
-    # needs a different sidecar object and runtime. The package stays shared.
+    # Only --debug needs a different sidecar. Both release runtimes, if
+    # distinct, were built in the first wave. The package stays shared.
     tc.write_text(base / "warm.build", 'c_sources = ["local.c"];\n')
     tc.write_text(base / "local.c", "/* Program sidecar. */\n")
     optimized, debug = (["/O2"], ["/Od"]) if compiler.stem == "clang-cl" else (["-O2"], ["-O0"])
     first = compiled(workers[0])
     require(("shared.c", optimized) in first, f"unexpected package compilation: {first}")
-    for flags, want in ((FAST, [("local.c", optimized)]), ((), []),
+    for flags, want in ((initial, [("local.c", optimized)]), ((), []),
                         (("--debug",), [("goose_runtime.c", debug), ("local.c", debug)]),
-                        (FAST, []), ((), [])):
+                        (FAST, []), (initial, []), ((), [])):
         warm = start("warm", (*flags, "-v"))
         warm.wait(timeout=60)
         warm.reader.join(timeout=60)

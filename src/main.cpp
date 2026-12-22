@@ -1069,7 +1069,9 @@ Options:
   -o exe                Where the executable goes.
   -O0, -O1, -O2         Inlining level (default -O2; -O0 with -g).
   --profile dev-fast    Skip C optimization for the generated program only.
-                        Keeps normal checks and inlining. Incompatible with
+  --profile small       Minimize the executable using the host linker.
+                        On Windows use MSVC or clang-cl. Both profiles
+                        keep normal checks and inlining. Incompatible with
                         --debug, -g, --debug-info, --standalone, --shared
                         and --jit.
   --debug               Check overflow, ranges and tags at runtime. Emit C
@@ -2226,7 +2228,7 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
     auto stacks = false;
     auto stats = false;
     auto forcejit = false, standalone = false, shared = false;
-    bool devfast = false;
+    auto profile = BuildProfile::Default;
     auto json = false, refresh = false, debug = false, verbose = false, dryrun = false;
     auto debuginfo = false;   // -g: --debug, and the C built for stepping the Goose source.
     auto jsondiag = false;
@@ -2322,12 +2324,13 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
                 fprintf(stderr, "--profile is an option of %s build\n", DriverName());
                 return 1;
             }
-            if (devfast || i + 1 == argc || string(argv[i + 1]) != "dev-fast") {
-                fprintf(stderr, "%s build accepts --profile dev-fast once\n", DriverName());
+            string_view name = i + 1 < argc ? argv[i + 1] : "";
+            if (profile != BuildProfile::Default || (name != "dev-fast" && name != "small")) {
+                fprintf(stderr, "%s build accepts --profile dev-fast or --profile small once\n", DriverName());
                 return 1;
             }
             i++;
-            devfast = true;
+            profile = name == "small" ? BuildProfile::Small : BuildProfile::DevFast;
         }
         else if (arg == "--multi-test") multitest = true;
         else if (arg == "--gen-runtime-header") {
@@ -2462,9 +2465,10 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
         // fetched as its entry is reached.
         parseonly = true;
     } else if (verb == "build") {
-        if (devfast && (debug || shared || standalone || forcejit)) {
-            fprintf(stderr, "--profile dev-fast cannot be combined with --debug, -g, "
-                            "--debug-info, --shared, --standalone or --jit\n");
+        if (profile != BuildProfile::Default && (debug || shared || standalone || forcejit)) {
+            fprintf(stderr, "--profile %s cannot be combined with --debug, -g, "
+                            "--debug-info, --shared, --standalone or --jit\n",
+                            profile == BuildProfile::Small ? "small" : "dev-fast");
             return 1;
         }
         if (multitest || (!headername.empty() && !shared)) {
@@ -2473,7 +2477,7 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
             return 1;
         }
         if (shared) standalone = true;
-        buildopts = BuildOptions { debug, verbose, dryrun, standalone, shared, outname, devfast };
+        buildopts = BuildOptions { debug, verbose, dryrun, standalone, shared, outname, profile };
         outname.clear();
     }
     if (files.size() > 1 && !multitest) {
@@ -2858,7 +2862,8 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
                 builddir = ProgramBuildDir(file);
                 // Different profiles can build the same entry point concurrently.
                 // Keep their generated C, MSVC intermediates and link logs apart.
-                if (devfast) builddir += "/dev-fast";
+                if (profile == BuildProfile::DevFast) builddir += "/dev-fast";
+                if (profile == BuildProfile::Small) builddir += "/small";
                 CreateCacheDirectory(builddir);
                 // Two builds of one entry may have different inputs or -D flags
                 // even when they share a profile. Keep the C stable through link.
@@ -2890,6 +2895,17 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
                 // response files: a builtin package's from the compiler's
                 // build, the others' built now.
                 if (!findtc()) return 1;
+                vector<string> exports;
+                if (profile == BuildProfile::Small) {
+                    #ifdef _WIN32
+                        if (tc.style != "msvc") {
+                            fprintf(stderr, "--profile small on Windows requires MSVC or clang-cl\n");
+                            return 1;
+                        }
+                    #endif
+                    for (auto sf : astp->functions)
+                        if (sf->isexport) exports.push_back(sf->cname);
+                }
                 Builder b { tc, buildopts, msgs };
                 vector<string> rsps;
                 for (auto pkg : nativepkgs) {
@@ -2911,7 +2927,8 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
                     if (!inputs->Track(path)) throw DebugArtifacts::Failure { "build_failed" };
                 };
                 auto result = BuildExecutable(filename, outfile, builddir, tc, buildopts, msgs, rsps,
-                                              astp->packages[0].output, io_dir, artifacts ? &linked : nullptr, record);
+                                              astp->packages[0].output, io_dir, exports,
+                                              artifacts ? &linked : nullptr, record);
                 if (!result && artifacts) artifacts->Publish(tc, linked);
                 return result;
             }

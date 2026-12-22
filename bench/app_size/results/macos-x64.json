@@ -1,0 +1,1735 @@
+{
+  "format": 1,
+  "target": "macos-x64",
+  "host": {
+    "os": "27.0",
+    "compiler": "clang",
+    "version": "21.0.0"
+  },
+  "bit": "045a0bec4af75a7a978d7e38180da3ff82493141f428c83e9684a858005c7dbc",
+  "fixtures": {
+    "hello": "351c23b22cbddf206937cea63ca27e9684e1f2215dae190f9515e092482b8efb",
+    "logq": "16a16af88ccfb6e1aa4149da604662d0e11bb3d0df47c5fe874b94c7c60d782d",
+    "countd": "e3a6a8869704e647d9f447e7db141139810fc83b85159c63aed6d820ebae168f"
+  },
+  "revision": "8bf32123043402adbf19bc42dc657ce60c1d0a7e",
+  "rounds": 4,
+  "samples": [
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 0,
+      "build_ns": 3487656583,
+      "generated_c": 89395,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 389,
+          "debug": false,
+          "external": {},
+          "bytes": 117152,
+          "total": 117152,
+          "sha256": "f6718b689cfd94c371881b968ddaf2ef981d1c5bb2ba97287b29c1cea50bdeb3",
+          "first": {
+            "start_ns": 592235250,
+            "run_ns": 592235250,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 15830625,
+            "run_ns": 15830625,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 286,
+          "debug": false,
+          "external": {},
+          "bytes": 113760,
+          "total": 113760,
+          "sha256": "6ff9bc357b9e49d3a1089f150f13f63f6a91dc85db107b3ac90bf9a1e34e36cb",
+          "first": {
+            "start_ns": 618369875,
+            "run_ns": 618369875,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 16200584,
+            "run_ns": 16200584,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 0,
+      "build_ns": 4322219834,
+      "generated_c": 89395,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 8,
+          "symbols": 79,
+          "debug": false,
+          "external": {},
+          "bytes": 19840,
+          "total": 19840,
+          "sha256": "ef00100015d5b0618ac3da8c447f2820a251d74c267d93865bc4aefe73021036",
+          "first": {
+            "start_ns": 574069958,
+            "run_ns": 574069958,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 15438500,
+            "run_ns": 15438500,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 8,
+          "symbols": 38,
+          "debug": false,
+          "external": {},
+          "bytes": 18488,
+          "total": 18488,
+          "sha256": "010c4ae9c5a33dd3484d4ee9705c419ab701004248da7ba22eff1d54bb5cf8ad",
+          "first": {
+            "start_ns": 567538792,
+            "run_ns": 567538792,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 20024125,
+            "run_ns": 20024125,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 0,
+      "build_ns": 4010083958,
+      "generated_c": 310716,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 18,
+          "symbols": 156,
+          "debug": false,
+          "external": {},
+          "bytes": 63824,
+          "total": 63824,
+          "sha256": "49093c194c1818f166ed4e8b95a677e8d9ee609e577de99acae5d345dae8b5cd",
+          "first": {
+            "start_ns": 614057167,
+            "run_ns": 27063875,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 18801125,
+            "run_ns": 22798208,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 18,
+          "symbols": 72,
+          "debug": false,
+          "external": {},
+          "bytes": 61120,
+          "total": 61120,
+          "sha256": "8e772e82eb9302879ee2c2bd20d1fd05a0ea0cf3961492678a86db51a81a89f8",
+          "first": {
+            "start_ns": 594231667,
+            "run_ns": 25531125,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 19564583,
+            "run_ns": 24465709,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 0,
+      "build_ns": 4091832375,
+      "generated_c": 310716,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 425,
+          "debug": false,
+          "external": {},
+          "bytes": 155232,
+          "total": 155232,
+          "sha256": "9bf26c8eeab9b26e205d18ebfbdd68a3db08861e7ce6304ae5127587b92743a1",
+          "first": {
+            "start_ns": 602762875,
+            "run_ns": 22675250,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 17175083,
+            "run_ns": 22139959,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 289,
+          "debug": false,
+          "external": {},
+          "bytes": 150816,
+          "total": 150816,
+          "sha256": "82d799982bed0a037dde03efb8de5cca6f3b8b55e788e7fc47b57f93c74d2b26",
+          "first": {
+            "start_ns": 600713166,
+            "run_ns": 28079417,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 18034458,
+            "run_ns": 23912792,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 0,
+      "build_ns": 4007789041,
+      "generated_c": 326934,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 471,
+          "symbols": 1187,
+          "debug": false,
+          "external": {},
+          "bytes": 297072,
+          "total": 297072,
+          "sha256": "f13d142e0961b922f6c6bbe4d754d5a02e4e0cb6bf49cda60855cd1fffd52ead",
+          "first": {
+            "start_ns": 613325125,
+            "run_ns": 765268750,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 21640750,
+            "run_ns": 2106209,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 471,
+          "symbols": 730,
+          "debug": false,
+          "external": {},
+          "bytes": 281616,
+          "total": 281616,
+          "sha256": "bea658d6de96c6c66ae946587931d343144299e82432b4743fe912f88f84dc96",
+          "first": {
+            "start_ns": 625218750,
+            "run_ns": 2390167,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 16961792,
+            "run_ns": 1995292,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 0,
+      "build_ns": 3828958875,
+      "generated_c": 326934,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 126,
+          "symbols": 591,
+          "debug": false,
+          "external": {},
+          "bytes": 136056,
+          "total": 136056,
+          "sha256": "af886b1bd485c77ae8505a5e66e30dfc5e313fa841556b7e7d6ef1edebb9ca4b",
+          "first": {
+            "start_ns": 584602166,
+            "run_ns": 2153292,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 15454416,
+            "run_ns": 2149042,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 126,
+          "symbols": 279,
+          "debug": false,
+          "external": {},
+          "bytes": 125776,
+          "total": 125776,
+          "sha256": "ef9cbe68243d96898d19e18206a46fcf35730f5090a173024603f2dd1e6cca9b",
+          "first": {
+            "start_ns": 593952958,
+            "run_ns": 2528250,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 16995416,
+            "run_ns": 2339584,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 1,
+      "build_ns": 3948071167,
+      "generated_c": 89395,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 8,
+          "symbols": 79,
+          "debug": false,
+          "external": {},
+          "bytes": 19840,
+          "total": 19840,
+          "sha256": "ef00100015d5b0618ac3da8c447f2820a251d74c267d93865bc4aefe73021036",
+          "first": {
+            "start_ns": 522700208,
+            "run_ns": 522700208,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 16469834,
+            "run_ns": 16469834,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 8,
+          "symbols": 38,
+          "debug": false,
+          "external": {},
+          "bytes": 18488,
+          "total": 18488,
+          "sha256": "010c4ae9c5a33dd3484d4ee9705c419ab701004248da7ba22eff1d54bb5cf8ad",
+          "first": {
+            "start_ns": 525335875,
+            "run_ns": 525335875,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 16807333,
+            "run_ns": 16807333,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 1,
+      "build_ns": 4131727542,
+      "generated_c": 89395,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 389,
+          "debug": false,
+          "external": {},
+          "bytes": 117152,
+          "total": 117152,
+          "sha256": "f6718b689cfd94c371881b968ddaf2ef981d1c5bb2ba97287b29c1cea50bdeb3",
+          "first": {
+            "start_ns": 541270208,
+            "run_ns": 541270208,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 17892083,
+            "run_ns": 17892083,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 286,
+          "debug": false,
+          "external": {},
+          "bytes": 113760,
+          "total": 113760,
+          "sha256": "6ff9bc357b9e49d3a1089f150f13f63f6a91dc85db107b3ac90bf9a1e34e36cb",
+          "first": {
+            "start_ns": 572240792,
+            "run_ns": 572240792,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 18975542,
+            "run_ns": 18975542,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 1,
+      "build_ns": 3882087334,
+      "generated_c": 310716,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 425,
+          "debug": false,
+          "external": {},
+          "bytes": 155232,
+          "total": 155232,
+          "sha256": "10eef270d59199080e934bc42ff5cfcc9a9e56743938a6529aefab31c428171f",
+          "first": {
+            "start_ns": 581861292,
+            "run_ns": 21744458,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 22077334,
+            "run_ns": 29798208,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 289,
+          "debug": false,
+          "external": {},
+          "bytes": 150816,
+          "total": 150816,
+          "sha256": "dc5b64ad29ecdebb8fa0fee69ccc76488524203fc0f61f32fed0a9a9925e4f8a",
+          "first": {
+            "start_ns": 605839584,
+            "run_ns": 22031541,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 15758834,
+            "run_ns": 22280458,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 1,
+      "build_ns": 3813189834,
+      "generated_c": 310716,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 18,
+          "symbols": 156,
+          "debug": false,
+          "external": {},
+          "bytes": 63824,
+          "total": 63824,
+          "sha256": "786ad965b985d7438b8bb3c965fe9856b86eaa43c5e50acc9c2de3309bcaa157",
+          "first": {
+            "start_ns": 575414375,
+            "run_ns": 22390625,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 15514333,
+            "run_ns": 22193166,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 18,
+          "symbols": 72,
+          "debug": false,
+          "external": {},
+          "bytes": 61120,
+          "total": 61120,
+          "sha256": "bb906fbcc3ddb7107a541f92ea595b7aa14a95e410a8e59ea735cd52a9c2675d",
+          "first": {
+            "start_ns": 570475459,
+            "run_ns": 21596959,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 16212917,
+            "run_ns": 21497875,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 1,
+      "build_ns": 3638886292,
+      "generated_c": 326934,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 126,
+          "symbols": 591,
+          "debug": false,
+          "external": {},
+          "bytes": 136056,
+          "total": 136056,
+          "sha256": "22004e6e5adb6c6f94a14eb26a3f680a18be0f794a4a01c0ba927a2a0b48bd29",
+          "first": {
+            "start_ns": 581197583,
+            "run_ns": 2002042,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 15557583,
+            "run_ns": 2353417,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 126,
+          "symbols": 279,
+          "debug": false,
+          "external": {},
+          "bytes": 125776,
+          "total": 125776,
+          "sha256": "c955b610b726d64ad72b239a83e43f2cd96a883891d6267305cbf9be495b6950",
+          "first": {
+            "start_ns": 592996417,
+            "run_ns": 2136500,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 15841250,
+            "run_ns": 2044500,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 1,
+      "build_ns": 4056049042,
+      "generated_c": 326934,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 471,
+          "symbols": 1187,
+          "debug": false,
+          "external": {},
+          "bytes": 297072,
+          "total": 297072,
+          "sha256": "62b354a03ae2e2d4ef36090c890c2ba66bed8354f3e15912fc2e0acd63bf849f",
+          "first": {
+            "start_ns": 614338458,
+            "run_ns": 2474834,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 16107000,
+            "run_ns": 1922166,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 471,
+          "symbols": 730,
+          "debug": false,
+          "external": {},
+          "bytes": 281616,
+          "total": 281616,
+          "sha256": "6608b2ca532efc5099e6a0b48aba0dcb83e02d4f983fd113eb366ecbbf85987d",
+          "first": {
+            "start_ns": 645722958,
+            "run_ns": 2377417,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19604334,
+            "run_ns": 2483416,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 2,
+      "build_ns": 3474934458,
+      "generated_c": 89395,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 389,
+          "debug": false,
+          "external": {},
+          "bytes": 117152,
+          "total": 117152,
+          "sha256": "f6718b689cfd94c371881b968ddaf2ef981d1c5bb2ba97287b29c1cea50bdeb3",
+          "first": {
+            "start_ns": 575511292,
+            "run_ns": 575511292,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 18904000,
+            "run_ns": 18904000,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 286,
+          "debug": false,
+          "external": {},
+          "bytes": 113760,
+          "total": 113760,
+          "sha256": "6ff9bc357b9e49d3a1089f150f13f63f6a91dc85db107b3ac90bf9a1e34e36cb",
+          "first": {
+            "start_ns": 581549542,
+            "run_ns": 581549542,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 18793750,
+            "run_ns": 18793750,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 2,
+      "build_ns": 3484123500,
+      "generated_c": 89395,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 8,
+          "symbols": 79,
+          "debug": false,
+          "external": {},
+          "bytes": 19840,
+          "total": 19840,
+          "sha256": "ef00100015d5b0618ac3da8c447f2820a251d74c267d93865bc4aefe73021036",
+          "first": {
+            "start_ns": 507151166,
+            "run_ns": 507151166,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 16627166,
+            "run_ns": 16627166,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 8,
+          "symbols": 38,
+          "debug": false,
+          "external": {},
+          "bytes": 18488,
+          "total": 18488,
+          "sha256": "010c4ae9c5a33dd3484d4ee9705c419ab701004248da7ba22eff1d54bb5cf8ad",
+          "first": {
+            "start_ns": 505433125,
+            "run_ns": 505433125,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 15351500,
+            "run_ns": 15351500,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 2,
+      "build_ns": 3912890167,
+      "generated_c": 310716,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 18,
+          "symbols": 156,
+          "debug": false,
+          "external": {},
+          "bytes": 63824,
+          "total": 63824,
+          "sha256": "e623ee2de9559d7fc5b77a4abf77c3894d95c57d1bd09576787cf8325500c273",
+          "first": {
+            "start_ns": 659235250,
+            "run_ns": 44957000,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 20670916,
+            "run_ns": 22132375,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 18,
+          "symbols": 72,
+          "debug": false,
+          "external": {},
+          "bytes": 61120,
+          "total": 61120,
+          "sha256": "78b5881eb8f1469b231fae03f1c46a0e43fb79b277e2e2149b46083187834e58",
+          "first": {
+            "start_ns": 594432750,
+            "run_ns": 23741125,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 16376584,
+            "run_ns": 21862125,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 2,
+      "build_ns": 4035844042,
+      "generated_c": 310716,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 425,
+          "debug": false,
+          "external": {},
+          "bytes": 155232,
+          "total": 155232,
+          "sha256": "54ddb778ca8790601bedf5d93c045a8fca76f4e95f092ad45f646445e0b68a2b",
+          "first": {
+            "start_ns": 589219167,
+            "run_ns": 22654917,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 18256375,
+            "run_ns": 22560916,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 289,
+          "debug": false,
+          "external": {},
+          "bytes": 150816,
+          "total": 150816,
+          "sha256": "84b8f52abdcd9010c2f558de8bd1eb4480cdb28e4f732269ee037ae85f44031a",
+          "first": {
+            "start_ns": 594777334,
+            "run_ns": 24448208,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 16063875,
+            "run_ns": 22543250,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 2,
+      "build_ns": 3796877375,
+      "generated_c": 326934,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 471,
+          "symbols": 1187,
+          "debug": false,
+          "external": {},
+          "bytes": 297072,
+          "total": 297072,
+          "sha256": "77cd07365e4017c3959a8d4221c33bfe8c7e931390ee7819b99dcdd05ddd7c6d",
+          "first": {
+            "start_ns": 1106555291,
+            "run_ns": 2198750,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19297750,
+            "run_ns": 2629042,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 471,
+          "symbols": 730,
+          "debug": false,
+          "external": {},
+          "bytes": 281616,
+          "total": 281616,
+          "sha256": "889cd66f4feb6ef2179972c52ce3839d0560f4757ad46d697629b0dbd1329d89",
+          "first": {
+            "start_ns": 616922666,
+            "run_ns": 2332875,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 17868250,
+            "run_ns": 2423791,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 2,
+      "build_ns": 3823326667,
+      "generated_c": 326934,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 126,
+          "symbols": 591,
+          "debug": false,
+          "external": {},
+          "bytes": 136056,
+          "total": 136056,
+          "sha256": "d9c8e6ea0d9ff79e11bf5b46f5b8007963ad16b2d027f4f1d319ba7c952c7429",
+          "first": {
+            "start_ns": 609203500,
+            "run_ns": 2585167,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 14940375,
+            "run_ns": 2001125,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 126,
+          "symbols": 279,
+          "debug": false,
+          "external": {},
+          "bytes": 125776,
+          "total": 125776,
+          "sha256": "2bb7af1fd2255997181c35520f5f9699df28931fc7236c786777ac3314cc02ee",
+          "first": {
+            "start_ns": 596743625,
+            "run_ns": 2024833,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 16016667,
+            "run_ns": 2855250,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "small",
+      "pair": 3,
+      "build_ns": 3475977208,
+      "generated_c": 89395,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 8,
+          "symbols": 79,
+          "debug": false,
+          "external": {},
+          "bytes": 19840,
+          "total": 19840,
+          "sha256": "ef00100015d5b0618ac3da8c447f2820a251d74c267d93865bc4aefe73021036",
+          "first": {
+            "start_ns": 511366958,
+            "run_ns": 511366958,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 15990958,
+            "run_ns": 15990958,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 8,
+          "symbols": 38,
+          "debug": false,
+          "external": {},
+          "bytes": 18488,
+          "total": 18488,
+          "sha256": "010c4ae9c5a33dd3484d4ee9705c419ab701004248da7ba22eff1d54bb5cf8ad",
+          "first": {
+            "start_ns": 518416083,
+            "run_ns": 518416083,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 14984917,
+            "run_ns": 14984917,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "hello",
+      "mode": "default",
+      "pair": 3,
+      "build_ns": 3458903292,
+      "generated_c": 89395,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 389,
+          "debug": false,
+          "external": {},
+          "bytes": 117152,
+          "total": 117152,
+          "sha256": "f6718b689cfd94c371881b968ddaf2ef981d1c5bb2ba97287b29c1cea50bdeb3",
+          "first": {
+            "start_ns": 522662625,
+            "run_ns": 522662625,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 15589000,
+            "run_ns": 15589000,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 286,
+          "debug": false,
+          "external": {},
+          "bytes": 113760,
+          "total": 113760,
+          "sha256": "6ff9bc357b9e49d3a1089f150f13f63f6a91dc85db107b3ac90bf9a1e34e36cb",
+          "first": {
+            "start_ns": 531377250,
+            "run_ns": 531377250,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          },
+          "repeat": {
+            "start_ns": 17492292,
+            "run_ns": 17492292,
+            "output": "Hello, Sunbit!\n",
+            "failure": ""
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "default",
+      "pair": 3,
+      "build_ns": 3895191042,
+      "generated_c": 310716,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 425,
+          "debug": false,
+          "external": {},
+          "bytes": 155232,
+          "total": 155232,
+          "sha256": "09cb2dc117f8342c9e5dc3c5f90577c100683875cc7445ada4359704aa755a41",
+          "first": {
+            "start_ns": 610637416,
+            "run_ns": 21344416,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 16301833,
+            "run_ns": 20878584,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 184,
+          "symbols": 289,
+          "debug": false,
+          "external": {},
+          "bytes": 150816,
+          "total": 150816,
+          "sha256": "0067c10c2fa97870f6665fae45eadee15b33459f35ccf8a82d9258bd9baff45d",
+          "first": {
+            "start_ns": 582492500,
+            "run_ns": 21805166,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 15799458,
+            "run_ns": 22384167,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "logq",
+      "mode": "small",
+      "pair": 3,
+      "build_ns": 4079352459,
+      "generated_c": 310716,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 18,
+          "symbols": 156,
+          "debug": false,
+          "external": {},
+          "bytes": 63824,
+          "total": 63824,
+          "sha256": "c82db1a8ecdc84a12dc9efe3092529bb7bcae4c83ed5f61f854583d7c474db4d",
+          "first": {
+            "start_ns": 571730875,
+            "run_ns": 22462083,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 16505041,
+            "run_ns": 22068125,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1776,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 18,
+          "symbols": 72,
+          "debug": false,
+          "external": {},
+          "bytes": 61120,
+          "total": 61120,
+          "sha256": "6ee40b5c58c2a02f3629929601e3e09ff27dbfd0ae35d767003a40e929c87e9d",
+          "first": {
+            "start_ns": 571039000,
+            "run_ns": 48010500,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          },
+          "repeat": {
+            "start_ns": 16732334,
+            "run_ns": 21934334,
+            "output": "100000\n",
+            "failure": "records.jsonl:3: expected a JSON object\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "small",
+      "pair": 3,
+      "build_ns": 3666930042,
+      "generated_c": 326934,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2",
+          "-Wl,-dead_strip"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 126,
+          "symbols": 591,
+          "debug": false,
+          "external": {},
+          "bytes": 136056,
+          "total": 136056,
+          "sha256": "593406065a817cd9d1398fb31c930b97407c977620826ef7be614f7dff00c0b7",
+          "first": {
+            "start_ns": 593257625,
+            "run_ns": 2123250,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 19727542,
+            "run_ns": 2229667,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 126,
+          "symbols": 279,
+          "debug": false,
+          "external": {},
+          "bytes": 125776,
+          "total": 125776,
+          "sha256": "868c76787d99819c1f118d5ee1ddcac2b056a64470f7b3467f79de4fec81d306",
+          "first": {
+            "start_ns": 587427917,
+            "run_ns": 1899666,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 18350125,
+            "run_ns": 2933250,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    },
+    {
+      "app": "countd",
+      "mode": "default",
+      "pair": 3,
+      "build_ns": 4738271458,
+      "generated_c": 326934,
+      "runtime_object": 125912,
+      "flags": [
+        [
+          "-O2"
+        ],
+        [
+          "-O2"
+        ]
+      ],
+      "separate_symbols": 0,
+      "variants": {
+        "original": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 471,
+          "symbols": 1187,
+          "debug": false,
+          "external": {},
+          "bytes": 297072,
+          "total": 297072,
+          "sha256": "32fd489ebad4cd9a51833b02347d3b9e2dec7b34c3f00d4ca1ae98622becd6b4",
+          "first": {
+            "start_ns": 756113042,
+            "run_ns": 5079333,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 37454875,
+            "run_ns": 4724459,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        },
+        "stripped": {
+          "format": "Mach-O",
+          "entry": 1856,
+          "imports": [
+            "libSystem.B.dylib"
+          ],
+          "exports": 471,
+          "symbols": 730,
+          "debug": false,
+          "external": {},
+          "bytes": 281616,
+          "total": 281616,
+          "sha256": "613c9a0598322328698cc3acf43116a48d053054577ededa2b1cbb4d2f26d9b1",
+          "first": {
+            "start_ns": 652357792,
+            "run_ns": 2742166,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          },
+          "repeat": {
+            "start_ns": 16423875,
+            "run_ns": 2107583,
+            "output": "STOP 1 0\n",
+            "failure": "usage: countd [positive-request-count]\n"
+          }
+        }
+      }
+    }
+  ]
+}

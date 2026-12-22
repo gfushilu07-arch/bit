@@ -11,12 +11,13 @@ interactive examples below.
 | --- | --- | --- | --- |
 | Ordinary executable | none | `-O2` | optimized |
 | Quick native edits | `--profile dev-fast` | `-O2` | unoptimized, ordinary checks |
+| Smaller executable | `--profile small` | `-O2` | optimized, unused sections discarded at link time |
 | Locate a failing runtime check | `--debug` | `-O2` | unoptimized, extra checks and C symbols |
 | Set a breakpoint in a `.goose` file | `-g` or `--debug-info` | `-O0` | as for `--debug`, plus source lines and a map |
 
 Use `-g` alone for the most predictable stepping. An explicit `-O1` or
 `-O2` can inline calls, in either order with `-g`. Plain `-O0` controls
-inlining only. The fast profile rejects debug options. The [native
+inlining only. Both profiles reject debug options. The [native
 checks](testing.md#verify-native-source-debugging) exercise these modes.
 
 ## Inspect a failing test
@@ -154,7 +155,7 @@ checks and C debug information, and in addition:
 
 A native build keeps the generated C and map together in the program's
 cache directory. A later build without `-g` writes its C file under
-`generated/` (or `dev-fast/generated/`), preserving that pair.
+`generated/`, `dev-fast/generated/` or `small/generated/`, preserving that pair.
 Another `-g` build of the same entry updates both files before linking.
 Even a failed link can leave a new map beside an older executable. After
 an edit, rebuild successfully and reopen the new program. A debugger

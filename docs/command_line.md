@@ -191,6 +191,7 @@ It takes no `-o`: the flag form `goose -o out.c` writes C instead
 goose build hello.goose && ./hello
 goose build -o out/hello hello.goose     # the executable elsewhere
 bit build --profile dev-fast hello.goose # quick native edit and rebuild
+bit build --profile small hello.goose    # reduce native delivery size
 goose build --debug hello.goose          # checked, with debug information
 goose build -g hello.goose               # checked, for stepping it in a debugger
 goose build --dry-run hello.goose        # print the commands and run none
@@ -233,14 +234,33 @@ ordinary flags and can be reused. The profile keeps the usual runtime checks
 and inlining policy. An explicit `-O0`, `-O1` or `-O2` still selects the
 language inlining level, in either order with the profile.
 
-The profile takes effect for one executable build. Specify it once. Debug
-options (`--debug`, `-g`, `--debug-info`) use a different check and symbol
-policy. Standalone builds (`--standalone`, including `--shared`) embed the
-runtime in the generated C. These options and `--jit` are rejected with
-`dev-fast`. No manifest, lock, JIT or default build setting changes.
+With `dev-fast` the executable may be larger and slower, and very small
+programs may take longer to build. Omit it for distribution.
 
-The executable may be larger and slower, and very small programs may take
-longer to build. Omit the profile for distribution or with an older compiler.
+To reduce the bytes you ship, try `bit build --profile small`. The linker
+discards unused code and data. Explicit `export fn` wrappers remain link
+roots even when the program never calls them. A program that loads a
+library at runtime still needs that library. The driver leaves symbol
+stripping to the packager. Check size and speed on your application.
+[Delivery measurements](../bench/app_size/README.md) show a small saving
+and longer cold builds for the Windows examples.
+
+| Host | Generated program and runtime | Final link |
+|---|---|---|
+| macOS | Ordinary `-O2` | `-Wl,-dead_strip` |
+| Linux | `-Os -ffunction-sections -fdata-sections` | `-Wl,--gc-sections` |
+| Windows | `/O1 /Gy /Gw` | `/link /OPT:REF` |
+
+On Windows use `--cc msvc` or `--cc clang-cl` with `small`. The driver
+rejects GCC-style Windows toolchains for this profile. Separately built
+package objects and the application's own C files keep their usual flags.
+
+Both profiles apply to one executable build with either driver. Choose
+one and specify it once. They preserve ordinary checks and the selected
+inlining level. Neither accepts `--debug`, `-g`, `--debug-info`, `--shared`,
+`--standalone` or `--jit`. They leave the manifest, lock, JIT and default
+build settings unchanged. Omit `--profile` with an older compiler.
+
 Use separate `-o` destinations to keep both executables.
 Builds of one entry using the same intermediate directory wait for each
 other until linking finishes. The inspection options `--tokens`, `--parse`,
@@ -255,6 +275,7 @@ are listed below.
 |---|---|
 | `-o exe` | Where the executable goes. Its directory is made if needed. |
 | `--profile dev-fast` | Disable host C optimization for the generated program during this executable build. |
+| `--profile small` | Optimize for delivery size and discard unused code at link time. |
 | `--debug` | Turn on the overflow, range and tag checks (`GS_DEBUG=1`), and build the C without optimization and with debug information (`/Od /Zi`, or `-O0 -g`), for a debugger. |
 | `-g`, `--debug-info` | Enable `--debug` and step through `.goose` source. Emit `#line` directives and a `<stem>.debug.json` map of names, types and scopes beside the C. The default inlining level becomes `-O0`. An explicit `-O1` or `-O2` can remove frames even though the C compiler still runs without optimization. See [Debugging](debugger.md). |
 | `--cc name\|path` | The C compiler, as above. |
@@ -266,12 +287,13 @@ are listed below.
 Everything a build makes along the way goes under `GOOSE_HOME`. The program's
 C, objects and logs go in `build/prog/<name>-<hash>/`, one directory per
 root file. With `-g`, the generated C and source map sit together at the top of
-that directory. The fast profile uses `dev-fast/generated/` with its own
-link log and MSVC intermediates under `dev-fast/`. Other native builds
-write their C under `generated/`. The
-runtime object is compiled the first time a C compiler is
-used, once per compiler and per release or debug configuration, into
-`build/runtime/`. When a compile or link fails, the error shows the command
+that directory. The two profiles write C under `dev-fast/generated/` and
+`small/generated/` and keep link logs and MSVC intermediates separate.
+Other native builds write C under `generated/`. The runtime object is
+cached under `build/runtime/` per compiler and configuration. The fast
+profile reuses the ordinary release runtime. The small profile does so on
+macOS and has a separate runtime and lock on Linux and Windows.
+When a compile or link fails, the error shows the command
 and what it printed, and says where the log is.
 
 ## 4. Checking a program
