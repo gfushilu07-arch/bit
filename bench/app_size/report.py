@@ -5,7 +5,6 @@ from pathlib import Path
 import re
 from statistics import median
 
-from measure import schedule
 from probe import flags, workloads
 
 SYSTEMS = {"macos-arm64": ("darwin", "Mach-O"), "macos-x64": ("darwin", "Mach-O"),
@@ -26,6 +25,14 @@ def number(value, minimum=1):
     return type(value) is int and value >= minimum
 
 
+def schedule(rounds):
+    for pair in range(rounds):
+        for index, app in enumerate(workloads.BASE):
+            modes = ("default", "small")
+            for mode in (modes if (index + pair) % 2 == 0 else reversed(modes)):
+                yield app, mode, pair
+
+
 def validate(data):
     require(number(data["format"]) and data["format"] == 1 and data["revision"] == workloads.REV
             and data["fixtures"] == workloads.BASE
@@ -36,6 +43,7 @@ def validate(data):
     rounds = data["rounds"]
     rows = data["samples"]
     require(number(rounds) and len(rows) == rounds * 6, "incomplete blocks")
+    generated, runtimes, imports, identities = {}, {}, {}, {}
     for row, (app, mode, pair) in zip(rows, schedule(rounds), strict=True):
         require((row["app"], row["mode"], row["pair"]) == (app, mode, pair)
                 and number(row["pair"], 0), "missing, duplicate or reordered sample")
@@ -44,6 +52,11 @@ def validate(data):
         require(all(number(row[k]) for k in ("generated_c", "runtime_object", "build_ns"))
                 and number(row["separate_symbols"], 0) and row["separate_symbols"] == 0,
                 "missing build measurements or unexpected symbol file")
+        require(generated.setdefault(app, row["generated_c"]) == row["generated_c"],
+                "generated source size changed between paired builds")
+        config = "default" if system == "darwin" else mode
+        require(runtimes.setdefault(config, row["runtime_object"]) == row["runtime_object"],
+                "runtime object size changed within a configuration")
         variants = row["variants"]
         require(set(variants) == ({"original"} if kind == "PE" else {"original", "stripped"}),
                 "inconsistent stripping")
@@ -55,6 +68,13 @@ def validate(data):
                     "incomplete binary inspection")
             require(number(binary["bytes"]) and number(binary["total"]) and binary["total"] == binary["bytes"]
                     and re.fullmatch("[a-f0-9]{64}", binary["sha256"]), "wrong delivery accounting")
+            require(binary["bytes"] >= 64 and (kind != "Mach-O" or binary["entry"] < binary["bytes"]),
+                    "impossible executable size or entry offset")
+            require(imports.setdefault(app, binary["imports"]) == binary["imports"],
+                    "system dependencies changed between builds")
+            metadata = tuple(binary[k] for k in ("bytes", "entry", "imports", "exports", "symbols"))
+            require(identities.setdefault(binary["sha256"], metadata) == metadata,
+                    "one binary digest has inconsistent metadata")
             if name == "stripped":
                 orig = variants["original"]
                 require(all(orig[k] == binary[k] for k in ("entry", "imports", "exports"))
@@ -65,6 +85,8 @@ def validate(data):
                 result = binary[phase]
                 require((result["output"], result["failure"]) == EXPECTED[app]
                         and number(result["start_ns"]) and number(result["run_ns"]), "invalid run")
+                if app == "hello":
+                    require(result["start_ns"] == result["run_ns"], "hello uses one timed command")
 
 
 def render(data):

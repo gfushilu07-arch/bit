@@ -1157,7 +1157,11 @@ inline void CodeGen::EmitExports() {
         if (si.needssp) args += "0";
         auto ret = sp->rets.empty() ? string("void")
                    : returnslice ? string("const uint8_t *") : CT(sp->rets[0]);
-        Append(exportprotos, ret, " ", sf->cname, "(", params, ");\n");
+        // A host header or -D can silently rename a wrapper. The ABI, the
+        // generated header and the linker's roots must use the same name.
+        auto guard = cat("#ifdef ", sf->cname, "\n#error Sunbit export ", sf->cname,
+                         " conflicts with a C macro\n#endif\n");
+        Append(exportprotos, guard, ret, " ", sf->cname, "(", params, ");\n");
         if (!refusal) {
             refusal = true;
             Append(code, "static GS_NORETURN void gs_export_refused(const char *reentered) {\n"
@@ -1169,7 +1173,7 @@ inline void CodeGen::EmitExports() {
                          "    gs_panic(reentered);\n"
                          "}\n\n");
         }
-        Append(code, hostexport, ret, " ", sf->cname, "(", params, ") {\n"
+        Append(code, guard, hostexport, ret, " ", sf->cname, "(", params, ") {\n"
                      "    if (gs_entry_state != 1)\n"
                      "        gs_export_refused(\"export fn ", sf->name, " was called by C that "
                      "Goose code called, before it returned; only a C host may call an export, "

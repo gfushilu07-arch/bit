@@ -245,6 +245,12 @@ stripping to the packager. Check size and speed on your application.
 [Delivery measurements](../bench/app_size/README.md) show a small saving
 and longer cold builds for the Windows examples.
 
+An export's C name must be free of macro definitions when its wrapper
+or host declaration is compiled. A conflicting `-D` or included header
+used to silently rename some exports. Remove the conflicting macro or
+declare the intended C name explicitly with `export "api_name" fn`.
+This diagnostic comes from the C preprocessor during a build or JIT run.
+
 | Host | Generated program and runtime | Final link |
 |---|---|---|
 | macOS | Ordinary `-O2` | `-Wl,-dead_strip` |

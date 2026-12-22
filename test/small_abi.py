@@ -41,6 +41,19 @@ def run(args, cwd, env, expected=None):
     return p
 
 
+def reject_renamed_exports(bit, work, env):
+    src = work / "conflict.goose"
+    src.write_text('export "api_name" fn a() {}\nexport fn other() {}\nfn main() {}\n', encoding="utf-8")
+    header = work / "rename.h"
+    header.write_text("#define other(x) renamed(x)\n", encoding="ascii")
+    for name, flags in (("api_name", ["-Dapi_name=renamed"]), ("other", ["--include", header])):
+        for mode in (["run"], ["build"], ["build", "--profile", "small"], ["build", "--shared"]):
+            args = [bit, *mode, *flags, src]
+            p = subprocess.run(args, cwd=work, env=env, capture_output=True, timeout=120)
+            if p.returncode != 1 or f"export {name} conflicts with a C macro".encode() not in p.stdout + p.stderr:
+                raise AssertionError((args, p.returncode, p.stdout, p.stderr))
+
+
 def check(bit, profile, root):
     from safety_boundaries import callback_fixture, LIB_PREFIX, LIB_SUFFIX, tc
 
@@ -53,6 +66,8 @@ def check(bit, profile, root):
         env = dict(os.environ, SUNBIT_HOME=str(work / "cache"))
         if tc.IS_WINDOWS:
             env["GOOSE_CC"] = "msvc"
+        if profile:
+            reject_renamed_exports(bit, work, env)
         src = work / "verbs_shared.goose"
         declaration = 'export "goose_add" fn add(a: i32, b: i32) -> i32 { a + b }\n'
         src.write_text(declaration, encoding="utf-8")

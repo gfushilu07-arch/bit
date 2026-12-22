@@ -12,6 +12,7 @@ from time import monotonic_ns
 
 from probe import EXE, WINDOWS, MAC, build_args, commands, environment, flags, workloads
 from exercise import exercise
+from report import schedule, validate
 from inspect_binary import inspect_file
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,6 +30,13 @@ def verify_flags(trace, mode):
     tracked = ("-O", "-ffunction-sections", "-fdata-sections", "-fno-function-sections",
                "-fno-data-sections", "-Wl,--gc", "-Wl,--no-gc", "-Wl,-dead_strip",
                "/O", "/Gy", "/Gw", "/link")
+    for args in (runtime, link):
+        for arg in args[1:]:
+            # The fixed applications never need to pass raw linker options
+            # beyond the selected profile and the Darwin stack reservation.
+            if (arg in ("-s", "-x", "-S", "-Xlinker") or arg.startswith("-Wl,") and
+                    arg not in (*ldflags, "-Wl,-stack_size,0x4000000")):
+                raise ValueError(f"unexpected linker option: {arg}")
     actual = [[f for f in args[1:] if f.startswith(tracked)] for args in (runtime, link)]
     if actual != [cflags, cflags + ldflags]:
         raise ValueError(f"unexpected optimization flags: {actual}")
@@ -110,14 +118,6 @@ def measure(bit, files, app, mode, pair):
         return dict(app=app, mode=mode, pair=pair, **row, variants=variants)
 
 
-def schedule(rounds):
-    for pair in range(rounds):
-        for index, app in enumerate(workloads.BASE):
-            modes = ("default", "small")
-            for mode in (modes if (index + pair) % 2 == 0 else reversed(modes)):
-                yield app, mode, pair
-
-
 def run(args):
     if args.rounds < 1:
         raise ValueError("expected a positive number of rounds")
@@ -137,9 +137,11 @@ def run(args):
         rows.append(row)
     if digest(bit) != identity:
         raise ValueError("compiler changed")
+    data = dict(format=1, target=TARGET, host=host, bit=identity, fixtures=workloads.BASE,
+                revision=workloads.REV, rounds=args.rounds, samples=rows)
+    validate(data)
     with args.output.open("x", encoding="utf-8", newline="\n") as stream:
-        json.dump(dict(format=1, target=TARGET, host=host, bit=identity, fixtures=workloads.BASE, revision=workloads.REV,
-                       rounds=args.rounds, samples=rows), stream, indent=2)
+        json.dump(data, stream, indent=2)
         stream.write("\n")
 
 

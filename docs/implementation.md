@@ -119,7 +119,11 @@ that. A C host using a `--shared` library does not raise its limit.
   under `GOOSE_HOME`, and compiles and links it into an executable beside
   the source (`build.h`: the runtime object compiled once per toolchain and
   configuration, the native modules' response files, `-o`, `--debug`,
-  `--standalone`, `-v`, `--dry-run`; `-O2` by default).
+  `--standalone`, `-v`, `--dry-run`, `-O2` by default). The [two executable
+  profiles](command_line.md#3-building-an-executable) change host options
+  separately from language inlining. With `small`, explicit export names
+  are roots for the linker. The C wrapper and generated host prototype
+  both diagnose a macro that would replace the declared C name (§7.11).
 * `goose check file.goose` typechecks it (`--check`).
 * `goose fetch file.goose` fetches the packages the root declares and stops
   (`--parse`; `--update` fetches tags and branches again).

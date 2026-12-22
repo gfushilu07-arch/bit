@@ -23,6 +23,11 @@ class Delivery(unittest.TestCase):
             self.assertEqual((data["target"], data["rounds"]), (target, 4))
             parts.append(report.render(data))
             rows = data["samples"]
+            sizes = {}
+            for row in rows:
+                for variant, info in row["variants"].items():
+                    key = (row["app"], row["mode"], variant)
+                    self.assertEqual(sizes.setdefault(key, info["total"]), info["total"])
             for i in range(0, len(rows), 2):
                 normal, small = sorted(rows[i:i+2], key=lambda r: r["mode"])
                 self.assertEqual(normal["generated_c"], small["generated_c"])
@@ -57,6 +62,22 @@ class Delivery(unittest.TestCase):
             with self.assertRaises(ValueError):
                 report.render(data)
 
+    def test_inconsistent_artifacts(self):
+        for mutate in (lambda v: v["stripped"].update(sha256=v["original"]["sha256"]),
+                       lambda v: v["original"].update(bytes=1, total=1),
+                       lambda v: v["original"].update(entry=v["original"]["bytes"]),
+                       lambda v: [b.update(imports=["other.dylib"]) for b in v.values()],
+                       lambda v: v["original"]["first"].update(run_ns=1)):
+            data = load("macos-arm64")
+            mutate(data["samples"][0]["variants"])
+            with self.assertRaises(ValueError):
+                report.render(data)
+        for field in ("runtime_object", "generated_c"):
+            data = load("linux-x64")
+            data["samples"][1][field] *= 2
+            with self.assertRaises(ValueError):
+                report.render(data)
+
     def test_no_phantom_strip_or_debug_info(self):
         for change in (dict(debug=True), dict(symbols=1), dict(symbols=False)):
             data = load("windows-x64")
@@ -84,7 +105,8 @@ class Delivery(unittest.TestCase):
         link = ["cc", *cf, *ld]
         with patch.object(measure, "commands", return_value=(runtime, link)):
             self.assertEqual(measure.verify_flags("", "small"), [cf, cf + ld])
-        for broken in (link[:-1], link + normal, ["cc", *normal]):
+        for broken in (link[:-1], link + normal, ["cc", *normal], link + ["-Wl,-x"],
+                       link + ["-s"], link + ["-Xlinker", "--strip-all"]):
             with patch.object(measure, "commands", return_value=(runtime, broken)):
                 with self.assertRaises(ValueError):
                     measure.verify_flags("", "small")

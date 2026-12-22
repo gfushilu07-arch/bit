@@ -43,7 +43,7 @@ def elf(path):
     counts = re.findall(r"Symbol table '\.symtab' contains (\d+) entries", tables)
     exports = tool("nm", "-D", "--defined-only", path).splitlines()
     return dict(format="ELF", entry=int(entry, 16), imports=imports, exports=len(exports),
-                symbols=int(counts[0]) if counts else 0, debug=bool(re.search(r"\s\.z?debug_info\s", info)))
+                symbols=int(counts[0]) if counts else 0, debug=bool(re.search(r"\s\.(?:z?debug_\S+|gnu_debug(?:alt)?link)\s", info)))
 
 
 def pe(path):

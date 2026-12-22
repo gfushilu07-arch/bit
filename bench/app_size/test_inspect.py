@@ -55,6 +55,9 @@ class Inspect(unittest.TestCase):
             self.assertEqual(binary.inspect_file(self.program, "linux-x64"),
                              dict(entry=0x500, imports=["libc.so.6"], external={"custom.so": 30},
                                   exports=1, symbols=14, format="ELF", debug=True))
+        for section in (".debug_line", ".zdebug_line", ".gnu_debuglink", ".gnu_debugaltlink"):
+            with patch.object(binary, "tool", side_effect=[output[0].replace(".debug_info", section), *output[1:]]):
+                self.assertTrue(binary.elf(self.program)["debug"])
 
     @unittest.skipUnless(sys.platform in ("darwin", "linux") and Path("/usr/bin/cc").exists(),
                          "requires cc and native binary utilities")
