@@ -596,6 +596,10 @@ fails the run. On Windows use
 This checks the linked PDB, including its identity, functions and paths.
 It skips interactive breakpoints.
 
+Run `python3 -B test/debug_source_test.py` and
+`python3 -B test/debug_pdb_test.py` on any platform to check that an
+unexpected stop, a partial function name or a damaged record fails.
+
 The test uses a fresh cache and goes from a result of 42 to 48. It checks
 the generated C, map, inlining and host flags, checked arithmetic, cache
 reuse across modes and an unchanged lock. To [measure warm builds and

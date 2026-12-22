@@ -20,7 +20,7 @@
 
 ## 8 轮热编辑实测
 
-每个平台、每个选项预热一次。每轮在两个公式间切换，四种模式使用相同输入，起始模式循环轮换。新输出名避免符号残留和旧 PDB 增量链接。计时从启动构建到进程退出，包含编译和链接，排除写入源码、运行程序与统计符号。macOS 和 Linux 复用[仓库测量器](../runner.py)的 `wait4`，避免 Python 3.10 限时等待的轮询误差。Windows 使用进程句柄等待。
+每个平台、每个选项预热一次。每轮在两个公式间切换，四种模式使用相同输入，起始模式循环轮换。新输出名避免符号残留和旧 PDB 增量链接。计时包含启动、编译和链接，排除写入源码、运行程序与统计符号。macOS 和 Linux 复用[仓库测量器](../runner.py)的 `wait4`，避免 Python 3.10 限时等待的轮询误差。Windows 使用进程句柄等待，计入捕获构建输出所用临时文件的创建和读取时间。
 
 `default` 无额外选项，`dev-fast` 传 `--profile dev-fast`，`debug` 传 `--debug`，`source` 传 `-g`。字节数列出实测范围。macOS 统计整个 dSYM 目录下的文件，Windows 统计最终 PDB。**Linux 统计 ELF 内的调试段，已包含在程序字节中。** 这些数字不含构建缓存、生成的 C、JSON 和编译器自己的 PDB。零代表未生成对应的调试数据，程序仍可能包含普通符号。
 
@@ -52,5 +52,6 @@ python -B test/debug_source.py --exe build/Release/bit.exe --measure build/debug
 ```
 
 - 参考 [Rust 调试信息测试指南 2026 年 9 月版](https://rustc-dev-guide.rust-lang.org/debuginfo/testing.html) 和 [LLVM LLDB 测试工具](https://github.com/llvm/llvm-project/blob/main/lldb/packages/Python/lldbsuite/test/lldbutil.py)对停点和变量的检查。本轮用 [LLDB](https://lldb.llvm.org/man/lldb.html) 与 [GDB](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Mode-Options.html) 的批处理命令，关闭初始化脚本，按顺序匹配所需字段，避开地址和整份输出。文本匹配仅用于已知的测试程序。
-- 依据 [MSVC 链接符号说明](https://learn.microsoft.com/en-us/cpp/build/reference/debug-generate-debug-info?view=msvc-170)和 LLVM 的 [MSF 7](https://llvm.org/docs/PDB/MsfFile.html)、[PDB Info](https://llvm.org/docs/PDB/PdbStream.html)、[DBI](https://llvm.org/docs/PDB/DbiStream.html) 格式，按逻辑流读取测试生成的文件，避免误用中间 PDB。无需安装额外调试插件。
+- 复审时在 GDB 12.1 第 4 行加设另一断点。行号和值仍然吻合，但单步被打断。回归按命令分隔两次暂停，要求 LLDB 报告跨步完成，并拒绝 GDB [信号暂停](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Signals.html)和额外断点。
+- 依据 [MSVC 链接符号说明](https://learn.microsoft.com/en-us/cpp/build/reference/debug-generate-debug-info?view=msvc-170)和 LLVM 的 [MSF 7](https://llvm.org/docs/PDB/MsfFile.html)、[PDB Info](https://llvm.org/docs/PDB/PdbStream.html)、[DBI](https://llvm.org/docs/PDB/DbiStream.html) 格式，按逻辑流读取测试生成的文件。按 [LLVM 22.1.4 的 ProcRefSym 结构](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.4/llvm/include/llvm/DebugInfo/CodeView/SymbolRecord.h)匹配完整函数名，避免把 `area_g4` 当作 `calc_area_g4`。无需安装额外调试插件。
 - [debug-gym 作者实验](https://www.microsoft.com/en-us/research/blog/debug-gym-an-environment-for-ai-coding-tools-to-learn-how-to-debug-code-like-programmers/)和 [Debug2Fix，2026 年 2 月](https://www.microsoft.com/en-us/research/publication/debug2fix-debug2fix-supercharging-coding-agents-with-interactive-debugging-capabilities/)讨论用交互调试收集证据。这里的实停验证只证明原生工具能观察到目标值，AI 修复效果仍需独立试验。

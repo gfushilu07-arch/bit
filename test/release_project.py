@@ -134,7 +134,7 @@ def run(argv, cwd, env, expected_code=0, timeout=180):
         out.seek(0)
         err.seek(0)
         result = subprocess.CompletedProcess(argv, process.returncode, out.read(), err.read())
-    if result.returncode != expected_code:
+    if expected_code is not None and result.returncode != expected_code:
         raise RuntimeError(f"{argv}: exit {result.returncode}\n{result.stdout!r}\n{result.stderr!r}")
     return result
 

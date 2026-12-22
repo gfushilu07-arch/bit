@@ -170,6 +170,8 @@ jobs:
           python test/project_test_cli.py --exe "$compiler"
           python test/package_lifecycle.py --exe "$compiler"
           python test/project_test_debug.py --exe "$compiler"
+          python -B test/debug_source_test.py
+          python -B test/debug_pdb_test.py
           python -B test/debug_source.py --exe "$compiler"
           python test/project_test_json.py --exe "$compiler"
           python test/project_test_timeout.py --exe "$compiler"

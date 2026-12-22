@@ -56,10 +56,11 @@ def check_map(c_file, debug_map, main, calc, line):
         fn = functions[name]
         require((Path(fn["file"]), fn["line"], fn["end"]) == (src, 2, end), fn)
         require((src, at) in locations and (src, at + 1) in locations, locations)
-        require(fn["c"] + "(" in c, fn)
+        require(re.search(r"\b" + re.escape(fn["c"]) + r"\(", c), fn)
         actual = {v["name"]: (v["param"], v["line"]) for v in fn["locals"]}
-        require(actual == variables and all(v["type"] == "i64" and v["end"] == end
-                                            for v in fn["locals"]), fn)
+        require(len(actual) == len(fn["locals"]) and actual == variables, fn)
+        require(all(v["type"] == "i64" and v["end"] == end
+                    for v in fn["locals"]), fn)
     return functions
 
 
@@ -76,6 +77,10 @@ def debugger(env):
     return None
 
 
+class LaunchDenied(PermissionError):
+    """A debugger diagnostic received before the first stop."""
+
+
 def step(tool, env, exe, functions, name, line, expected):
     fn = functions[name]
     src = Path(fn["file"]).name
@@ -89,34 +94,53 @@ def step(tool, env, exe, functions, name, line, expected):
             commands.append("frame variable " + " ".join(args))
         commands.extend(["next", f"frame variable {local}", "continue"])
         cmd = [tool, "-x", "-b", "--no-use-colors", *[a for c in commands for a in ("-o", c)], "./" + exe.name]
+        marker = "(lldb) next"
         hit, exited = "stop reason = breakpoint", "exited with status = 0 "
     else:
         commands = ["set auto-load off", "set filename-display absolute", "file ./" + exe.name,
-                    f"break {src}:{line}", "run", "bt 2", "info args", "next", "frame", "info locals", "continue"]
+                    f"break {src}:{line}", "run", "bt 2", "info args", r"echo SUNBIT-NEXT\n",
+                    "next", "frame", "info locals", "continue"]
         cmd = [tool, "-nx", "-batch", *[a for c in commands for a in ("-ex", c)]]
+        marker = "SUNBIT-NEXT"
         hit, exited = "Breakpoint 1,", "exited normally]"
-    result = run(cmd, exe.parent, dict(env, LC_ALL="C", DEBUGINFOD_URLS=""), timeout=45)
+    result = run(cmd, exe.parent, dict(env, LC_ALL="C", DEBUGINFOD_URLS=""), expected_code=None, timeout=45)
     log = result.stdout.decode(errors="replace").replace("\r", "")
+    if result.returncode:
+        denied = re.search(rb"ptrace: Operation not permitted|not allowed to attach|"
+                           rb"launch failed: Operation not permitted", result.stderr, re.I)
+        if denied and hit not in log and "stop reason =" not in log and "#0 " not in log:
+            raise LaunchDenied(denied.group().decode())
+        raise RuntimeError(result)
 
     def frame(index, function, n):
-        return (rf"#{index}[: ] .*?\b{re.escape(function['c'])}\b.*? at "
-                rf"{re.escape(function['file'])}:{n}$")
+        prefix = rf"frame #{index}: " if sys.platform == "darwin" else rf"^#{index}\s+(?:0x[\da-f]+ in )?"
+        return prefix + re.escape(function["c"]) + rf"\b.*? at {re.escape(function['file'])}:{n}$"
 
     def value(var, number):
         return rf"^(?:\(\w+\) )?{re.escape(var)} = {number}$"
 
-    # Require actual frames, not the resolved breakpoint or source listings.
-    # A local's stack slot may contain arbitrary data before its assignment.
+    def verify(section, patterns):
+        offset = 0
+        for pattern in patterns:
+            found = re.compile(pattern, re.M).search(section, offset)
+            require(found, f"missing {pattern}\n{log}\n{result.stderr!r}")
+            offset = found.end()
+
+    # A signal or a second breakpoint can stop on the expected next line.
+    # Keep the caller and arguments tied to the original breakpoint, and
+    # only accept a local printed after the assignment has executed.
+    require(log.count(marker + "\n") == 1, log)
+    before, after = log.split(marker + "\n")
+    if sys.platform == "darwin":
+        require(re.findall(r"stop reason = (.*)", after) == ["step over"], log)
+    else:
+        require(not re.search(r"received signal|(?:[Bb]reakpoint|[Ww]atchpoint) \d+", after), log)
     checks = [re.escape(hit), frame(0, fn, line)]
     if args:
         checks.append(frame(1, functions["main"], 3))
     checks.extend(value(var, number) for var, number in args.items())
-    checks.extend([frame(0, fn, line + 1), value(local, expected), f"^{expected}$", re.escape(exited)])
-    offset = 0
-    for pattern in checks:
-        found = re.compile(pattern, re.M).search(log, offset)
-        require(found, f"missing {pattern}\n{log}\n{result.stderr!r}")
-        offset = found.end()
+    verify(before, checks)
+    verify(after, [frame(0, fn, line + 1), value(local, expected), f"^{expected}$", re.escape(exited)])
     print(f"{src}:{line} -> {line + 1}, {local} = {expected}, exit 0")
 
 
@@ -147,7 +171,7 @@ def time_build(cmd, app, env):
     return result["wall_ns"]
 
 
-def measure(bit, env, app, calc, output):
+def measure(bit, env, app, calc):
     """One warm-up per mode, then two rotations with the same edit in each mode."""
     modes = list(MODES)
     rows = []
@@ -167,9 +191,7 @@ def measure(bit, env, app, calc, output):
                   cc=json.loads(run([bit, "toolchain", "--json"], app, env).stdout)["cc"]["desc"],
                   symbols={"darwin": "dSYM", "linux": "embedded .debug_*", "win32": "PDB"}[sys.platform],
                   samples=rows[len(modes):])
-    with output.open("x", encoding="utf-8", newline="\n") as stream:
-        json.dump(report, stream, indent=2)
-        stream.write("\n")
+    return report
 
 
 def check(bit, work, strict, output):
@@ -213,12 +235,10 @@ def check(bit, work, strict, output):
         if not skipped:
             try:
                 step(tool, env, exe, functions, "main", 3, expected)
-            except RuntimeError as exc:
-                denied = re.search(r"ptrace: Operation not permitted|not allowed to attach|"
-                                   r"launch failed: Operation not permitted", str(exc), re.I)
-                if not denied or line != 3 or strict:
+            except LaunchDenied as exc:
+                if line != 3 or strict:
                     raise
-                skipped = denied.group()
+                skipped = str(exc)
             else:
                 step(tool, env, exe, functions, "calc::area", line, expected)
         if line == 3:
@@ -256,9 +276,13 @@ def check(bit, work, strict, output):
         else:
             require(result.stdout.splitlines() == [b"1000000000", b"2000000000", b"-1294967296"], result)
 
-    if output:
-        measure(bit, env, app, calc, output)
     require(lock.read_bytes() == original, "bit.lock changed")
+    if output:
+        report = measure(bit, env, app, calc)
+        require(lock.read_bytes() == original, "bit.lock changed during measurement")
+        with output.open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(report, stream, indent=2)
+            stream.write("\n")
 
 
 if __name__ == "__main__":
