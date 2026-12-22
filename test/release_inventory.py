@@ -240,22 +240,35 @@ def check_package(archive, version, target, logq_digest, *, require_registry=Fal
         raise ValueError(f"{archive.name}: missing {scope} inputs: {sorted(map(str, missing_inputs))}")
 
 
-def inventory(assets, version, *, require_registry=False, logstore_source=None, require_rest=False, local_target=None):
+def inventory(assets, version, *, require_registry=False, logstore_source=None, require_rest=False,
+              local_target=None, minimal_dir=None):
     digests = check_assets(assets, version, local_target=local_target)
     if require_rest and logstore_source is None:
         raise ValueError("--require-rest needs --logstore-source")
     sources = LogstoreInputs(logstore_source, rest=require_rest) if logstore_source is not None else None
     rows = []
-    for target in manifest_targets(local_target):
+    minimal = []
+    targets = manifest_targets(local_target)
+    if minimal_dir is not None:
+        # Sparse full-release jobs do not need the prototype or its guide.
+        from minimal_inventory import check_manifest, check_minimal, minimal_name
+        check_manifest(minimal_dir, version, targets)
+    for target in targets:
         archive = archive_name(version, target)
         logq = standalone_name(version, target)
         check_package(assets / archive, version, target, digests[logq],
                       require_registry=require_registry, sources=sources)
+        if minimal_dir is not None:
+            small = minimal_dir / minimal_name(version, target)
+            count = check_minimal(small, assets / archive, version, target)
+            minimal.append(f"- `{small.name}` matches {count} required files.")
         rows.append(f"| {target} | `{digests[archive]}` | `{digests[logq]}` |")
     if sources:
         kind = "logstore and REST" if require_rest else "logstore"
         rows.extend(["", f"Each archive matches {len(sources.files)} {kind} inputs from the build checkout "
                      f"and the vendored libuv {sources.backend['version']} metadata and license."])
+    if minimal:
+        rows.extend(["", *minimal])
     prefix = [f"Local rehearsal for {local_target} only (two files)", ""] if local_target else []
     return "\n".join([*prefix, "| Verified target | Toolchain SHA-256 | Standalone logq SHA-256 |",
                       "| --- | --- | --- |", *rows])
@@ -265,6 +278,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--assets", required=True, type=Path)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--minimal-dir", type=Path,
+                        help="also check the separate minimal archives against the accepted full version")
     parser.add_argument("--local-pair", choices=RELEASE_TARGETS, metavar="TARGET",
                         help="rehearse with only TARGET's archive and logq in SHA256SUMS")
     parser.add_argument("--require-registry", action="store_true", help="require Git registry tools, guides and drill")
@@ -274,7 +289,7 @@ def main():
     try:
         print(inventory(args.assets, args.version, require_registry=args.require_registry,
                         logstore_source=args.logstore_source, require_rest=args.require_rest,
-                        local_target=args.local_pair))
+                        local_target=args.local_pair, minimal_dir=args.minimal_dir))
     except (OSError, EOFError, ValueError, tarfile.TarError, zipfile.BadZipFile) as error:
         parser.exit(1, f"release inventory: {error}\n")
 

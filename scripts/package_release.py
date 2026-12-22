@@ -57,6 +57,9 @@ will omit the pkg/ directory.
 
   python scripts/package_release.py --build build --config Release --out dist/sunbit
 
+To derive a separate offline installation from a verified, unpacked
+release, use --minimal-from FULL --out NEW. The full tree stays intact.
+
 For a Windows cross build, add --stage-windows on the build host. Copy the
 staged directory and this script to Windows and run it with --finish --out DIR
 before archiving it. The finishing step uses the staged compiler to build
@@ -67,6 +70,7 @@ import argparse
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -290,6 +294,57 @@ def stage_release(build, config, exe, suffix, out):
     collect_licenses(REPO_ROOT / "third_party", out / "licenses")
 
 
+def stage_minimal(full, out):
+    """Select installed files without running the target or mixing in a local SDK."""
+    def required(pattern):
+        files = tracked(pattern)
+        if not files:
+            fail(f"no tracked files for {pattern}, use a matching source checkout")
+        return files
+
+    drivers = [p for p in ("bit", "bit.exe") if (full / p).is_file()]
+    if len(drivers) != 1:
+        fail(f"expected one compiler in {full}")
+    driver, = drivers
+    windows = driver == "bit.exe"
+    if not (full / ("goose.exe" if windows else "goose")).is_file():
+        fail(f"expected the complete release in {full}")
+    if not windows and os.name != "nt" and not (full / driver).stat().st_mode & stat.S_IXUSR:
+        fail("the installed bit is not executable")
+
+    # Enumerate the headers CMake installs. An incomplete installation must
+    # not silently redefine what is required, nor should local cache files ship.
+    tiny = Path("third_party/tinycc")
+    headers = {p.relative_to(tiny) for p in required("third_party/tinycc/include")}
+    support = Path("lib") if windows else Path()
+    if windows:
+        for pattern in ("third_party/tinycc/win32/include", "third_party/tinycc/win32/lib/*.def"):
+            headers.update(p.relative_to(tiny / "win32") for p in required(pattern))
+    headers.update(Path("goose/include", h) for h in ("math.h", "stdint.h", "stdlib.h", "string.h"))
+    headers.update(support / h for h in ("libtcc1.a", "runmain.o"))
+    headers.update(Path("async", h) for h in ("backend.json", "LICENSE-libuv", "link-cc.rsp",
+                                             "link-msvc.rsp", "sunbit-io.lib" if windows else "sunbit-io.a"))
+    paths = {Path(driver), Path("LICENSE"), Path("licenses/libuv/LICENSE"),
+             Path("licenses/tinycc/COPYING"), Path("licenses/tinycc/RELICENSING")}
+    paths.update(required("stdlib"))
+    paths.update(Path("tcclib") / h for h in headers)
+    # Native code stays in the compiler even when package sources and
+    # link libraries are omitted. Keep the package and dependency notices.
+    for name in ("gfx", "physics"):
+        if (full / "pkg" / name).exists() or (full / "licenses" / name).exists():
+            paths.add(Path("pkg", name, "LICENSE"))
+            notices = ("SDL/LICENSE.txt", "nuklear/LICENSE") if name == "gfx" else ("box3d/LICENSE",)
+            paths.update(Path("licenses", name, item) for item in notices)
+    for rel in sorted(paths):
+        src = full / rel
+        if (any((full / parent).is_symlink() for parent in rel.parents)
+                or src.is_symlink() or not src.is_file() or not src.stat().st_size):
+            fail(f"missing or invalid minimal component: {src}")
+        dest = Path("licenses") / rel.relative_to("pkg") if rel.parts[0] == "pkg" else rel
+        copy_file(src, out / dest)
+    copy_file(REPO_ROOT / "docs/minimal.md", out / "README.md")
+
+
 def move_release(source, dest):
     # A freshly executed compiler can briefly prevent moving its parent
     # directory on Windows. Never replace a new arrival during a retry.
@@ -338,6 +393,8 @@ def main():
     ap.add_argument("--config", default="Release", help="the configuration that was built")
     ap.add_argument("--out", required=True, help="release directory (replaced when staging a build)")
     mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--minimal-from", type=Path, metavar="FULL",
+                      help="copy the offline subset of an unpacked release into a new directory")
     mode.add_argument("--stage-windows", action="store_true",
                       help="stage Windows binaries and resources for --finish on the target")
     mode.add_argument("--finish", action="store_true",
@@ -346,6 +403,17 @@ def main():
 
     build = Path(args.build).resolve()
     out = Path(args.out).resolve()
+    if args.minimal_from:
+        full = args.minimal_from.resolve()
+        if os.path.lexists(args.out) or under(out, full):
+            fail("minimal --out must be a new directory outside the full installation")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".sunbit-stage-", dir=out.parent) as work:
+            stage = Path(work) / "minimal"
+            stage_minimal(full, stage)
+            move_release(stage, out)
+        print(f"wrote {out}")
+        return
     if args.finish:
         finish_release(out)
         print(f"finished {out}")

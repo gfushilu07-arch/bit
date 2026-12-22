@@ -1,0 +1,29 @@
+{
+  "target": "windows-x64",
+  "version": "snapshot-949caaa",
+  "sha256": "313319a79c864d786e0f7dc382b60f12c93bf0bbd52a8d20f28d06c0f92c2468",
+  "files": 150,
+  "system": "Windows-11-10.0.26300-SP0",
+  "trials": [
+    {
+      "full": {
+        "cache_bytes": 0,
+        "project_bytes": 0
+      },
+      "minimal": {
+        "cache_bytes": 0,
+        "project_bytes": 0
+      }
+    },
+    {
+      "full": {
+        "cache_bytes": 0,
+        "project_bytes": 0
+      },
+      "minimal": {
+        "cache_bytes": 0,
+        "project_bytes": 0
+      }
+    }
+  ]
+}

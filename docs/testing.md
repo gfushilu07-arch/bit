@@ -10,6 +10,7 @@
 <summary>Table of contents</summary>
 
 - [Running the suite](#running-the-suite)
+  - [Verify a minimal installation](#verify-a-minimal-installation)
   - [Rehearse one local build](#rehearse-one-local-build)
   - [Replay edit and build measurements](#replay-edit-and-build-measurements)
   - [Verify native source debugging](#verify-native-source-debugging)
@@ -422,6 +423,29 @@ in a fifth of the time. `--batch N` sets how many files go to one compiler
 process and how many programs go into one executable (by default, a number
 that leaves every job some batches); `--batch 1` gives each file its own
 process and each program its own executable.
+
+### Verify a minimal installation
+
+From a source checkout with Git and Python 3.12, select a verified full
+installation with the matching standard library and TinyCC layout. Set
+`FULL` to its unpacked root and `MINIMAL` to a new path outside that tree.
+Staging reads the Git index and the installation. It does not run the
+target compiler. The default release and its checksums stay separate.
+
+```sh
+python3 -B scripts/package_release.py --minimal-from "$FULL" --out "$MINIMAL"
+python3 -B -m unittest discover -s bench/toolchain_size
+python3 -B bench/toolchain_size/report.py
+```
+
+Use the [offline quick start](minimal.md) in a writable project directory.
+The unpacked tree has no independent proof of provenance. For the
+four-target comparison, follow the [source checkout protocol](../bench/toolchain_size/README.md)
+to verify the original downloads, create reproducible archives and test
+each on its own target. The optional `--minimal-dir` check in
+`test/release_inventory.py` requires the accepted `snapshot-949caaa`
+archives and still checks the complete candidate. No minimal artifact is
+published by the release workflow.
 
 ### Rehearse one local build
 

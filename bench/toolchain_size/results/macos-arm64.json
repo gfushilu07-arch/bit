@@ -1,0 +1,29 @@
+{
+  "target": "macos-arm64",
+  "version": "snapshot-949caaa",
+  "sha256": "7429f4a69983c97fde5d52c4fcb7d5683f62c4d6cb708da2eb9a4034f9597ea5",
+  "files": 61,
+  "system": "macOS-27.0-arm64-arm-64bit",
+  "trials": [
+    {
+      "full": {
+        "cache_bytes": 0,
+        "project_bytes": 0
+      },
+      "minimal": {
+        "cache_bytes": 0,
+        "project_bytes": 0
+      }
+    },
+    {
+      "full": {
+        "cache_bytes": 0,
+        "project_bytes": 0
+      },
+      "minimal": {
+        "cache_bytes": 0,
+        "project_bytes": 0
+      }
+    }
+  ]
+}

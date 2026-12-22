@@ -246,6 +246,7 @@ jobs:
           python test/project_cache.py --exe "$compiler"
           python test/project_transactions.py --exe "$compiler"
           python test/release_rollback.py
+          python -B -m unittest discover -s bench/toolchain_size
           python test/release_retries.py --exe "$compiler"
           python test/logq_cli.py --exe "$compiler" ${{ runner.os == 'Linux' && '--measure' || '' }}
           python -I test/records_cli.py --exe "$compiler"

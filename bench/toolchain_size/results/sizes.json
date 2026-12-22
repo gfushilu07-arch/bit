@@ -1,0 +1,558 @@
+{
+  "version": "snapshot-949caaa",
+  "zlib": "1.2.12",
+  "targets": {
+    "linux-x64": {
+      "full": {
+        "groups": {
+          "bit": {
+            "files": 1,
+            "installed": 13435840,
+            "deflate": 6090451
+          },
+          "goose": {
+            "files": 1,
+            "installed": 13435840,
+            "deflate": 6090451
+          },
+          "pkg": {
+            "files": 59,
+            "installed": 9801039,
+            "deflate": 3300271
+          },
+          "docs": {
+            "files": 96,
+            "installed": 4551282,
+            "deflate": 2554520
+          },
+          "samples": {
+            "files": 45,
+            "installed": 5267449,
+            "deflate": 2544098
+          },
+          "examples": {
+            "files": 178,
+            "installed": 430000,
+            "deflate": 185139
+          },
+          "tcclib": {
+            "files": 21,
+            "installed": 516331,
+            "deflate": 178013
+          },
+          "vscode": {
+            "files": 3,
+            "installed": 176732,
+            "deflate": 159229
+          },
+          "stdlib": {
+            "files": 29,
+            "installed": 328296,
+            "deflate": 119884
+          },
+          "logq": {
+            "files": 1,
+            "installed": 168696,
+            "deflate": 86983
+          },
+          "test": {
+            "files": 17,
+            "installed": 202633,
+            "deflate": 74837
+          },
+          "packidx": {
+            "files": 1,
+            "installed": 143568,
+            "deflate": 66326
+          },
+          "scripts": {
+            "files": 10,
+            "installed": 95545,
+            "deflate": 38739
+          },
+          "bench": {
+            "files": 13,
+            "installed": 62562,
+            "deflate": 25491
+          },
+          "README.md": {
+            "files": 1,
+            "installed": 43770,
+            "deflate": 19637
+          },
+          "licenses": {
+            "files": 6,
+            "installed": 34837,
+            "deflate": 15176
+          },
+          "man": {
+            "files": 2,
+            "installed": 49601,
+            "deflate": 14772
+          },
+          "LICENSE": {
+            "files": 1,
+            "installed": 11358,
+            "deflate": 4436
+          }
+        },
+        "installed": 48755379,
+        "download": 19553914,
+        "normalized": 19499103,
+        "sha256": "5d2ba1d5cb99ec9f076bc2a3ef3d3283ec1e2d63c144f1a87a885cc5e7947d47"
+      },
+      "minimal": {
+        "groups": {
+          "bit": {
+            "files": 1,
+            "installed": 13435840,
+            "deflate": 6090451
+          },
+          "tcclib": {
+            "files": 21,
+            "installed": 516331,
+            "deflate": 178013
+          },
+          "stdlib": {
+            "files": 29,
+            "installed": 328296,
+            "deflate": 119884
+          },
+          "licenses": {
+            "files": 8,
+            "installed": 57553,
+            "deflate": 24048
+          },
+          "LICENSE": {
+            "files": 1,
+            "installed": 11358,
+            "deflate": 4436
+          },
+          "README.md": {
+            "files": 1,
+            "installed": 2218,
+            "deflate": 1172
+          }
+        },
+        "installed": 14351596,
+        "download": 5815503,
+        "normalized": 5815503,
+        "sha256": "a94519f009dc548103478abddcab3d6732aaba274c7f2ced7fbfbfa92268d3e6"
+      }
+    },
+    "windows-x64": {
+      "full": {
+        "groups": {
+          "pkg": {
+            "files": 59,
+            "installed": 17738379,
+            "deflate": 5384195
+          },
+          "bit.exe": {
+            "files": 1,
+            "installed": 10490368,
+            "deflate": 5004714
+          },
+          "goose.exe": {
+            "files": 1,
+            "installed": 10490368,
+            "deflate": 5004714
+          },
+          "docs": {
+            "files": 96,
+            "installed": 4551282,
+            "deflate": 2554520
+          },
+          "samples": {
+            "files": 45,
+            "installed": 5267449,
+            "deflate": 2544098
+          },
+          "tcclib": {
+            "files": 110,
+            "installed": 2256060,
+            "deflate": 674920
+          },
+          "examples": {
+            "files": 178,
+            "installed": 430000,
+            "deflate": 185139
+          },
+          "vscode": {
+            "files": 3,
+            "installed": 176732,
+            "deflate": 159229
+          },
+          "logq.exe": {
+            "files": 1,
+            "installed": 224256,
+            "deflate": 130125
+          },
+          "stdlib": {
+            "files": 29,
+            "installed": 328296,
+            "deflate": 119884
+          },
+          "packidx.exe": {
+            "files": 1,
+            "installed": 202240,
+            "deflate": 117950
+          },
+          "test": {
+            "files": 17,
+            "installed": 202633,
+            "deflate": 74837
+          },
+          "scripts": {
+            "files": 10,
+            "installed": 95545,
+            "deflate": 38739
+          },
+          "bench": {
+            "files": 13,
+            "installed": 62562,
+            "deflate": 25491
+          },
+          "README.md": {
+            "files": 1,
+            "installed": 43770,
+            "deflate": 19637
+          },
+          "licenses": {
+            "files": 6,
+            "installed": 34915,
+            "deflate": 15218
+          },
+          "man": {
+            "files": 2,
+            "installed": 50550,
+            "deflate": 14948
+          },
+          "LICENSE": {
+            "files": 1,
+            "installed": 11358,
+            "deflate": 4436
+          }
+        },
+        "installed": 52656763,
+        "download": 19696289,
+        "normalized": 20238879,
+        "sha256": "a7153b8a834dfd02435a011284d3f6dd0e2c61ee89253d1e6526fcf355fe8ea0"
+      },
+      "minimal": {
+        "groups": {
+          "bit.exe": {
+            "files": 1,
+            "installed": 10490368,
+            "deflate": 5004714
+          },
+          "tcclib": {
+            "files": 110,
+            "installed": 2256060,
+            "deflate": 674920
+          },
+          "stdlib": {
+            "files": 29,
+            "installed": 328296,
+            "deflate": 119884
+          },
+          "licenses": {
+            "files": 8,
+            "installed": 57631,
+            "deflate": 24090
+          },
+          "LICENSE": {
+            "files": 1,
+            "installed": 11358,
+            "deflate": 4436
+          },
+          "README.md": {
+            "files": 1,
+            "installed": 2218,
+            "deflate": 1172
+          }
+        },
+        "installed": 13145931,
+        "download": 5359581,
+        "normalized": 5359581,
+        "sha256": "313319a79c864d786e0f7dc382b60f12c93bf0bbd52a8d20f28d06c0f92c2468"
+      }
+    },
+    "macos-x64": {
+      "full": {
+        "groups": {
+          "bit": {
+            "files": 1,
+            "installed": 12705592,
+            "deflate": 5558344
+          },
+          "goose": {
+            "files": 1,
+            "installed": 12705592,
+            "deflate": 5558344
+          },
+          "pkg": {
+            "files": 59,
+            "installed": 7510205,
+            "deflate": 2769835
+          },
+          "docs": {
+            "files": 96,
+            "installed": 4551282,
+            "deflate": 2554520
+          },
+          "samples": {
+            "files": 45,
+            "installed": 5267449,
+            "deflate": 2544098
+          },
+          "examples": {
+            "files": 178,
+            "installed": 430000,
+            "deflate": 185139
+          },
+          "vscode": {
+            "files": 3,
+            "installed": 176732,
+            "deflate": 159229
+          },
+          "tcclib": {
+            "files": 21,
+            "installed": 375572,
+            "deflate": 144031
+          },
+          "stdlib": {
+            "files": 29,
+            "installed": 328296,
+            "deflate": 119884
+          },
+          "logq": {
+            "files": 1,
+            "installed": 147128,
+            "deflate": 80931
+          },
+          "test": {
+            "files": 17,
+            "installed": 202633,
+            "deflate": 74837
+          },
+          "packidx": {
+            "files": 1,
+            "installed": 117816,
+            "deflate": 58808
+          },
+          "scripts": {
+            "files": 10,
+            "installed": 95545,
+            "deflate": 38739
+          },
+          "bench": {
+            "files": 13,
+            "installed": 62562,
+            "deflate": 25491
+          },
+          "README.md": {
+            "files": 1,
+            "installed": 43770,
+            "deflate": 19637
+          },
+          "licenses": {
+            "files": 6,
+            "installed": 34837,
+            "deflate": 15176
+          },
+          "man": {
+            "files": 2,
+            "installed": 49601,
+            "deflate": 14772
+          },
+          "LICENSE": {
+            "files": 1,
+            "installed": 11358,
+            "deflate": 4436
+          }
+        },
+        "installed": 44815970,
+        "download": 18192685,
+        "normalized": 18157515,
+        "sha256": "52726a0fdb5abc5f865736e868be1c756046384e4785e27cde8451d8e07eacd5"
+      },
+      "minimal": {
+        "groups": {
+          "bit": {
+            "files": 1,
+            "installed": 12705592,
+            "deflate": 5558344
+          },
+          "tcclib": {
+            "files": 21,
+            "installed": 375572,
+            "deflate": 144031
+          },
+          "stdlib": {
+            "files": 29,
+            "installed": 328296,
+            "deflate": 119884
+          },
+          "licenses": {
+            "files": 8,
+            "installed": 57553,
+            "deflate": 24048
+          },
+          "LICENSE": {
+            "files": 1,
+            "installed": 11358,
+            "deflate": 4436
+          },
+          "README.md": {
+            "files": 1,
+            "installed": 2218,
+            "deflate": 1172
+          }
+        },
+        "installed": 13480589,
+        "download": 5346779,
+        "normalized": 5346779,
+        "sha256": "99296e11ab1aff5fdf9c0585f0d387e84ad4880e89d40212a87cbde29d28aa1a"
+      }
+    },
+    "macos-arm64": {
+      "full": {
+        "groups": {
+          "bit": {
+            "files": 1,
+            "installed": 11455320,
+            "deflate": 4972465
+          },
+          "goose": {
+            "files": 1,
+            "installed": 11455320,
+            "deflate": 4972465
+          },
+          "pkg": {
+            "files": 59,
+            "installed": 7147037,
+            "deflate": 2662099
+          },
+          "docs": {
+            "files": 96,
+            "installed": 4551282,
+            "deflate": 2554520
+          },
+          "samples": {
+            "files": 45,
+            "installed": 5267449,
+            "deflate": 2544098
+          },
+          "examples": {
+            "files": 178,
+            "installed": 430000,
+            "deflate": 185139
+          },
+          "vscode": {
+            "files": 3,
+            "installed": 176732,
+            "deflate": 159229
+          },
+          "tcclib": {
+            "files": 21,
+            "installed": 376002,
+            "deflate": 146866
+          },
+          "stdlib": {
+            "files": 29,
+            "installed": 328296,
+            "deflate": 119884
+          },
+          "test": {
+            "files": 17,
+            "installed": 202633,
+            "deflate": 74837
+          },
+          "logq": {
+            "files": 1,
+            "installed": 168952,
+            "deflate": 73546
+          },
+          "packidx": {
+            "files": 1,
+            "installed": 135272,
+            "deflate": 53438
+          },
+          "scripts": {
+            "files": 10,
+            "installed": 95545,
+            "deflate": 38739
+          },
+          "bench": {
+            "files": 13,
+            "installed": 62562,
+            "deflate": 25491
+          },
+          "README.md": {
+            "files": 1,
+            "installed": 43770,
+            "deflate": 19637
+          },
+          "licenses": {
+            "files": 6,
+            "installed": 34837,
+            "deflate": 15176
+          },
+          "man": {
+            "files": 2,
+            "installed": 49601,
+            "deflate": 14772
+          },
+          "LICENSE": {
+            "files": 1,
+            "installed": 11358,
+            "deflate": 4436
+          }
+        },
+        "installed": 41991968,
+        "download": 17195178,
+        "normalized": 17162628,
+        "sha256": "ecabeb89cc5950d0ccd3370d58fb718a049b9e110d699c4e6b16f485124399c0"
+      },
+      "minimal": {
+        "groups": {
+          "bit": {
+            "files": 1,
+            "installed": 11455320,
+            "deflate": 4972465
+          },
+          "tcclib": {
+            "files": 21,
+            "installed": 376002,
+            "deflate": 146866
+          },
+          "stdlib": {
+            "files": 29,
+            "installed": 328296,
+            "deflate": 119884
+          },
+          "licenses": {
+            "files": 8,
+            "installed": 57553,
+            "deflate": 24048
+          },
+          "LICENSE": {
+            "files": 1,
+            "installed": 11358,
+            "deflate": 4436
+          },
+          "README.md": {
+            "files": 1,
+            "installed": 2218,
+            "deflate": 1172
+          }
+        },
+        "installed": 12230747,
+        "download": 4879505,
+        "normalized": 4879505,
+        "sha256": "7429f4a69983c97fde5d52c4fcb7d5683f62c4d6cb708da2eb9a4034f9597ea5"
+      }
+    }
+  }
+}

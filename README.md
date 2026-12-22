@@ -137,6 +137,11 @@ the **inner** toolchain archive's digest with its entry in `SHA256SUMS` using
 `shasum -a 256` on macOS, `sha256sum` on Linux or `Get-FileHash` in PowerShell.
 Extract the verified archive and open a terminal in its directory.
 
+The full download remains the default. A separate [minimal installation](docs/minimal.md)
+can be prepared locally for offline projects using `bit`, the standard library
+and TinyCC. Keep the full tree for the examples below, the `goose` entry
+point and optional packages. [Preparation and verification](docs/testing.md#verify-a-minimal-installation)
+
 On macOS with Xcode Command Line Tools or Linux with GCC or Clang, rebuild
 the example and count errors in two log records.
 

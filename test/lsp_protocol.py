@@ -106,8 +106,8 @@ def _read_frame(stream):
 
 
 class Client:
-    def __init__(self, exe, cwd, *options):
-        self.p = subprocess.Popen([exe, "lsp", *options], cwd=cwd, stdin=subprocess.PIPE,
+    def __init__(self, exe, cwd, *options, env=None):
+        self.p = subprocess.Popen([exe, "lsp", *options], cwd=cwd, env=env, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.seq = 0
         self.pending = []    # Notifications and replies in arrival order.
