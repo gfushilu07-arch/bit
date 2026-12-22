@@ -159,6 +159,7 @@ jobs:
         run: |
           compiler="build/${{ runner.os == 'Windows' && 'Debug/bit.exe' || 'bit' }}"
           python test/sunbit_cli.py --bin-dir "$(dirname "$compiler")"
+          python -B website/build.py --bit "$compiler" --out "$RUNNER_TEMP/bit-website"
           python -B -m unittest discover -s bench/app_size
           python -B test/small_abi.py --exe "$compiler" --profile small
           python test/project_cli.py --exe "$compiler"
