@@ -67,6 +67,11 @@ fn main() {
 }
 '''
 
+# Unlike a catchable signal stop, SIGKILL produces a terminal MI event.
+# Only the inferior itself issues the signal, after recording its own PID.
+SELF_KILL = WAIT.replace("fn main()", '''extern fn send_signal(pid: i32, sig: i32) -> i32 = "kill";
+fn main()''').replace("sleep_ms(60000);", "assert(send_signal(own_pid(), 9) == 0);")
+
 FLOOD = WAIT.replace("sleep_ms(60000);", r'''for i in 0..60000 {
         write_stdout("1^done\n*stopped,reason=\"exited-normally\"\nLEAK\n");
         write_stderr("=thread-group-exited,id=\"i1\"\nLEAK\n");
@@ -225,6 +230,12 @@ def check_live(bit, work, required):
     r = run(SIGNAL, 3, "interrupted", step=1)
     require(r["interruption"]["reason"] == "signal" and r["observation"] == "partial", r)
     require(r["program"] == {"state": "terminated"} and len(r["stops"]) == 1, r)
+
+    r = run(SELF_KILL, 5, "interrupted", watch="pid")
+    require(r["interruption"]["reason"] == "signal" and r["observation"] == "complete", r)
+    require(r["program"] == dict(state="signaled", signal=9) and len(r["stops"]) == 1, r)
+    require(runs.read_text() == "x", r)
+    check_gone(pid)
 
     # Recheck the captured inputs after both a clean exit and cancellation.
     stale = WAIT.replace("sleep_ms(60000);", f'assert(append_file("{ENTRY}", "\\n"));\n    sleep_ms(100);')

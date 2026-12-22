@@ -752,7 +752,10 @@ python3 -B test/debug_mi.py --exe build/bit --require-debugger
 All modes verify that missing GDB prevents a build, compile the MI parser
 checks, and run a scripted MI2 peer. The peer checks the fixed command
 set, request tokens, and rejection before launch if automatic loading or
-inferior I/O isolation cannot be verified. CI uses `--replay-only`.
+inferior I/O isolation cannot be verified. On Linux the replay peer
+starts an isolated copy of `/bin/sleep` for process identity checks.
+The wrong-PID case verifies that cleanup finds that child independently
+and reports uncertain ownership. CI uses `--replay-only`.
 
 The default run also exercises GDB on Linux when available on PATH.
 Use `--require-debugger` for live acceptance. The tested setup uses

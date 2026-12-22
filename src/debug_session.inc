@@ -215,10 +215,16 @@ struct Inferior {
     bool prepared = false, trusted = true;
     int leader = 0;
 #if defined(__linux__) && defined(SYS_pidfd_open) && defined(SYS_pidfd_send_signal)
-    int debugger = 0, fd = -1, previous = 0;
+    int debugger = 0, fd = -1, previous = 0, reported = 0;
+    set<int> existing;
     struct stat image {};
 
     void Prepare(int owner, const string &path) {
+        // Snapshot the driver's own children before it can adopt any new
+        // ones. Only a fresh, matching group leader is eligible for recovery.
+        if (stat(path.c_str(), &image) || !S_ISREG(image.st_mode) ||
+            !Children(getpid(), [&](int pid) { existing.insert(pid); }))
+            throw SessionFailure{"unsupported_backend"};
         // Check support before launch, without signalling any other process.
         int probe = (int)syscall(SYS_pidfd_open, getpid(), 0);
         if (probe < 0) throw SessionFailure{"unsupported_backend"};
@@ -227,9 +233,17 @@ struct Inferior {
         if (!available || prctl(PR_GET_CHILD_SUBREAPER, &previous) ||
             (!previous && prctl(PR_SET_CHILD_SUBREAPER, 1L))) throw SessionFailure{"unsupported_backend"};
         debugger = owner;
-        // A replay backend has no executable. An absent image can never
-        // authorize signalling a live process.
-        if (stat(path.c_str(), &image)) image = {};
+    }
+
+    static bool Children(int owner, const function<void(int)> &visit) {
+        auto path = cat("/proc/", owner, "/task/", owner, "/children");
+        auto file = fopen(path.c_str(), "r");
+        if (!file) return false;
+        int pid;
+        while (fscanf(file, "%d", &pid) == 1) visit(pid);
+        bool ok = feof(file) && !ferror(file);
+        fclose(file);
+        return ok;
     }
 
     static bool Child(int pid, int owner) {
@@ -237,13 +251,16 @@ struct Inferior {
         auto file = fopen(path.c_str(), "r");
         if (!file) return false;
         char line[512];
-        int parent = 0, tracer = 0;
-        while (fgets(line, sizeof line, file)) {
-            if (sscanf(line, "PPid: %d", &parent) == 1) continue;
-            if (sscanf(line, "TracerPid: %d", &tracer) == 1) break;
-        }
+        int parent = 0;
+        while (fgets(line, sizeof line, file))
+            if (sscanf(line, "PPid: %d", &parent) == 1) break;
         fclose(file);
-        return parent == owner || tracer == owner;
+        return parent == owner;
+    }
+
+    bool Alive() const {
+        struct pollfd watch { fd, POLLIN, 0 };
+        return fd >= 0 && poll(&watch, 1, 0) == 0;
     }
 
     // Linux 6.9 introduced PIDFD_SIGNAL_PROCESS_GROUP. Using the pidfd
@@ -257,7 +274,7 @@ struct Inferior {
         trusted = false;
     }
 
-    bool Pin(int pid, ProcessDeadline end) {
+    bool Pin(int pid, int owner, ProcessDeadline end) {
         if (pid <= 1 || pid == debugger || pid == getpid()) return false;
         int handle = (int)syscall(SYS_pidfd_open, pid, 0);
         if (handle < 0) return errno == ESRCH;
@@ -268,7 +285,7 @@ struct Inferior {
         struct pollfd watch { handle, POLLIN, 0 };
         do {
             struct stat current {};
-            bool related = Child(pid, debugger);
+            bool related = Child(pid, owner);
             bool matches = related && getpgid(pid) == pid && S_ISREG(image.st_mode) &&
                            !stat(path.c_str(), &current) && current.st_dev == image.st_dev &&
                            current.st_ino == image.st_ino;
@@ -280,6 +297,7 @@ struct Inferior {
             if (ready < 0 && errno == EINTR) continue;
             if (ready || !related) break;
             if (matches) {
+                leader = pid;
                 fd = handle;
                 return true;
             }
@@ -288,26 +306,34 @@ struct Inferior {
         return false;
     }
 
+    // Cancellation or disconnect can race the first notification. Recover
+    // only by independent OS evidence. Never trust a reported PID alone.
+    void Recover(int owner, ProcessDeadline end) {
+        auto limit = min(end, SessionClock::now() + chrono::milliseconds(80));
+        bool read = Children(owner, [&](int pid) {
+            if (fd >= 0 || existing.contains(pid)) return;
+            if (SessionClock::now() >= limit) { trusted = false; return; }
+            if (!Pin(pid, owner, limit)) {
+                // A surviving orphan which cannot be attributed to this
+                // image is never ours to signal, nor proof of cleanup.
+                if (owner == getpid()) trusted = false;
+            } else if (fd >= 0 && reported && reported != pid) trusted = false;
+        });
+        if (!read && owner == getpid()) trusted = false;
+    }
+
     void Stop(ProcessDeadline end) {
         if (!prepared) return;
-        if (!leader) {
-            // Cancellation may have raced the group-started event. Inspect
-            // only GDB's direct children, never search by executable name.
-            auto path = cat("/proc/", debugger, "/task/", debugger, "/children");
-            if (auto file = fopen(path.c_str(), "r")) {
-                int pid;
-                while (fscanf(file, "%d", &pid) == 1) {
-                    if (!Pin(pid, min(end, SessionClock::now() + chrono::milliseconds(80)))) continue;
-                    if (fd >= 0) { leader = pid; break; }
-                }
-                fclose(file);
-            }
-        }
+        if (fd < 0) Recover(debugger, end);
         Signal();
     }
 
     bool Finish(ProcessDeadline end) {
         if (!prepared) return true;
+        if (fd < 0) Recover(getpid(), end);
+        // A very short run can exit before pidfd_open. The reported group
+        // may only be probed for absence; never signal or reap by that ID.
+        if (reported && reported != leader && (!kill(-reported, 0) || errno != ESRCH)) trusted = false;
         if (fd >= 0) {
             Signal();
             close(fd);
@@ -649,12 +675,22 @@ void DebugSession::TrackInferior(int pid, const string &program) {
         throw Failure{"protocol_error"};
     }
 #if defined(__linux__) && defined(SYS_pidfd_open) && defined(SYS_pidfd_send_signal)
-    if (!target.Pin(pid, min(state->deadline, SessionClock::now() + chrono::milliseconds(150)))) {
+    target.reported = pid;
+    if (!target.Pin(pid, target.debugger, min(state->deadline, SessionClock::now() + chrono::milliseconds(150)))) {
         target.trusted = false;
         throw Failure{"protocol_error"};
     }
-#endif
+#else
     target.leader = pid;
+#endif
+}
+
+bool DebugSession::InferiorAlive() const {
+#if defined(__linux__) && defined(SYS_pidfd_open) && defined(SYS_pidfd_send_signal)
+    return state->inferior.Alive();
+#else
+    return true;
+#endif
 }
 
 void DebugSession::BeginCleanup() {

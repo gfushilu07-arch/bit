@@ -215,9 +215,9 @@ macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [
 [MI2 适配器](../../src/debug_mi.cpp)与 DAP 共用[构建目标和变量投影](../../src/debug_native.h)。只在 Linux 上从 PATH 选取绝对路径的本地 GDB。验证环境为 Ubuntu 22.04 x86_64、WSL 2 内核 6.18.33.2、GDB 12.1。调试器从私有产物目录启动。使用 `--nx --nh` 和固定的 `-iex "set auto-load off"`，逐项确认初始化脚本、Python 与 GDB 脚本、libthread-db 的自动加载已关闭。关闭函数调用、启动 shell 和 debuginfod，不向使用者开放命令或表达式。被调程序的工作目录仍是工程目录。装入程序前先把独立 I/O 设为 `/dev/null` 并回读，不符合时以 `unsupported_backend` 拒绝启动。程序读到 EOF，写出的内容会丢弃。
 
 - [解析器](../../src/debug_mi_parser.h)按 [MI 输出语法](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Output-Syntax.html)识别记录，区分元组字段和可重复的结果列表。路径按字节还原八进制转义，只匹配构建表内的完整路径。仅用带相同十进制请求号的结果确认命令。控制台、日志和目标输出均不能产生暂停或退出证据。
-- 断点允许 PIE 加载后更新地址，仍须匹配同一组、编号、源码和行号。一次恢复需有匹配的运行确认、`*running` 与 `*stopped`。停止原因可以先于命令回复到达。命中后比对停止事件、线程详情和栈顶，再读取该线程当前帧的局部标量。撤销断点后仅接受 `end-stepping-range` 为单步。线程重用、指令地址不变或切到共享库都不会产生有效单步。相邻直线初始化还须有完整且不变的调用者、两次唯一的原生变量记录，才能产生差异。
-- GDB 12.1 报告的带前导零退出码按八进制解码，例为 `0174` 对应 124。进程组退出与停止原因必须一致。信号暂停记录为中断，清理期间的终止事件不覆盖它。退出后发现源码已改时，保留已证实的退出码并撤回快照。
-- GDB 另建进程组。会话用 pidfd 固定进程身份，核对调试器的父子或跟踪关系、组号和可执行文件身份。单次请求临时接管孤儿进程，结束时恢复原有设置。[Linux 6.9 起支持按 pidfd 向组发送信号](https://www.man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)。旧内核只能终止已固定的组长，仍有成员就报告 `unconfirmed`。缺少 pidfd 或无法设置接管时在运行前拒绝。验收机以普通用户启动本次子进程，`ptrace_scope=1`，没有附加到其他进程或修改宿主权限。
+- 断点允许 PIE 加载后更新地址，仍须匹配同一组、编号、源码和行号。一次恢复需有匹配的运行确认、`*running` 与 `*stopped`。停止原因可以先于命令回复到达。命中后比对停止事件、本组的活动线程、断点函数、线程详情和栈顶。读取时断点地址必须保持一致。按 GDB 的[变量记录](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Stack-Manipulation.html)核对形参标记，标记不符的值降为不可读。撤销断点后仅接受 `end-stepping-range` 为单步。线程重用、指令地址不变或切到共享库都不会产生有效单步。相邻直线初始化还须有完整且不变的调用者、两次唯一且类型与标量表示都有效的原生变量记录，才能产生差异。
+- GDB 12.1 报告的带前导零退出码按八进制解码，例为 `0174` 对应 124。进程组退出与停止原因必须一致。按[异步事件](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Async-Records.html)区分信号暂停与信号终止。收到无退出码的进程组退出和 `exited-signalled` 时才用已知信号名填写 `program.state=signaled` 与 `program.signal`。只收到组退出时保留 `unknown`。清理期间的终止事件不覆盖先前的中断。退出后发现源码已改时，保留已证实的退出码并撤回快照。
+- GDB 另建进程组。会话用 pidfd 固定进程身份，核对调试器的直属父子关系、组号和可执行文件身份。快速退出可在取得句柄前结束，暂停采集必须有存活证明。缺失或冲突的 PID 不能授权发送信号。断线时只按系统记录补查调试器的直接子进程和本次新收养的同一程序，归属冲突保留 `unconfirmed`。单次请求临时接管孤儿进程，结束时恢复原有设置。[Linux 6.9 起支持按 pidfd 向组发送信号](https://www.man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)。旧内核只能终止已固定的组长，仍有成员就报告 `unconfirmed`。缺少 pidfd 或无法设置接管时在运行前拒绝。验收机以普通用户启动本次子进程，`ptrace_scope=1`，没有附加到其他进程或修改宿主权限。
 
 ### 输出、时限与回收
 
@@ -305,7 +305,7 @@ python3 -B test/project_test_cli.py --exe build/bit
 
 ### 复验 Linux GDB MI2
 
-在 Linux 运行 `python3 -B test/debug_mi.py --exe build/bit --require-debugger`。[回放](../../test/debug_mi_replay.py)用固定记录验证令牌、停止顺序、栈和退出冲突，并检查隔离失败时没有发出启动命令。[真机用例](../../test/debug_mi_live.py)与 Apple LLDB 共用失败测试，逐项核对两次暂停、首次可读的 48 和退出码 1。普通原生测试先输出 42、49、56 和仿 MI 记录，调试时用同一测试写出的文件核对三次结果及启动次数。另验程序改源、SIGABRT、超时、取消、强制断开本次 GDB，以及父进程先自然退出时的同组子进程回收。运行条件见[测试指南](../testing.md#verify-the-gdb-mi2-adapter)。
+在 Linux 运行 `python3 -B test/debug_mi.py --exe build/bit --require-debugger`。[回放](../../test/debug_mi_replay.py)用固定记录验证令牌、停止顺序、栈和退出冲突，并检查隔离失败时没有发出启动命令。[真机用例](../../test/debug_mi_live.py)与 Apple LLDB 共用失败测试，逐项核对两次暂停、首次可读的 48 和退出码 1。普通原生测试先输出 42、49、56 和仿 MI 记录，调试时用同一测试写出的文件核对三次结果及启动次数。另验程序改源、SIGABRT 暂停、SIGKILL 自行终止、超时、取消、强制断开本次 GDB，以及父进程先自然退出时的同组子进程回收。运行条件见[测试指南](../testing.md#verify-the-gdb-mi2-adapter)。
 
 ### 如何评价 AI 收益
 

@@ -69,6 +69,9 @@ public:
     // children. Prepare before -exec-run and verify the reported leader.
     void PrepareInferior(const string &program);
     void TrackInferior(int pid, const string &program);
+    // A reported PID can already be gone. Only a live, pinned process
+    // supplies evidence for a Linux stop.
+    bool InferiorAlive() const;
     // One-way shutdown, even after timeout or cancellation. Only one
     // fixed protocol exit request is allowed. The adapter must match its
     // response via Receive. The last 300 ms of the 2 s are for Finish.

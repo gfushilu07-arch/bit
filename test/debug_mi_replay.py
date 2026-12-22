@@ -1,8 +1,9 @@
-"""Replay GDB 12.1 MI2 records without executing an inferior or sending signals."""
+"""Replay GDB 12.1 MI2 records with a short-lived, isolated Linux process for PID checks."""
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -51,6 +52,7 @@ def backend(mode):
     source = work / "调试 工程" / ENTRY
     setup = commands(work)
     thread, line = 1, 2
+    child = None
 
     def frame(level=0, *, stopped=False):
         path = source
@@ -93,6 +95,8 @@ def backend(mode):
                 # Keep the trailing contradiction in the same pipe write.
                 if mode == "late-exit":
                     emit(token + "^exit", '*stopped,reason="exited",exit-code="01"')
+                elif mode == "late-group":
+                    emit(token + "^exit", token + "^exit", '=thread-group-started,id="i2",pid="99999998"')
                 elif mode == "signal-duplicate":
                     emit(str(int(token) - 1) + "^running", token + "^exit")
                 elif mode != "no-exit-ack":
@@ -120,9 +124,25 @@ def backend(mode):
                         reply('error,msg="SECRET"')
                         continue
                     group = "i2" if mode == "wrong-group" else "i1"
-                    emit(f'=thread-group-started,id="{group}",pid="99999999"')
-                    emit('=thread-created,id="1",group-id="i1"')
+                    pid = 99999999
+                    if sys.platform == "linux":
+                        child = subprocess.Popen([work / "test-program", "8"], start_new_session=True,
+                                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                 stderr=subprocess.DEVNULL)
+                        (work / "inferior.pid").write_text(str(child.pid))
+                        if mode != "missing-pid":
+                            pid = child.pid
+                    emit(f'=thread-group-started,id="{group}",pid="{pid}"')
+                    if mode != "missing-thread":
+                        owner = "i2" if mode == "foreign-thread" else "i1"
+                        emit(f'=thread-created,id="1",group-id="{owner}"')
+                    if mode == "wrong-function":
+                        bp = bp.replace('func="area_g"', 'func="other_g"')
                     emit("=breakpoint-modified,bkpt=" + bp)
+                if child and (mode == "miss" or cmd == "-exec-continue --thread 1" and mode != "disconnect"
+                              or mode == "early" and cmd == "-exec-next --thread 1"):
+                    child.terminate()
+                    child.wait(timeout=2)
                 if mode != "early-stop":
                     reply("running")
                 if mode == "before-running" and cmd == "-exec-run":
@@ -138,6 +158,8 @@ def backend(mode):
                     for i in range(1024):
                         emit(f'=library-loaded,id="SECRET{i}",thread-group="i1",ranges=[{{from="0x4010"}}]')
                 if cmd == "-exec-run":
+                    if mode == "dead-thread":
+                        emit('=thread-exited,id="1",group-id="i1"')
                     if mode == "miss":
                         exited("0174")
                     else:
@@ -161,6 +183,13 @@ def backend(mode):
                 elif cmd == "-exec-continue --thread 1":
                     if mode == "disconnect":
                         return
+                    if mode == "group-only":
+                        emit('=thread-group-exited,id="i1",exit-code="01"')
+                        return
+                    if mode == "signalled":
+                        emit('=thread-exited,id="1",group-id="i1"', '=thread-group-exited,id="i1"',
+                             '*stopped,reason="exited-signalled",signal-name="SIGKILL",signal-meaning="Killed"')
+                        continue
                     exited({"exit42": "052", "normal": "0", "bad-octal": "08"}.get(mode, "01"),
                            group="i2" if mode == "exit-group" else "i1",
                            status="052" if mode == "exit-mismatch" else None)
@@ -169,6 +198,8 @@ def backend(mode):
                 if mode == "early-stop":
                     reply("running")
             elif cmd == f"-thread-info {thread}":
+                if mode == "moved-during-stop" and line == 2:
+                    emit("=breakpoint-modified,bkpt=" + bp.replace("0x641d", "0x6543"))
                 data = f'done,threads=[{{id="{thread}",target-id="Thread 0x123 (LWP 99999999)",'
                 if mode != "missing-top":
                     top = frame().replace('line="2"', 'line="9"') if mode == "wrong-top" else frame()
@@ -185,10 +216,15 @@ def backend(mode):
                 reply("done,stack=[" + ",".join("frame=" + frame(i) for i in range(depth)) + "]")
             elif cmd == f"-stack-list-variables --thread {thread} --frame 0 --simple-values":
                 a = "48" if line == 3 else "140722925511576"
+                if line == 2 and mode == "first-optimized":
+                    a = "<optimized out>"
+                a_type = "gs_u64" if line == 2 and mode == "first-type" else "gs_i64"
+                a_arg = 'arg="1",' if mode == "local-as-arg" else ""
+                w_arg = {"missing-arg": "", "invalid-arg": 'arg="yes",'}.get(mode, 'arg="1",')
                 duplicate = ',value="48"' if mode == "duplicate-key" else ""
-                reply('done,variables=[{name="w_g",arg="1",type="gs_i64",value="6"},'
+                reply(f'done,variables=[{{name="w_g",{w_arg}type="gs_i64",value="6"}},'
                       '{name="h_g",arg="1",type="gs_i64",value="7"},'
-                      f'{{name="a_g",type="gs_i64",value="{a}"{duplicate}}},'
+                      f'{{name="a_g",{a_arg}type="{a_type}",value="{a}"{duplicate}}},'
                       '{name="t0",type="gs_i64",value="4294967297"}]')
             else:
                 raise ValueError(cmd)
@@ -199,6 +235,11 @@ def check_replay(probe, work):
     from debug_validate import validate_report
     from debug_values import variables
 
+    if sys.platform == "linux":
+        # The image is private to this run. A peer's numeric PID alone
+        # must never authorize a stop or a signal.
+        shutil.copyfile("/bin/sleep", work / "test-program")
+        (work / "test-program").chmod(0o700)
     setup = commands(work)
     queries = ["-thread-info 1", "-stack-list-frames --thread 1 0 8",
                "-stack-list-variables --thread 1 --frame 0 --simple-values"]
@@ -212,10 +253,14 @@ def check_replay(probe, work):
     def run(mode, outcome):
         cases.add(mode)
         log = work / (mode + ".jsonl")
+        marker = work / "inferior.pid"
+        marker.unlink(missing_ok=True)
         log.write_bytes(b"")
         env = dict(os.environ, SUNBIT_MI_REPLAY_LOG=str(log), PYTHONDONTWRITEBYTECODE="1")
         p = subprocess.run([probe, sys.executable, Path(__file__).resolve(), mode], cwd=work,
                            capture_output=True, env=env, timeout=12)
+        if marker.exists():
+            require(not Path("/proc", marker.read_text()).exists(), (mode, "live inferior"))
         records = [json.loads(s) for s in log.read_text(encoding="utf-8").splitlines()]
         require(records and not p.stderr and records[0] == OPTIONS, (mode, p, records[:2]))
         tokens, requests = [], []
@@ -240,7 +285,7 @@ def check_replay(probe, work):
         return r, requests
 
     for mode, code in (("ok", 1), ("early-stop", 1), ("stream", 1), ("exit42", 42), ("normal", 0),
-                       ("caller-pc", 1), ("truncated", 1)):
+                       ("caller-pc", 1), ("truncated", 1), ("first-type", 1), ("first-optimized", 1)):
         r, requests = run(mode, "observed")
         require(requests[requests.index("-exec-run"):] == expected, requests)
         require(r["program"] == dict(state="exited", exit_code=code) and r["cleanup"] == "confirmed", r)
@@ -249,22 +294,37 @@ def check_replay(probe, work):
                 [dict(path=ENTRY, line=n, function="area") for n in (2, 3)], r)
         require(variables(r) == dict(w="6", h="7", a="declaration_line")
                 and variables(r, 1) == dict(w="6", h="7", a="48"), r)
-        if mode in ("caller-pc", "truncated"):
+        if mode in ("caller-pc", "truncated", "first-type", "first-optimized"):
             require(not r.get("changes"), r)
         else:
             key = r["stops"][0]["variables"][2]["binding"]
             require(r.get("changes") == [{"binding": key, "kind": "first_readable", "from": 1, "to": 2}], r)
+    for mode in ("missing-arg", "invalid-arg", "local-as-arg"):
+        r, _ = run(mode, "observed")
+        w, a = ("6", "unavailable") if mode == "local-as-arg" else ("unavailable", "48")
+        require(variables(r) == dict(w=w, h="7", a="declaration_line")
+                and variables(r, 1) == dict(w=w, h="7", a=a), r)
+        unavailable = r["stops"][1]["variables"][2 if mode == "local-as-arg" else 0]
+        require(unavailable["state"] == "unknown" and "value" not in unavailable, r)
     for mode in ("unsafe", "tty", "tty-error"):
         r, requests = run(mode, "unsupported_backend")
         require(r["program"]["state"] == "not_started" and setup[1] not in requests, requests)
     run("launch-failed", "launch_failed")
-    for mode in ("moved", "wrong-source", "shared-frame", "wrong-pc"):
+    for mode in ("moved", "wrong-source", "shared-frame", "wrong-pc", "wrong-function", "moved-during-stop"):
         r, _ = run(mode, "breakpoint_unresolved")
         require(not r["stops"], r)
         if mode == "moved":
             require(r["resolved"] == dict(path=ENTRY, line=3), r)
     r, _ = run("miss", "not_hit")
     require(r["program"] == dict(state="exited", exit_code=124), r)
+    r, _ = run("signalled", "interrupted")
+    require(r["program"] == dict(state="signaled", signal=9) and r["observation"] == "complete"
+            and r["interruption"] == dict(reason="signal"), r)
+    r, _ = run("group-only", "protocol_error")
+    require(r["program"] == dict(state="unknown"), r)
+    for mode in ("missing-thread", "foreign-thread", "dead-thread"):
+        r, _ = run(mode, "protocol_error")
+        require(not r["stops"], r)
     for mode, why in (("early", "early_exit"), ("thread", "thread_changed"), ("signal", "signal"),
                       ("other", "other_breakpoint"), ("same-pc", "unexpected_stop"),
                       ("reused-thread", "thread_changed")):
@@ -282,9 +342,14 @@ def check_replay(probe, work):
         require(r["program"]["state"] != "exited", r)
         if mode == "wrong-group":
             require(r["cleanup"] == "unconfirmed", r)
-    for mode in ("late-exit", "no-exit-ack"):
+    if sys.platform == "linux":
+        r, _ = run("missing-pid", "protocol_error")
+        require(not r["stops"] and r["cleanup"] == "unconfirmed", r)
+    for mode in ("late-exit", "no-exit-ack", "late-group"):
         r, _ = run(mode, "protocol_error")
         require(r["program"] == dict(state="exited", exit_code=1), r)
+        if mode == "late-group":
+            require(r["cleanup"] == "unconfirmed", r)
     print(f"GDB MI2 replay passed ({len(cases)} cases) including area:2 w=6 h=7, next to area:3 a=48, "
           "octal paths and exit codes, stream isolation and interruptions", flush=True)
 
