@@ -185,7 +185,8 @@ every requested entry was discovered before starting any of them, then runs
 each selected file once in filename order. Omit the paths to run the whole suite.
 
 Run `bit test --list --offline` to see the discovered paths, one per line.
-You can use the same file arguments to preview a selection. Listing checks
+You can use the same file arguments to preview a selection or pass them
+after [`bit dev --test`](command_line.md#bit-dev) to rerun it after saves. Listing checks
 the application and its lock, then prints the paths without compiling or
 executing the test programs. The runner rechecks the manifest and lock after
 discovery, before printing any paths. An empty suite produces empty output.

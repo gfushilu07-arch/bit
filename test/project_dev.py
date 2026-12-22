@@ -214,6 +214,9 @@ def check(bit, work):
     for flag in ("--check", "--test", "--project", "--locked", "--offline", "--vendored"):
         assert flag.encode() in help_text, flag
     for options in (("--check", "--test"), ("--test", "--check"), ("--test", "--test"),
+                    ("--test", "main.goose"), ("--test", "tests/../other_test.goose"),
+                    ("--test", "tests/sub/nested_test.goose"), ("tests/x_test.goose",),
+                    ("--test", "tests/x_test.goose", "--"), ("--check", "tests/x_test.goose"),
                     ("--test", "--"), ("--test", "--timeout-ms", "50"), ("--run",),
                     ("--check", "--project"), ("--check", "--vendored="),
                     ("--check", "main.goose"), ("--check", "--unknown"), ("--check", "--check"),
@@ -429,6 +432,49 @@ fn main() {
         test.unlink()
         expect(0, empty)
         replace(helper, b"detached")
+        expect(quiet=True)
+
+    # The filter is relative to the selected manifest even from outside
+    # the project. Missing roots stay selected, including at startup.
+    first = tests / "a space_test.goose"
+    other = tests / "unselected_test.goose"
+    chosen = (r".\tests\sample_test.goose", "./tests/a space_test.goose",
+              "tests/sample_test.goose", "tests/a space_test.goose")
+    pair = [b"ok tests/a space_test.goose", passed[0], b"2 passed, 0 failed"]
+    other.write_bytes(b"invalid")
+    replace(helper, local.replace(b"42", b"43"))
+    with execute(bit, env, runner, "--test", *selected, *chosen) as expect:
+        expect(None, diagnostic=b"test entry not found: tests/a space_test.goose")
+        replace(first, b"fn main() {}\n")
+        expect(None, diagnostic=b"test entry not found: tests/sample_test.goose")
+        replace(test, b"import oracle;\nimport .helper;\n"
+                      b"fn main() { assert(oracle::answer() == helper::answer()); }\n")
+        expect(0, pair)
+        assert run("test", *selected, *chosen).splitlines() == pair
+        replace(other, b"still invalid")
+        expect(quiet=True)
+        other.unlink()
+        expect(quiet=True)
+        replace(other, b"invalid")
+        expect(quiet=True)
+        replace(helper, local)
+        expect(1, [pair[0], failed[0], b"1 passed, 1 failed"], b"assert failed")
+        replace(external, external.read_bytes().replace(b"43", b"42"))
+        expect(0, pair)
+        moved = test.with_name("moved_test.goose")
+        test.rename(moved)
+        expect(None, diagnostic=b"test entry not found: tests/sample_test.goose")
+        expect(quiet=True)
+        moved.rename(test)
+        expect(0, pair)
+        # An unselected entry can still be a dependency of a selected one.
+        replace(first, b"import .unselected_test;\nfn main() { assert(unselected_test::ok()); }\n")
+        expect(None, diagnostic=b"unselected_test.goose")
+        replace(other, b"namespace unselected_test;\nfn ok() -> bool { return true; }\n")
+        expect(0, pair)
+        replace(first, b"fn main() {}\n")
+        expect(0, pair)
+        replace(other, b"detached")
         expect(quiet=True)
     assert lock.read_bytes() == original and lock.stat().st_mtime_ns == stamp
 

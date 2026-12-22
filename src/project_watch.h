@@ -20,12 +20,16 @@ struct ProjectInputs {
     map<string, Snapshot> files;
     bool native = false;
     bool exact = false;  // A debug build also snapshots non-local files and negative lookups.
+    set<string> selected_tests;  // Command-line selection persists across checks.
     string tests_root;
     optional<vector<string>> tests;
 
     const vector<string> &DiscoverTests(const string &root) {
         tests_root = root;
-        tests = ProjectTestsIn(root);
+        // Snapshot partial discovery before diagnosing a missing entry so
+        // restoring even one of several missing files triggers a new check.
+        tests = ProjectTestsIn(root, selected_tests);
+        RequireProjectTests(*tests, selected_tests);
         return *tests;
     }
 
@@ -71,7 +75,7 @@ struct ProjectInputs {
         bool changed = false;
         if (!tests_root.empty()) {
             optional<vector<string>> current;
-            try { current = ProjectTestsIn(tests_root); }
+            try { current = ProjectTestsIn(tests_root, selected_tests); }
             catch (const CompileError &) {} // Diagnosed again on the next check.
             catch (const filesystem::filesystem_error &) {}
             if (current != tests) {
@@ -143,6 +147,7 @@ struct ProjectWatch {
         const auto root = DirOf(manifest);
         vector<string> command { driver, mode == Test ? "test" : "run", "--project", manifest, "--locked", "--offline" };
         if (!vendored.empty()) command.push_back("--vendored=" + vendored);
+        for (const auto &name : inputs.selected_tests) command.push_back("tests/" + name);
         if (!arguments.empty()) {
             command.push_back("--");
             command.insert(command.end(), arguments.begin(), arguments.end());

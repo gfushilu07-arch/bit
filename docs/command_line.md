@@ -8,6 +8,7 @@
 - [2. Running a program](#2-running-a-program)
 - [3. Building an executable](#3-building-an-executable)
 - [4. Checking a program](#4-checking-a-program)
+  - [bit dev](#bit-dev)
 - [5. Options for run, build and check](#5-options-for-run-build-and-check)
 - [6. What goose prints](#6-what-goose-prints)
 - [7. Packages](#7-packages)
@@ -321,6 +322,8 @@ with `--stacks` a check also reports the program's data stacks.
 bit dev
 bit dev --project hello/bit.project -- "first argument" "第二个参数"
 bit dev --test
+bit dev --test tests/logic_test.goose
+bit dev --project hello/bit.project --test tests/parse_test.goose tests/print_test.goose
 bit dev --check
 bit dev --check --project examples/logq/bit.project --locked --offline
 bit dev --check --vendored=local-export
@@ -329,13 +332,12 @@ bit dev --check --vendored=local-export
 bit lang checks the saved application immediately, then checks again after
 edits. A missing project or a failed check keeps the watcher alive.
 The default manifest is `bit.project` in the current directory. Use
-`--project FILE` to select another manifest. Individual source arguments
-are invalid.
+`--project FILE` to select another manifest.
 
 | Command | After a successful check |
 | --- | --- |
 | `bit dev` | Start `bit run` in the directory containing the manifest. Pass program arguments after `--`. |
-| `bit dev --test` | Check all test roots first. If they pass, run the whole suite with `bit test` and its default JIT backend. Watch test discovery, local imports and test-only dependencies too. |
+| `bit dev --test [TEST_FILE ...]` | Check the selected test roots first, then run them together with `bit test` and its default JIT backend. Omit paths to watch and run the entire suite. |
 | `bit dev --check` | Report the result without starting an application or test. |
 
 Use the first two modes only in a trusted project. Both run code on startup
@@ -344,6 +346,15 @@ tree **before** checking the next version. A server is offline during that
 interval and stays offline if compilation fails. An exit, crash or failed
 test waits for an edit. There is no retry timer. The test and check modes
 are mutually exclusive and take no program arguments.
+
+After `--test`, list one or more `tests/NAME_test.goose` paths relative to
+the manifest. [Test discovery](packages.md#testing-an-application) uses
+the same rules as `bit test`. Duplicate paths run once in filename order.
+A missing selection pauses the whole run until the file reappears.
+Editing, adding or deleting an unrelated test does not trigger a run.
+Imports of the application and selected tests still count, even when
+an imported module is itself an unselected test. Directory errors such
+as a literal backslash in a Unix test filename still fail discovery.
 
 Both `--locked` and `--offline` are always in effect. The watcher never
 writes the lock or fetches packages. Run `bit lock` explicitly to adopt

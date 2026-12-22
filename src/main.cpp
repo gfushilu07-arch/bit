@@ -1250,13 +1250,14 @@ Options:
 )";
     if (sunbit_driver && topic == "dev") return
 R"(usage: bit dev [--project FILE] [--locked] [--offline] [--vendored[=DIR]] [-- ARG ...]
-       bit dev (--check | --test) [--project FILE] [--locked] [--offline] [--vendored[=DIR]]
+       bit dev (--check | --test [TEST_FILE ...]) [--project FILE] [--locked] [--offline] [--vendored[=DIR]]
 
 Run in the project directory. Stop the previous process tree before checking
 a save. Errors and exits wait for another edit. Ctrl-C stops watching.
 
   --check               Check the application without running it.
-  --test                Check and run the project tests after edits.
+  --test [TEST_FILE ...]  Recheck and run all tests or just the listed tests/NAME_test.goose
+                          files relative to the manifest, once each in filename order.
   --project FILE        Read this manifest (default: ./bit.project).
   --locked              Require an up-to-date bit.lock (always in effect).
   --offline             Use local sources only (always in effect).
@@ -2247,6 +2248,10 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
     for (int i = firstarg; i < argc; i++) {
         string arg = argv[i];
         if (watching) {
+            if (watch.mode == ProjectWatch::Test && !arg.starts_with("-")) {
+                if (!AddProjectTest(arg, watch.inputs.selected_tests, "bit dev")) return 1;
+                continue;
+            }
             bool mode = arg == "--check" || arg == "--test";
             if (!watchoptions.insert(arg).second || (mode && watch.mode != ProjectWatch::RunApp) ||
                 (arg == "--" && watch.mode != ProjectWatch::RunApp) ||

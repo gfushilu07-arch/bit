@@ -71,7 +71,20 @@ inline void WriteProjectTestJson(const vector<string> &entries, int format,
     FlushProjectTestReport();
 }
 
-inline vector<string> ProjectTestsIn(const string &root) {
+inline bool AddProjectTest(const string &arg, set<string> &selected, const char *command) {
+    auto path = ProjectSlashes(arg);
+    string_view entry = path;
+    if (entry.starts_with("./")) entry.remove_prefix(2);
+    constexpr string_view prefix = "tests/";
+    if (!entry.starts_with(prefix) || !ProjectTestName(entry.substr(prefix.size()))) {
+        fprintf(stderr, "%s: expected tests/NAME_test.goose, got '%s'\n", command, ProjectTestDisplay(arg).c_str());
+        return false;
+    }
+    selected.emplace(entry.substr(prefix.size()));
+    return true;
+}
+
+inline vector<string> ProjectTestsIn(const string &root, const set<string> &selected = {}) {
     vector<string> names;
     auto dir = filesystem::path(root) / "tests";
     auto status = filesystem::symlink_status(dir);
@@ -84,19 +97,23 @@ inline vector<string> ProjectTestsIn(const string &root) {
         if (!name.ends_with("_test.goose")) continue;
         if (!ProjectTestName(name))
             throw CompileError { cat("test entry contains a literal backslash: ", ProjectTestDisplay(name)) };
+        if (!selected.empty() && !selected.contains(name)) continue;
         names.push_back(std::move(name));
     }
     sort(names.begin(), names.end());
     return names;
 }
 
-inline vector<string> SelectProjectTests(const string &root, const set<string> &selected) {
-    auto entries = ProjectTestsIn(root);
-    if (selected.empty()) return entries;
+inline void RequireProjectTests(const vector<string> &entries, const set<string> &selected) {
     for (const auto &name : selected)
         if (!binary_search(entries.begin(), entries.end(), name))
             throw CompileError { cat("test entry not found: ", ProjectTestDisplay(cat("tests/", name))) };
-    return { selected.begin(), selected.end() };
+}
+
+inline vector<string> SelectProjectTests(const string &root, const set<string> &selected) {
+    auto entries = ProjectTestsIn(root, selected);
+    RequireProjectTests(entries, selected);
+    return entries;
 }
 
 // Serialize the handoff for a single test. The regular driver keeps the
@@ -157,15 +174,7 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         else if (OptimizationFlagLevel(arg) >= 0 || arg == "--debug" || arg == "-g" ||
                  arg == "--debug-info" || arg == "--stats") compiler_options.push_back(arg);
         else if (!arg.starts_with("-")) {
-            auto path = ProjectSlashes(arg);
-            string_view entry = path;
-            if (entry.starts_with("./")) entry.remove_prefix(2);
-            constexpr string_view prefix = "tests/";
-            if (!entry.starts_with(prefix) || !ProjectTestName(entry.substr(prefix.size()))) {
-                fprintf(stderr, "bit test: expected tests/NAME_test.goose, got '%s'\n", ProjectTestDisplay(arg).c_str());
-                return 1;
-            }
-            selected.emplace(entry.substr(prefix.size()));
+            if (!AddProjectTest(arg, selected, "bit test")) return 1;
         } else {
             fprintf(stderr, "bit test: invalid or conflicting argument %s (see bit help test)\n", ProjectTestDisplay(arg).c_str());
             return 1;
