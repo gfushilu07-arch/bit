@@ -4,7 +4,7 @@
 
 建议从一个失败测试开始。让 AI 指出想验证的源码位置和变量，工具在本机完成启动、命中断点、单步和回收，返回一份能与源码逐项核对的结果。开发者可以按记录的构建选项和源码位置用 LLDB 或 GDB 复查。AI 修改代码后，仍由原来失败的命令判断修复是否有效。
 
-当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)。`bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，下面的失败测试仍用现有工具手工串联。
+当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。`bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，下面的失败测试仍用现有工具手工串联。
 
 **首版决策**　一个请求选择一个测试、一个精确断点和最多一次单步。返回值只说明这次运行看到的事实。先读[观测与退出判定](#调用方如何判读)，再看[接口边界](#首版请求边界)和[复验方法](#怎样复验)。实施依赖及进度见 [SUNB-137](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae) 的子任务。
 
@@ -151,6 +151,24 @@ fn main() { triple(7); }
 3. 清单记录编译器与运行库版本、平台、实际选项、工程清单和锁、编译时读取的源码字节摘要、依赖身份、程序、符号及映射摘要。路径依赖不能仅靠锁文件判断。对外只给本次构建标识和相对位置。普通调试映射继续在原位生成。不要用时间戳、相同映射或文件名证明构建相同。
 4. 启动前、每次读帧以及发布结果前核对构建、源码与缓存选择。任何失配均返回 `stale_source`，丢弃已取的变量与差异，清理本次会话。调用者需要重新发起请求。此检查只能保证核对点的一致性，无法撤销发生过的外部写入。
 
+#### 已实现的构建交接
+
+[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 的[内部测试入口](../../src/debug_artifact_probe.h)在一个进程中复用工程检查与测试编译。它用固定的 `launch`、`stop`、`report` 三个检查点模拟后续调用者，不启动测试程序。内部消息含本机绝对路径，供[集成测试](../../test/debug_artifacts.py)读取，不能作为面向 AI 的报告。公开命令仍未开放。
+
+[DebugArtifacts](../../src/debug_artifacts.h) 持有本次构建的输入快照。应用检查、测试解析、编译期嵌入读取同一份原始字节，去除 BOM 只作用于解析副本。快照还包括可能遮蔽已有导入的缺失文件、清单、锁、声明的原生输入和缓存选择。选取断点时遍历测试编译单元实际加载的文件表，工程文件相对清单目录，直接路径依赖相对其包根。只接受唯一匹配且行号在文件范围内的条目。源行能否真正停住由后续适配器确认。
+
+编译器在 `test.lock` 和 `program.lock` 内独占创建调试目录。程序、原生依赖中间文件和映射留在这里，避免普通构建覆盖它们。生成的 C 携带本次构建标识，链接后从程序核对该标识。仅核对程序与符号的对应关系，仍可能接受上次构建留下的完整一对。Windows 在调试专用的 C 文件头写入 UTF-8 BOM，供 MSVC 正确读取中文头文件路径。
+
+| 平台 | 发布前的符号检查 |
+| --- | --- |
+| macOS | 64 位 Mach-O 程序与 dSYM 的 UUID 相同，DWARF 包含非空的行号和调试信息节。 |
+| Linux | 64 位小端 ELF 中存在非空的 `.debug_line` 和 `.debug_info`。 |
+| Windows | 将 PE32+ 的 CodeView GUID 和 age 与最终 MSF 7 PDB 比较，编译阶段的 PDB 另存。 |
+
+链接成功且输入与产物复核通过后，在私有目录中原子替换 `manifest.json`。清单含请求、平台和版本、实际链接命令、所选依赖图摘要、源码表和文件摘要。调用方在释放 `test.lock` 前用内存中的原件核对清单。每到一个检查点，重新比较清单、输入字节、物理路径、缓存选择和输出摘要。失配即终止本次请求，禁止回退到共享目录。取消和常规失败都回收本次目录。
+
+边界为可信的本地工程与工具链。构建标识用来排除误用旧程序，不能认证编译器。检查点之间先改后还原的外部写入、系统 SDK、任意 CMake 脚本的全部间接输入不在证明范围内。当前入口可限制锁等待与模拟检查点等待。外部工具卡住时的强制中断、调试器进程回收和总时间预算由进程管理层实现。
+
 ### 怎样证明变量可读
 
 [映射 v1](../../src/codegen_debugmap.h)记录函数实例、C 名、源名、类型和词法行范围。原生调试器能看到整个函数的 C 局部量。必须过滤临时量、运行时参数及未请求的名字。
@@ -224,6 +242,10 @@ python3 -B test/project_test_cli.py --exe build/bit
 
 第一条命令编译[临时测试入口](../../test/debug_report.cpp)，检查本文示例和判读表，在 16384 字节边界两侧核对报告，再用实际的 `bit test` 重放[四种失败及修复](../../test/debug_legacy.py)。第二条检查原有测试命令。调试器实停另见[原生调试检查](../testing.md#verify-native-source-debugging)。
 
+### 复验构建交接
+
+运行 `python3 -B test/debug_artifacts.py --exe build/bit`，核对私有清单、实际文件和构建标识。用例会先运行一次普通测试，留下已知可运行的程序，再检查调试构建是否误用它。各平台的符号验证和故障模拟见[测试指南](../testing.md#verify-native-debug-artifacts)。
+
 ### 如何评价 AI 收益
 
 先用已指定断点和预期的夹具验证工具正确性。另设盲测，至少包含同一断言下的算式错误和上游输入错误、看日志即可解决的编译失败、仅在原配置出现的故障、无故障对照。只给模型相同的源码版本、失败报告和必要诊断，不提供正确断点、变量、答案或补丁。
@@ -233,6 +255,10 @@ python3 -B test/project_test_cli.py --exe build/bit
 首版不含条件筛选、第 N 次命中、数组预览、常驻会话、MCP、Windows 调试后端或 JIT 交互断点。是否扩展取决于盲测中实际缺少的证据。当前已有的手工实验不能证明 AI 修复率提升。
 
 ## 参考与取舍
+
+- [Go 1.24.0 的构建标识](https://github.com/golang/go/blob/go1.24.0/src/cmd/go/internal/work/buildid.go#L22-L64)区分构建输入和产物内容。[Cargo 0.89.0 的指纹实现](https://github.com/rust-lang/cargo/blob/0.89.0/src/cargo/core/compiler/fingerprint/mod.rs#L15-L49)记录了时间戳检测的局限和内容比较的取舍。Sunbit 对单次调试同时保留输入与输出证据，用时间戳不变的编辑和旧产物重放检验。普通构建仍可复用原有缓存。
+- [Russ Cox 的 Go 工具链复现记录](https://go.dev/blog/rebuild)和 [2024 年构建环境复现研究](https://arxiv.org/abs/2402.00424)讨论了环境对产物的影响。这里验证同一次本机构建的交接，跨机器逐字节复现不在本项范围。
+- [符号检查实现](../../src/debug_symbols.h)按 Apple SDK 的 `mach-o/loader.h`、[ELF 节表](https://gabi.xinuos.com/elf/03-sheader.html)、[PE 调试目录](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)、[LLVM MSF](https://llvm.org/docs/PDB/MsfFile.html) 与 [PDB Info](https://llvm.org/docs/PDB/PdbStream.html) 读取必要字段。用真实链接文件、已去除符号的文件和不匹配的符号身份复验。
 
 - 格式验证采用 [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/json-schema-validation)，保留原有工程测试报告格式。
 - [DAP 的会话终止和进程退出事件](https://github.com/microsoft/debug-adapter-protocol/blob/221bcb97ed3202abae2056dbc241e08ed02cb5c4/debugAdapterProtocol.json#L263-L310)与 [GDB/MI 的异步停止原因](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Async-Records.html)都要求区分会话结束、暂停和程序退出。用 GDB 12.1 的额外断点和只收到 DAP `terminated` 的模拟记录检查误判。

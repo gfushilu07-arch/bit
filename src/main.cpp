@@ -77,6 +77,8 @@
 #include "project_vendor.h"
 #include "project_doc.h"
 #include "project_watch.h"
+#include "debug_artifacts.h"
+#include "debug_artifact_probe.h"
 
 extern "C" char **gs_cli_args(int *argc, char **argv);
 
@@ -250,6 +252,7 @@ static Diagnostic ImportDiagnostic(const string &file, const Import &imp, const 
 void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlibdirs,
                   const string &exedir, const SourceProvider &sources, const ProjectManifest *project,
                   ProjectResolution *resolution, ProjectInputs *inputs) {
+    const bool exact = inputs && inputs->exact;
     auto track = [&](int index, const string &path) {
         if (!inputs) return;
         const auto &pkg = ast.packages[index];
@@ -259,6 +262,7 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
     const auto vendor_prefix = vendor ? vendor->directory + "/src/" : string();
     auto available = [&](const string &path) {
         if (vendor && path.starts_with(vendor_prefix)) return vendor->ids.contains(path);
+        if (exact) return inputs->Track(path) != nullptr;
         return (sources && sources(path)) || FileExists(path);
     };
     // The program is package 0; a standard library directory becomes a
@@ -267,6 +271,7 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
     auto rootdir = DirOf(entry);
     ast.packages.push_back(Package { PathStem(entry), rootdir, false });
     auto sidecar = [&](Package &pkg, bool isprogram, bool local) {
+        if (exact) local = true;
         auto data = inputs && local ? &inputs->Capture(cat(pkg.root, pkg.name, ".build")) : nullptr;
         LoadSidecar(pkg, isprogram, data);
         if (inputs && local && inputs->native) {
@@ -370,7 +375,7 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
         auto &p = ast.packages.back();
         if (!src.ispath) p.cachekey = resolution ? cachekey : GitCacheKey(src);
         if (builtin && root == builtindir) p.builtin = BuiltinIndex(builtin);
-        LoadSidecar(p, false);
+        sidecar(p, false, false);
         declared.emplace(be.package, DeclaredPackage { src, (int)ast.packages.size() - 1, 0 });
         return (int)ast.packages.size() - 1;
     };
@@ -392,7 +397,7 @@ void ParseProgram(Ast &ast, const string &rootpath, const vector<string> &stdlib
         } else if (auto text = sources ? sources(path) : nullptr) {
             *contents = *text;
             StripBom(*contents);
-        } else if (!LoadSource(path, *contents)) {
+        } else if (exact || !LoadSource(path, *contents)) {
             auto it = importedat.find(path);
             if (it == importedat.end()) throw CompileError { cat("cannot open file: ", path) };
             ast.Report(ImportDiagnostic(it->second.first, it->second.second,
@@ -2047,6 +2052,9 @@ static int InitProject(int argc, char **argv) {
     return 1;
 }
 
+static int CompileCommand(const string &exe, const string &driver, string verb, int argc,
+                          char **argv, int firstarg, string testentry, DebugArtifacts *artifacts);
+
 int Main(int argc, char **argv) {
     sunbit_driver = LowerNoExe(BaseName(argv[0])) == "bit";
     auto exe = ExePath(argv[0]);
@@ -2065,6 +2073,11 @@ int Main(int argc, char **argv) {
     }
     // Errors and warnings in color on a terminal (--color changes it).
     stderrcolor = StderrColor(false);
+    if (sunbit_driver && argc >= 2 && string_view(argv[1]) == "--sunbit-debug-artifacts") {
+        return ProbeDebugArtifacts(vector<string>(argv + 2, argv + argc), [&](DebugArtifacts &build) {
+            return CompileCommand(exe, {}, "build", 0, nullptr, 0, {}, &build);
+        });
+    }
     // --help anywhere before a `--` is the help on the command given, or on
     // all of them when none is; --version likewise prints the version.
     for (int i = firstarg; i < argc; i++) {
@@ -2154,6 +2167,11 @@ int Main(int argc, char **argv) {
     if (verb == "init") return RunInit(argc - firstarg, argv + firstarg);
     if (verb == "lsp") return RunLsp(exe, vector<string>(argv + firstarg, argv + argc));
     if (verb == "format") return RunFormat(vector<string>(argv + firstarg, argv + argc));
+    return CompileCommand(exe, driver, verb, argc, argv, firstarg, testentry, nullptr);
+}
+
+static int CompileCommand(const string &exe, const string &driver, string verb, int argc,
+                          char **argv, int firstarg, string testentry, DebugArtifacts *artifacts) {
     string outname, headername, stdlibdir, shaderfile, shadersource, dumpfile, projectpath, vendored;
     ProjectWatch watch;
     const bool watching = verb == "dev";
@@ -2357,6 +2375,12 @@ int Main(int argc, char **argv) {
         }
         else files.push_back(arg);
     }
+    if (artifacts) {
+        projectpath = ProjectManifestPath(artifacts->request.project);
+        package_nofetch = locked = debug = debuginfo = true;
+        optlevel = 0;
+        cdefines.push_back("GS_DEBUG=1");
+    }
     if (watching) {
         projectpath = ProjectManifestPath(projectpath);
         package_nofetch = true;
@@ -2455,7 +2479,7 @@ int Main(int argc, char **argv) {
                     return 0;
                 }
             }
-            project = ReadProject(projectpath);
+            project = artifacts ? artifacts->Open() : ReadProject(projectpath);
         } catch (CompileError &e) {
             if (jsondiag) {
                 if (e.diags.empty()) {
@@ -2497,7 +2521,7 @@ int Main(int argc, char **argv) {
     }
     // The program shares stdout in JIT mode, and the diagnostics have it as
     // JSON; progress goes to stderr then.
-    auto msgs = jit || jsondiag ? stderr : stdout;
+    auto msgs = jit || jsondiag || artifacts ? stderr : stdout;
     // The file being compiled, the C file it goes to, if any, and the
     // --include headers as that C file names them.
     string filename, outfile;
@@ -2514,7 +2538,9 @@ int Main(int argc, char **argv) {
     // The compile's diagnostics as data (--diagnostics json): the warnings
     // as they come, then the error's.
     vector<Diagnostic> found;
+    auto inputs = artifacts ? &artifacts->inputs : watching ? &watch.inputs : nullptr;
     SourceProvider snapshot;
+    if (artifacts) snapshot = [&](const string &path) { return inputs->Track(path); };
     if (watching) snapshot = [&](const string &path) { return watch.inputs.Lookup(path); };
     auto compile = [&]() -> int {
         if (tokens && projectpath.empty()) {
@@ -2524,9 +2550,11 @@ int Main(int argc, char **argv) {
         astp = make_unique<Ast>();
         auto &ast = *astp;
         if (jsondiag) ast.sink = [&](const Diagnostic &d) { found.push_back(d); };
-        if (watching) {
-            ast.embedded_input = [&](const string &path) { return watch.inputs.Track(path); };
+        if (inputs) {
+            ast.embedded_input = [&](const string &path) { return inputs->Track(path); };
             ast.cancel = &watch_interrupted;
+        }
+        if (watching) {
             ast.sink = [&](const Diagnostic &d) {
                 // A child reports warnings from its own compilation.
                 if (!d.warning || watch.mode == ProjectWatch::Check) watch.Diagnostic(d.text);
@@ -2538,13 +2566,13 @@ int Main(int argc, char **argv) {
         if (projectpath.empty()) ParseProgram(ast, filename, stdlibdirs, DirOf(exe));
         else {
             ProjectResolution resolution(project, testentry.empty() ? ProjectResolution::UseLock : ProjectResolution::TestLock);
-            if (watching) resolution.cancel = ast.cancel;
+            resolution.cancel = ast.cancel;
             resolution.vendor.directory = VendorDirectory(project.path, vendored);
-            resolution.Read(false, watching ? &watch.inputs.Capture(resolution.lockfile) : nullptr);
-            ParseProgram(ast, filename, stdlibdirs, DirOf(exe), snapshot, &project, &resolution,
-                         watching ? &watch.inputs : nullptr);
+            resolution.Read(false, inputs ? &inputs->Capture(resolution.lockfile) : nullptr);
+            ParseProgram(ast, filename, stdlibdirs, DirOf(exe), snapshot, &project, &resolution, inputs);
             if (!ast.errors.empty()) return 1;
             resolution.VerifyGraph();
+            if (artifacts && !testentry.empty()) artifacts->SelectSource(ast, resolution);
             if (tokens) { DumpTokens(filename); return 0; }
         }
         // The parser reported what it recovered from as it went; nothing
@@ -2715,6 +2743,7 @@ int Main(int argc, char **argv) {
         };
         if (!outfile.empty() && !nocgen) {
             auto out = assemble(!standalone);
+            if (artifacts) artifacts->Mark(out);
             if (!WriteFileMakingDirs(outfile, out))
                 throw CompileError { cat("cannot write output file: ", outfile, ": ", strerror(errno)) };
             wrote_c = true;
@@ -2724,8 +2753,13 @@ int Main(int argc, char **argv) {
                 auto mapfile = outfile.size() > 2 && outfile.compare(outfile.size() - 2, 2, ".c") == 0
                                    ? outfile.substr(0, outfile.size() - 2) : outfile;
                 mapfile += ".debug.json";
-                if (!WriteFileMakingDirs(mapfile, cg.DebugMap()))
+                auto mapping = cg.DebugMap();
+                if (!WriteFileMakingDirs(mapfile, mapping))
                     throw CompileError { cat("cannot write output file: ", mapfile) };
+                if (artifacts) {
+                    artifacts->outputs.emplace(outfile, ContentDigest(out));
+                    artifacts->outputs.emplace(mapfile, ContentDigest(mapping));
+                }
             }
             if (stats) fprintf(msgs, "wrote %s (%d bytes)\n", outfile.c_str(), (int)out.size());
         }
@@ -2770,7 +2804,8 @@ int Main(int argc, char **argv) {
         found.clear();
         auto attempt = [&]() -> int {
             optional<FileLock> program_lock;
-            if (verb == "build") {
+            bool building = verb == "build" && !(artifacts && testentry.empty());
+            if (building) {
                 builddir = ProgramBuildDir(file);
                 // Different profiles can build the same entry point concurrently.
                 // Keep their generated C, MSVC intermediates and link logs apart.
@@ -2778,10 +2813,17 @@ int Main(int argc, char **argv) {
                 CreateCacheDirectory(builddir);
                 // Two builds of one entry may have different inputs or -D flags
                 // even when they share a profile. Keep the C stable through link.
-                program_lock.emplace(cat(builddir, "/program.lock"), "waiting for another build of this program");
+                program_lock.emplace(cat(builddir, "/program.lock"), "waiting for another build of this program",
+                                     artifacts ? artifacts->deadline : ProcessDeadline::max());
                 // A previously built executable may still refer to the -g C and its
                 // adjacent map. Keep that path even when rebuilding without -g.
-                outfile = cat(builddir, debuginfo ? "/" : "/generated/", PathStem(file), ".c");
+                if (artifacts) {
+                    if (!program_lock->acquired()) throw DebugArtifacts::Failure { "timeout" };
+                    artifacts->Reserve(builddir);
+                    builddir = artifacts->directory + "/obj";
+                    outfile = builddir + "/test.c";
+                    buildopts.exe = artifacts->program;
+                } else outfile = cat(builddir, debuginfo ? "/" : "/generated/", PathStem(file), ".c");
             }
             // The compile has a thread of its own. The program a JIT run
             // starts runs back on this one, the main thread, which a window
@@ -2790,7 +2832,7 @@ int Main(int argc, char **argv) {
             // (CMakeLists.txt).
             auto code = RunOnCompilerStack(compile);
             if (code) return code;
-            if (verb == "build") {
+            if (building) {
                 // Inspection modes can stop before code generation. Never link
                 // a previous invocation's C, even if it is still on disk.
                 if (!wrote_c) return 0;
@@ -2808,12 +2850,20 @@ int Main(int argc, char **argv) {
                         continue;
                     }
                     NativeBuild nb;
-                    if (!BuildNativePart(*astp, pkg, filename, b, false, nb)) return 1;
+                    auto private_dir = artifacts ? cat(builddir, "/native-", pkg) : string();
+                    if (!BuildNativePart(*astp, pkg, filename, b, false, nb, private_dir)) return 1;
                     rsps.push_back(nb.rsp);
                 }
                 if (!io_dir.empty()) rsps.push_back(cat(io_dir, "/link-", tc.style == "msvc" ? "msvc" : "cc", ".rsp"));
-                return BuildExecutable(filename, outfile, builddir, tc, buildopts, msgs, rsps,
-                                       astp->packages[0].output, io_dir);
+                vector<string> linked;
+                function<void(const string &)> record;
+                if (artifacts) record = [&](const string &path) {
+                    if (!inputs->Track(path)) throw DebugArtifacts::Failure { "build_failed" };
+                };
+                auto result = BuildExecutable(filename, outfile, builddir, tc, buildopts, msgs, rsps,
+                                              astp->packages[0].output, io_dir, artifacts ? &linked : nullptr, record);
+                if (!result && artifacts) artifacts->Publish(tc, linked);
+                return result;
             }
             if (program.empty()) return code;
             // The native parts the program reaches hand the run their
@@ -2894,6 +2944,14 @@ int Main(int argc, char **argv) {
         }
         return result;
     });
+    if (artifacts) {
+        // Check the application before selecting the locked test scope.
+        nocgen = true;
+        if (run(project.entry)) return 1;
+        nocgen = false;
+        artifacts->Build(run, testentry);
+        return 0;
+    }
     if (!multitest) return run(files[0]);
     // Each file has an Ast and a compile thread of its own, which is all the
     // state a compile has. The mark goes after a line break of its own, so a
@@ -2923,6 +2981,7 @@ int Main(int argc, char **argv) {
     #include <io.h>
     #include <fcntl.h>
 #else
+    #include <poll.h>
     #include <pthread.h>
     #include <signal.h>
     #include <unistd.h>
@@ -2932,6 +2991,35 @@ int Main(int argc, char **argv) {
 #endif
 
 namespace goose {
+
+// The internal probe accepts a few fixed tokens on a pipe. Never leave
+// its private outputs behind because a test stopped halfway through a token.
+static int ArtifactProbeByte(const DebugArtifacts &artifacts) {
+    for (;;) {
+        artifacts.CheckTime();
+        unsigned char byte;
+#ifdef _WIN32
+        auto input = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD count;
+        if (!PeekNamedPipe(input, nullptr, 0, nullptr, &count, nullptr)) return EOF;
+        if (count) return ReadFile(input, &byte, 1, &count, nullptr) && count ? byte : EOF;
+        this_thread::sleep_for(chrono::milliseconds(10));
+#else
+        pollfd input { STDIN_FILENO, POLLIN, 0 };
+        auto ready = poll(&input, 1, 10);
+        if (ready > 0) return read(input.fd, &byte, 1) == 1 ? byte : EOF;
+        if (ready < 0 && errno != EINTR) return EOF;
+#endif
+    }
+}
+
+static bool CanLaunchArtifact(const string &path) {
+#ifdef _WIN32
+    return PathExists(path);
+#else
+    return access(path.c_str(), X_OK) == 0;
+#endif
+}
 
 // Signal handlers only set a lock-free flag. The compiler and any active
 // checkout verification unwind on their own stacks.

@@ -14,6 +14,7 @@
   - [Replay edit and build measurements](#replay-edit-and-build-measurements)
   - [Verify native source debugging](#verify-native-source-debugging)
   - [Verify the internal debug report](#verify-the-internal-debug-report)
+  - [Verify native debug artifacts](#verify-native-debug-artifacts)
 - [Fixture layout](#fixture-layout)
 - [Configurations and backends](#configurations-and-backends)
 - [Expected output and diagnostics](#expected-output-and-diagnostics)
@@ -626,6 +627,31 @@ It also runs four different native failures through `bit test`, compares
 their identical format 2 output, then verifies the repaired test in both
 formats. The fixture needs no debugger. Use the live checks above to
 verify actual stops. The driver does not expose `bit debug` yet.
+
+### Verify native debug artifacts
+
+Build `bit` from the same checkout and run these checks from the repository root.
+
+```sh
+python3 -B test/debug_artifacts.py --exe build/bit
+python3 -B test/project_test_debug.py --exe build/bit
+```
+
+On Windows use `python` and `--exe build/Release/bit.exe` for a Release build.
+The first test creates an application and two test dependencies with
+identically named modules. A normal native test leaves a known executable
+and a marker. Two private builds then have to select the right source, keep
+their outputs separate and leave the marker absent. The probe only checks
+the handoff points for launch, stop and report. It never starts the test.
+It checks both build locks, cache changes, edits with preserved timestamps,
+incomplete manifests, missing symbols, embedded data and native headers.
+
+On macOS and Linux the test also wraps the C compiler to fail the link,
+remove symbols, substitute an old executable with its own symbols or edit
+a dependency during linking. Linux needs `strip`. Windows verifies the linked
+MSVC PDB and rejects changes after handoff. See the
+[build identity rules](design/sunbit-ai-debugging.md#只启动本次构建) and
+[the live debugger checks](#verify-native-source-debugging) for the limits of this test.
 
 ### Replay the HTTP clients
 

@@ -451,7 +451,8 @@ inline string ReadStamp(const string &path) {
 // failed command, which the builder reports; a dry run prints the commands
 // and reports success.
 inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
-                            const Builder &program, bool wantjit, NativeBuild &out) {
+                            const Builder &program, bool wantjit, NativeBuild &out,
+                            const string &private_dir = {}) {
     auto &p = ast.packages[pkg];
     // A package is built release whatever the program is (§5.5), one build
     // serving every program, and so is a CMake part. The program's own C
@@ -460,7 +461,9 @@ inline bool BuildNativePart(const Ast &ast, int pkg, const string &rootfile,
     auto opts = program.opts;
     opts.debug = opts.debug && pkg == 0 && p.cmake_target.empty();
     Builder b { program.tc, opts, program.msgs };
-    auto dir = NativeBuildDir(ast, pkg, rootfile, b);
+    // A debug session must retain its own native objects through the final
+    // link even if another program is rebuilding the same dependency.
+    auto dir = private_dir.empty() ? NativeBuildDir(ast, pkg, rootfile, b) : private_dir;
     out.dir = dir;
     out.rsp = cat(dir, "/link-", b.tc.style, ".rsp");
     #ifdef _WIN32

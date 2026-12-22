@@ -3,6 +3,9 @@
 
 namespace goose {
 
+// Platform SHA-256 over exact bytes, shared with the debug artifact manifest.
+string ContentDigest(string_view bytes);
+
 struct VendorRoot {
     string name, commit, url, checkout;
 };

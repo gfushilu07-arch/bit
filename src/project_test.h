@@ -90,6 +90,39 @@ inline vector<string> ProjectTestsIn(const string &root) {
     return names;
 }
 
+inline vector<string> SelectProjectTests(const string &root, const set<string> &selected) {
+    auto entries = ProjectTestsIn(root);
+    if (selected.empty()) return entries;
+    for (const auto &name : selected)
+        if (!binary_search(entries.begin(), entries.end(), name))
+            throw CompileError { cat("test entry not found: ", ProjectTestDisplay(cat("tests/", name))) };
+    return { selected.begin(), selected.end() };
+}
+
+// Serialize the handoff for a single test. The regular driver keeps the
+// shared executable locked through execution. A debug build leaves this
+// scope with its own immutable copy of all outputs.
+struct NativeTestBuild {
+    string dir;
+    FileLock guard;
+
+    static string Directory(const string &path) {
+        auto dir = ProgramBuildDir(path);
+        CreateCacheDirectory(dir);
+        return dir;
+    }
+    NativeTestBuild(const string &path, ProcessDeadline deadline)
+        : dir(Directory(path)), guard(cat(dir, "/test.lock"), "waiting for another native test", deadline) {}
+
+    static string Program(const string &directory) {
+#ifdef _WIN32
+        return cat(directory, "/test-program.exe");
+#else
+        return cat(directory, "/test-program");
+#endif
+    }
+};
+
 inline bool TakeTestTimeout(const vector<string> &args, size_t &i, int &timeout_ms) {
     if (timeout_ms || ++i >= args.size()) return false;
     const auto &s = args[i];
@@ -185,14 +218,7 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
         ProjectResolution test_lock(project, ProjectResolution::TestLock);
         test_lock.Read();
 
-        auto entries = ProjectTestsIn(root);
-        if (!selected.empty()) {
-            for (const auto &name : selected) {
-                if (!binary_search(entries.begin(), entries.end(), name))
-                    throw CompileError { cat("test entry not found: ", ProjectTestDisplay(cat("tests/", name))) };
-            }
-            entries.assign(selected.begin(), selected.end());
-        }
+        auto entries = SelectProjectTests(root, selected);
         if (list) {
             check_snapshot();
             if (json) WriteProjectTestJson(entries, json);
@@ -211,23 +237,16 @@ inline int RunProjectTests(const string &exe, const vector<string> &args) {
             bool native = backend == "--native";
             vector<string> command { exe, native ? "--sunbit-test-native" : "--sunbit-test-jit", name };
             command.insert(command.end(), options.begin(), options.end());
-            string binary;
-            optional<FileLock> guard;
-            if (native) {
-                auto dir = ProgramBuildDir(cat(root, "tests/", name));
-                filesystem::create_directories(dir);
-                guard.emplace(cat(dir, "/test.lock"), "waiting for another native test", deadline);
-                binary = cat(dir, "/test-program");
-#ifdef _WIN32
-                binary += ".exe";
-#endif
-                command.insert(command.end(), { "-o", binary });
-            }
             optional<int> code;
-            if (!guard || guard->acquired()) {
-                code = invoke(command, deadline);
-                if (native && code == 0) code = invoke({ binary }, deadline);
-            } else check_snapshot();
+            if (native) {
+                NativeTestBuild build(cat(root, "tests/", name), deadline);
+                if (build.guard.acquired()) {
+                    auto binary = build.Program(build.dir);
+                    command.insert(command.end(), { "-o", binary });
+                    code = invoke(command, deadline);
+                    if (code == 0) code = invoke({ binary }, deadline);
+                } else check_snapshot();
+            } else code = invoke(command, deadline);
             if (code != 0) ++failed;
             if (json) codes.push_back(code);
             else {

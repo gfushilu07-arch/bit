@@ -12,6 +12,13 @@
 #endif
 
 namespace goose {
+
+string ContentDigest(string_view bytes) {
+    VendorHash sha(false);
+    sha.Update(bytes);
+    return sha.Finish();
+}
+
 namespace {
 namespace fs = filesystem;
 #include "vendor_names.inc"
@@ -298,9 +305,7 @@ struct VendorTree {
 };
 
 string VendorMarker(const string &lock) {
-    VendorHash sha(false);
-    sha.Update(lock);
-    return cat("sunbit-vendor-v1\nlock-sha256 ", sha.Finish(), "\n");
+    return cat("sunbit-vendor-v1\nlock-sha256 ", ContentDigest(lock), "\n");
 }
 
 struct Stage {

@@ -18,6 +18,7 @@ struct ProjectInputs {
     };
     map<string, Snapshot> files;
     bool native = false;
+    bool exact = false;  // A debug build also snapshots non-local files and negative lookups.
     string tests_root;
     optional<vector<string>> tests;
 

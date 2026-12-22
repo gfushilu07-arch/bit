@@ -175,7 +175,8 @@ struct Builder {
     // runtime (a shared build is standalone) and whose package objects are
     // position independent already (native.h).
     bool Link(const string &src, const vector<string> &objects, const vector<string> &rsps,
-              const string &exe, const string &builddir, const string &logfile) const {
+              const string &exe, const string &builddir, const string &logfile,
+              vector<string> *linked_command = nullptr) const {
         auto argv = tc.CompilerCommand();
         for (auto &f : CFlags(Input::Program)) argv.push_back(f);
         if (tc.style == "msvc") {
@@ -219,7 +220,9 @@ struct Builder {
             for (auto &r : rsps) argv.push_back(cat("@", r));
             for (auto &l : SystemLibs()) argv.push_back(l);
         }
-        return Run(argv, cat("building ", exe), logfile);
+        if (!Run(argv, cat("building ", exe), logfile)) return false;
+        if (linked_command && !opts.dryrun) *linked_command = std::move(argv);
+        return true;
     }
 };
 
@@ -269,7 +272,9 @@ inline string RuntimeObject(const Builder &b) {
 // (`output`) or the root file. The exit code.
 inline int BuildExecutable(const string &rootfile, const string &cfile, const string &builddir,
                            const Toolchain &tc, const BuildOptions &opts, FILE *msgs,
-                           const vector<string> &nativersps, const string &output, const string &io_dir) {
+                           const vector<string> &nativersps, const string &output, const string &io_dir,
+                           vector<string> *linked_command = nullptr,
+                           const function<void(const string &)> &record_input = {}) {
     Builder b { tc, opts, msgs };
     vector<string> objects;
     if (!opts.standalone) {
@@ -307,7 +312,11 @@ inline int BuildExecutable(const string &rootfile, const string &cfile, const st
         auto exedirpath = filesystem::path(exe).parent_path();
         if (!exedirpath.empty()) filesystem::create_directories(exedirpath, ec);
     }
-    if (!b.Link(cfile, objects, nativersps, exe, builddir, cat(builddir, "/cc.log"))) return 1;
+    if (record_input) {
+        for (auto &file : objects) record_input(file);
+        for (auto &file : nativersps) record_input(file);
+    }
+    if (!b.Link(cfile, objects, nativersps, exe, builddir, cat(builddir, "/cc.log"), linked_command)) return 1;
     if (!opts.dryrun) fprintf(msgs, "built %s\n", exe.c_str());
     return 0;
 }
