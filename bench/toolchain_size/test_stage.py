@@ -60,11 +60,19 @@ class StageTests(unittest.TestCase):
     def test_offline_subset_preserves_notices_and_excludes_local_files(self):
         self.stage()
         expected = {name.replace("pkg/", "licenses/"): name.encode() for name in self.files - {"goose"}}
-        expected["README.md"] = (ROOT / "docs/minimal.md").read_bytes()
+        expected["README.md"] = (ROOT / "bench/toolchain_size/results/minimal-949caaa.md").read_bytes()
         actual = {p.relative_to(self.out).as_posix(): p.read_bytes()
                   for p in self.out.rglob("*") if p.is_file()}
         self.assertEqual(expected, actual)
         self.assertTrue((self.full / "pkg/gfx/LICENSE").is_file())
+
+    def test_current_release_uses_its_own_guide(self):
+        (self.full / "docs").mkdir()
+        guide = self.full / "docs/minimal.md"
+        guide.write_bytes((ROOT / "docs/minimal.md").read_bytes())
+        self.stage()
+        self.assertEqual(guide.read_bytes(), (self.out / "README.md").read_bytes())
+        self.assertIn(b"Hello, bit lang!", (self.out / "README.md").read_bytes())
 
     def test_package_notices_required_even_without_sources(self):
         (self.full / "pkg").rename(self.root / "removed")

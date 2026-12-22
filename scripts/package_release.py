@@ -342,7 +342,16 @@ def stage_minimal(full, out):
             fail(f"missing or invalid minimal component: {src}")
         dest = Path("licenses") / rel.relative_to("pkg") if rel.parts[0] == "pkg" else rel
         copy_file(src, out / dest)
-    copy_file(REPO_ROOT / "docs/minimal.md", out / "README.md")
+    # Use the matching guide from full releases that ship it. The accepted
+    # snapshot predates the guide and needs the original text for byte replay.
+    guide = full / "docs/minimal.md"
+    if (full / "docs").is_symlink() or guide.is_symlink():
+        fail(f"invalid minimal guide: {guide}")
+    if not guide.exists():
+        guide = REPO_ROOT / "bench/toolchain_size/results/minimal-949caaa.md"
+    if not guide.is_file() or not guide.stat().st_size:
+        fail(f"invalid minimal guide: {guide}")
+    copy_file(guide, out / "README.md")
 
 
 def move_release(source, dest):

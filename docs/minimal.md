@@ -1,4 +1,4 @@
-# Sunbit minimal toolchain
+# bit lang minimal toolchain
 
 Unpack the entire directory for your OS and CPU. Add the directory containing `bit` (Windows `bit.exe`) to PATH. Keep `stdlib/` and `tcclib/` beside it. If you previously set `GOOSE_STDLIB` or `GOOSE_TCCLIB` for a source build, unset those overrides. Run `bit version` to confirm which installation you selected.
 
@@ -14,7 +14,7 @@ bit run --locked --offline
 bit format --check .
 ```
 
-The program prints `Hello, Sunbit!`. To try the test runner, create `tests/smoke_test.goose` with this content and run `bit test --jit --locked --offline`.
+The program prints `Hello, bit lang!`. Earlier Sunbit builds print `Hello, Sunbit!`. To try the test runner, create `tests/smoke_test.goose` with this content and run `bit test --jit --locked --offline`.
 
 ```goose
 fn main() {
@@ -22,7 +22,7 @@ fn main() {
 }
 ```
 
-Configure an editor to launch `bit lsp` over standard input and output. The compiler, standard library, TinyCC support files, asynchronous I/O backend and native link inputs are included. Running pure Sunbit programs with the embedded JIT needs no system C compiler. Use `bit build --locked --offline` for a native executable with a system C compiler and SDK. On Windows, install the MSVC C++ build tools and Windows SDK. A package with native sources can require additional build tools even for a JIT run.
+Configure an editor to launch `bit lsp` over standard input and output. The compiler, standard library, TinyCC support files, asynchronous I/O backend and native link inputs are included. Running pure bit lang programs with the embedded JIT needs no system C compiler. Use `bit build --locked --offline` for a native executable with a system C compiler and SDK. On Windows, install the MSVC C++ build tools and Windows SDK. A package with native sources can require additional build tools even for a JIT run.
 
 ## Restore optional components
 

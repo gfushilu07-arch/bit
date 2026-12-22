@@ -75,8 +75,8 @@ def expected_files(full_archive: Path, version: str, target: str) -> dict[str, b
             if not size or name in files:
                 raise ValueError(f"{path}: empty or duplicate source")
             files[name] = digest(data)
-    guide = Path(__file__).resolve().parents[1] / "docs/minimal.md"
-    files["README.md"] = hashlib.sha256(guide.read_bytes()).digest()
+    # Fixed alongside the accepted snapshot. Later documentation can change.
+    files["README.md"] = bytes.fromhex("3aee1d1cd1efa74f9043243d1f27781937642644f16affa6327161e3d7535b29")
     return files
 
 
