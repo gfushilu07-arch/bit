@@ -113,8 +113,8 @@ The hosted release jobs always require the complete eight-file manifest.
 To replay a new run, download its artifacts into `dist/` with the directories
 merged. Set `VERSION` to the candidate name, `TARGET` to the matching host
 platform and `PREVIOUS` to the pinned older toolchain archive outside `dist/`.
-To replay [SUNB-109 (`snapshot-949caaa`)](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542),
-use [`snapshot-bf7427e`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024)
+To replay [SUNB-109 (`snapshot-949caaa`)](https://github.com/gfushilu07-arch/bit/actions/runs/49773690542),
+use [`snapshot-bf7427e`](https://github.com/gfushilu07-arch/bit/actions/runs/49765033024)
 for the same CPU and OS as `PREVIOUS`. This comparison needs its original
 `logstore` and `logstored` projects. Omitting `--previous-archive` and
 `--countd-baseline` runs a candidate-only check and leaves rollback unverified.

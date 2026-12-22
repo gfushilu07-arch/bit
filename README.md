@@ -1,9 +1,10 @@
-# bit lang
+# bit
 
 [bit.mbu.ltd](https://bit.mbu.ltd/) · [Language reference](docs/sunbit-spec.md) · [First project](#first-project) · [Packages](docs/packages.md)
 
-bit lang (formerly Sunbit) is an independent systems language based on Goose. Its compiler command
-is `bit`. The development preview accepts `.goose` sources. In source builds
+**bit** is the home of **bit lang** (formerly Sunbit), an independent systems
+programming language based on Goose. The `bit` command runs the compiler,
+project tools and language server. The development preview accepts `.goose` sources. In source builds
 based on Goose `052dc6ff`, consuming file and network parameters use `linear`.
 For example, declare `r: linear file::Reader` and close it with
 `file::close(take r)`. Earlier previews used the `own` qualifier.
@@ -96,7 +97,15 @@ for a machine-readable list of overloads.
 
 ## Build from source and explore examples
 
+Development happens on [`main`](https://github.com/gfushilu07-arch/bit/tree/main).
+With Git, Python 3, CMake 3.27 or later and a C++20 toolchain installed, run these
+commands in a new directory. On Linux install the OpenSSL development
+headers. On Windows use a Visual Studio developer shell and replace
+`build/bit` with `build/Release/bit.exe`.
+
 ```sh
+git clone https://github.com/gfushilu07-arch/bit.git
+cd bit
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --target bit
 build/bit version
@@ -105,6 +114,10 @@ build/bit deps --project examples/packidx/bit.project --why packindex
 build/bit run examples/logq/main.goose -- --help
 build/bit build -o logq examples/logq/main.goose
 ```
+
+For an existing clone of `gfushilu07-arch/sunbit`, update the remote
+with `git remote set-url origin https://github.com/gfushilu07-arch/bit.git`.
+You can keep the current directory name and existing project files.
 
 For CI and other tools, add `--json` to `bit deps` to read the
 [locked dependency graph](docs/packages.md#inspecting-locked-dependencies)
@@ -170,7 +183,7 @@ The current source build reports `bit lang 0.1.0`. The verified
 banner and project greeting. Existing `.goose` files, `bit.project`,
 `bit.lock`, cache settings and `SUNBIT_*` variables continue to work.
 Scripts that parse `bit version` should allow both names during migration.
-Sign in to GitHub to download the verified candidate [`snapshot-949caaa`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542).
+Sign in to GitHub to download the verified candidate [`snapshot-949caaa`](https://github.com/gfushilu07-arch/bit/actions/runs/49773690542).
 From the unpacked directory, run `python3 -I -B test/registry_release.py`
 (`python` on Windows) to try the [Git registry drill](docs/packages.md#running-the-packaged-registry-drill)
 with temporary keys and local repositories.
@@ -184,7 +197,7 @@ export the dependencies of a locked project. Copy the project, including
 `bit.lock` and `vendor/`, to the receiving machine. Run `bit check --vendored`
 and keep `--vendored` on subsequent build and test commands.
 [Archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-949caaa-四平台验收)
-cover all four targets. To roll back to [`snapshot-bf7427e`](https://github.com/gfushilu07-arch/sunbit/actions/runs/49765033024),
+cover all four targets. To roll back to [`snapshot-bf7427e`](https://github.com/gfushilu07-arch/bit/actions/runs/49765033024),
 restore its compiler, runtime and standard library together. Keep the original
 project sources and lock. The older toolchain runs its original `logstore`
 and `logstored` projects. Keep the newer toolchain for `userd`, which uses
@@ -192,7 +205,7 @@ and `logstored` projects. Keep the newer toolchain for `userd`, which uses
 
 Projects pinned to source that still uses `own` can use `snapshot-da4dbf1`
 with its bundled standard library. Keep a copy of the original lock when migrating
-the dependency. [Candidate for legacy resource syntax](https://github.com/gfushilu07-arch/sunbit/actions/runs/48005915321) · [Resource migration guide](docs/sunbit-spec.md#从旧资源签名迁移)
+the dependency. [Candidate for legacy resource syntax](https://github.com/gfushilu07-arch/bit/actions/runs/48005915321) · [Resource migration guide](docs/sunbit-spec.md#从旧资源签名迁移)
 
 From the new candidate’s **Artifacts**, download the toolchain for your operating system
 and CPU and the separate `SHA256SUMS` artifact. Extract both downloads. Compare

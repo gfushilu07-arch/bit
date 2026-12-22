@@ -1,6 +1,6 @@
 # bit lang 技术架构与开发顺序 · 评审稿
 
-语言名于 2026-12-22 从 Sunbit 改为 bit lang。以下保留原方案的上游基线和历次评审记录。
+2026-12-22，项目及[源码仓库](https://github.com/gfushilu07-arch/bit)更名为 `bit`，主开发分支为 `main`。语言名从 Sunbit 改为 bit lang。以下保留原方案的上游基线和历次评审记录。
 
 2026-11-30 · 待评审 · 语言名 **bit lang** · 工具链命令 **`bit`** · 上游基线 **Goose `f31704ff`**
 

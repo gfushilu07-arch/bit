@@ -82,8 +82,9 @@ member completion there offers every field and function.
 
 ## Install the prebuilt extension
 
-Version 0.1.2 displays **bit lang**. Earlier packages display **Sunbit**.
-Both versions use the same extension ID, settings and command IDs.
+Version 0.1.3 updates the repository links for the move to **bit**.
+Versions since 0.1.2 display **bit lang**. Earlier packages display **Sunbit**.
+The extension ID, settings and command IDs remain unchanged.
 
 The repository includes [sunbit-language.vsix](sunbit-language.vsix). Download it
 and select **Extensions: Install from VSIX...** in VS Code, or install from a
@@ -309,7 +310,7 @@ picker. A folder-scoped launch uses that project even while viewing a shared
 source outside the workspace. In `launch.json` use `"type": "sunbit"`,
 `"request": "launch"`, and `"mode": "native"`; add `"program"` to select a
 standalone source.
-[Native debugging guide](https://github.com/gfushilu07-arch/sunbit/blob/main/docs/debugger.md)
+[Native debugging guide](https://github.com/gfushilu07-arch/bit/blob/main/docs/debugger.md)
 
 ## Verification
 

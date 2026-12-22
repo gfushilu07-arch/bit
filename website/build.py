@@ -8,10 +8,10 @@ import subprocess
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-REPO = "https://github.com/gfushilu07-arch/sunbit"
+REPO = "https://github.com/gfushilu07-arch/bit"
 SAMPLES = ("hello", "slice", "sum", "rect")
-SETUP = """git clone https://github.com/gfushilu07-arch/sunbit.git
-cd sunbit
+SETUP = f"""git clone {REPO}.git
+cd bit
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --target bit
 """

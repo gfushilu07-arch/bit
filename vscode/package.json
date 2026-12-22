@@ -2,10 +2,10 @@
   "name": "sunbit-language",
   "displayName": "bit lang",
   "description": "Syntax highlighting, the bit lang server (diagnostics as you type, hover, go to definition, symbols, semantic highlighting, signature help) and tasks for bit lang.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "sunbit",
   "license": "Apache-2.0",
-  "repository": { "type": "git", "url": "https://github.com/gfushilu07-arch/sunbit.git", "directory": "vscode" },
+  "repository": { "type": "git", "url": "https://github.com/gfushilu07-arch/bit.git", "directory": "vscode" },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages", "Snippets"],
   "keywords": ["bit lang", "sunbit", "goose"],
@@ -22,7 +22,7 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "bundle": "esbuild src/extension.js --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
-    "package": "npm run bundle && vsce package --no-dependencies --baseContentUrl https://github.com/gfushilu07-arch/sunbit/blob/main/vscode/ --out sunbit-language.vsix",
+    "package": "npm run bundle && vsce package --no-dependencies --baseContentUrl https://github.com/gfushilu07-arch/bit/blob/main/vscode/ --out sunbit-language.vsix",
     "vscode:prepublish": "npm test"
   },
   "dependencies": {

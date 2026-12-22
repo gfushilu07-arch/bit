@@ -124,7 +124,7 @@ Git 2.51 的 [insteadOf](https://github.com/git/git/blob/v2.51.0/Documentation/c
 
 #### Windows 上的长索引路径
 
-2026-12-15 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6)。[Windows CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49462991759/job/152264425091) 在查询 SHA-256 索引时报告 `cannot read registry blob`。提交目录和 Git 包文件名各含 64 位十六进制摘要。在 Git for Windows 2.49.0.windows.1 上，同一份缓存的包文件路径分别达到 260 和 268 个字符时，`cat-file --batch` 返回 `missing`，给该命令加上 `-c core.longpaths=true` 后能读到同一个对象。另一次冷获取在重命名临时包时失败，当时该配置已经启用。
+2026-12-15 · [SUNB-63](https://multica.ai/sunbit/issues/01a26e9d-9a0c-7635-bfe5-ce7982a1acd6)。[Windows CI](https://github.com/gfushilu07-arch/bit/actions/runs/49462991759/job/152264425091) 在查询 SHA-256 索引时报告 `cannot read registry blob`。提交目录和 Git 包文件名各含 64 位十六进制摘要。在 Git for Windows 2.49.0.windows.1 上，同一份缓存的包文件路径分别达到 260 和 268 个字符时，`cat-file --batch` 返回 `missing`，给该命令加上 `-c core.longpaths=true` 后能读到同一个对象。另一次冷获取在重命名临时包时失败，当时该配置已经启用。
 
 按照 [Git for Windows 的长路径说明](https://github.com/git-for-windows/git-for-windows.github.io/blob/main/content/faq.md)和已有的 [vendor 批量读取](../../src/vendor.cpp)，查包只为本次 Git 进程启用长路径。获取索引时在原有的索引刷新锁内使用较短的 `fetch.tmp`，每次尝试仍有独立子目录。验证通过后才移入以完整提交号命名的目录。全局 Git 配置、缓存位置和工程锁均不变。[查询回归](../../test/registry_discovery.py)覆盖冷获取、离线复读、批量读取参数和临时目录清理。
 
@@ -300,7 +300,7 @@ Go 1.25.0 的 distpack 检查归档里的必需路径，Cargo 随 Rust 1.90.0 �
 
 ## 四平台候选验收 · 2026-12-04
 
-手动运行的候选版本为 `snapshot-f88c51a`，四个平台都从提交 `f88c51aeb07dea9ec80e095faa00214cc32f70ef` 构建。每台主机解包后运行 `bit`，检查编译器及三个新示例的原生目标架构。随后重新下载四份归档，对内层文件逐一计算 SHA-256，与该次运行的 `SHA256SUMS` 核对，并复查归档中 `bit` 的可执行文件头。[候选包与校验清单](https://github.com/gfushilu07-arch/sunbit/actions/runs/47275957196)
+手动运行的候选版本为 `snapshot-f88c51a`，四个平台都从提交 `f88c51aeb07dea9ec80e095faa00214cc32f70ef` 构建。每台主机解包后运行 `bit`，检查编译器及三个新示例的原生目标架构。随后重新下载四份归档，对内层文件逐一计算 SHA-256，与该次运行的 `SHA256SUMS` 核对，并复查归档中 `bit` 的可执行文件头。[候选包与校验清单](https://github.com/gfushilu07-arch/bit/actions/runs/47275957196)
 
 | 平台 | 归档内的可执行格式 | 内层工具链归档 SHA-256 |
 | --- | --- | --- |
@@ -463,14 +463,14 @@ Deno 根据工作区配置选择语言服务器，rust-analyzer 在扩展宿主�
 
 候选包先沿用现有矩阵构建与解包测试，待八个文件和总清单上传后，各平台再从新的 runner 下载同一份产物。参考 Go 1.25.0 的 distpack 按目标枚举归档成员的做法，验收先按版本和目标核对清单的八个文件及其独立摘要，再解包本机工具链。GitHub download-artifact v4 能将各任务上传的文件汇入同目录，适合用原始清单核对四种目标。新任务只检出验收脚本。工程、工具链和空缓存位于临时目录；脚本核对已解包的编译器与独立程序的目标架构。运行最终程序前移走工具链，清空工具链搜索路径。[Go 归档检查](https://github.com/golang/go/blob/go1.25.0/src/cmd/distpack/test.go) · [download-artifact v4](https://github.com/actions/download-artifact/tree/v4) · [验收脚本](../../test/release_project.py)
 
-候选 `snapshot-b1050d5` 的四次独立验收均已通过。每台主机独立复算了清单中八个文件的 SHA-256，解包后用 `bit init hello` 建项，包内算术测试在 JIT 和原生后端各输出 `1 passed, 0 failed`。锁定、离线重建的 `sumcheck` 单独运行，四个工具链归档和四个 `logq` 文件逐一输出 `OK`。下表的 C 编译器版本取自各平台工具链的构建日志。[候选运行与下载](https://github.com/gfushilu07-arch/sunbit/actions/runs/47327425917)
+候选 `snapshot-b1050d5` 的四次独立验收均已通过。每台主机独立复算了清单中八个文件的 SHA-256，解包后用 `bit init hello` 建项，包内算术测试在 JIT 和原生后端各输出 `1 passed, 0 failed`。锁定、离线重建的 `sumcheck` 单独运行，四个工具链归档和四个 `logq` 文件逐一输出 `OK`。下表的 C 编译器版本取自各平台工具链的构建日志。[候选运行与下载](https://github.com/gfushilu07-arch/bit/actions/runs/47327425917)
 
 | 目标与验收日志 | 构建候选所用 C 编译器 | 内层工具链归档 SHA-256 |
 | --- | --- | --- |
-| [windows-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/47327425917/job/145028393988) | MSVC 19.44.35230.0 | `ce9670731a6104432d0095b1870c5e61008d0ff8d991ff51e6e4326899919dcc` |
-| [linux-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/47327425917/job/145028394134) | GNU 11.4.0 | `77f0ce555074d4532eb05c7cbdb4c2c05ef08aadbad316c5c049c515153a60d0` |
-| [macos-arm64](https://github.com/gfushilu07-arch/sunbit/actions/runs/47327425917/job/145028394078) | AppleClang 17.0.0.17000013 | `8555a0d71eea7224d036c7831c70532f0468d9ed0ef97e0fac85c97438bea951` |
-| [macos-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/47327425917/job/145028394137) | AppleClang 17.0.0.17000013 | `cccb5e9a09e3e035a579a563f97000f2686d9379f711c174f417d2d9fd0eb0c2` |
+| [windows-x64](https://github.com/gfushilu07-arch/bit/actions/runs/47327425917/job/145028393988) | MSVC 19.44.35230.0 | `ce9670731a6104432d0095b1870c5e61008d0ff8d991ff51e6e4326899919dcc` |
+| [linux-x64](https://github.com/gfushilu07-arch/bit/actions/runs/47327425917/job/145028394134) | GNU 11.4.0 | `77f0ce555074d4532eb05c7cbdb4c2c05ef08aadbad316c5c049c515153a60d0` |
+| [macos-arm64](https://github.com/gfushilu07-arch/bit/actions/runs/47327425917/job/145028394078) | AppleClang 17.0.0.17000013 | `8555a0d71eea7224d036c7831c70532f0468d9ed0ef97e0fac85c97438bea951` |
+| [macos-x64](https://github.com/gfushilu07-arch/bit/actions/runs/47327425917/job/145028394137) | AppleClang 17.0.0.17000013 | `cccb5e9a09e3e035a579a563f97000f2686d9379f711c174f417d2d9fd0eb0c2` |
 
 Codex 在仓库外另行解包下载的 macOS arm64 归档，使用空缓存按包内说明完成建项、两个后端的测试与校验工具构建。用同一编译器升级 `snapshot-ea3d704` 随包的 `logq`，保留格式 1 清单和锁，两条日志中一条 error 时输出 `1`，锁文件的原始字节保持一致。移走新工具链和缓存后，独立的 `sumcheck` 与系统 `shasum -a 256 -c SHA256SUMS` 对八个下载文件的输出完全一致。已从四个归档复查对应 `bit` 的处理器架构。
 
@@ -484,20 +484,20 @@ Cargo 1.90 将集成测试视为各自独立的可执行目标。gopls v0.20 根
 
 ## snapshot-da4dbf1 四平台候选验收
 
-候选源码为 `da4dbf1f9d319d14d20291c28c9180982f4b51e3`。该提交的 CI 五项检查均通过，包含 Windows、Linux、macOS 基线、Tree-sitter 及 Linux ASan/UBSan。手动候选工作流的四个平台全部通过，Publish 已跳过。下载时选择对应平台和独立的 `SHA256SUMS`，解开 GitHub 外层 artifact 后核对内层归档。下表的链接指向各平台解包后的执行日志。[候选下载](https://github.com/gfushilu07-arch/sunbit/actions/runs/48005915321) · [同一提交的 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/48005915850)
+候选源码为 `da4dbf1f9d319d14d20291c28c9180982f4b51e3`。该提交的 CI 五项检查均通过，包含 Windows、Linux、macOS 基线、Tree-sitter 及 Linux ASan/UBSan。手动候选工作流的四个平台全部通过，Publish 已跳过。下载时选择对应平台和独立的 `SHA256SUMS`，解开 GitHub 外层 artifact 后核对内层归档。下表的链接指向各平台解包后的执行日志。[候选下载](https://github.com/gfushilu07-arch/bit/actions/runs/48005915321) · [同一提交的 CI](https://github.com/gfushilu07-arch/bit/actions/runs/48005915850)
 
 | 平台及日志 | 下载归档内的可执行格式 | 内层工具链归档的 SHA-256 |
 | --- | --- | --- |
-| [windows-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48005915321/job/147274600549) | PE32+ AMD64 | `b538ce68a1008f8fade7329903b5bf155fc027dacd91700e340ccc9a227f45fd` |
-| [linux-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48005915321/job/147274600467) | ELF64 x86-64 | `d17343344a70d99110848420de13b4d40a7a3e4d4e71827cbbadbc18f2ac0b50` |
-| [macos-arm64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48005915321/job/147274600547) | Mach-O arm64 | `ea8cea628a71aa6dafb9443a093488d2b7386d8c6806a364e22b6277eb8b0a69` |
-| [macos-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48005915321/job/147274600573) | Mach-O x86_64 | `3c565ea7d3177ce2c04552fa38a7d64ebace83567b2a5e3f682ba3e617c1c6f2` |
+| [windows-x64](https://github.com/gfushilu07-arch/bit/actions/runs/48005915321/job/147274600549) | PE32+ AMD64 | `b538ce68a1008f8fade7329903b5bf155fc027dacd91700e340ccc9a227f45fd` |
+| [linux-x64](https://github.com/gfushilu07-arch/bit/actions/runs/48005915321/job/147274600467) | ELF64 x86-64 | `d17343344a70d99110848420de13b4d40a7a3e4d4e71827cbbadbc18f2ac0b50` |
+| [macos-arm64](https://github.com/gfushilu07-arch/bit/actions/runs/48005915321/job/147274600547) | Mach-O arm64 | `ea8cea628a71aa6dafb9443a093488d2b7386d8c6806a364e22b6277eb8b0a69` |
+| [macos-x64](https://github.com/gfushilu07-arch/bit/actions/runs/48005915321/job/147274600573) | Mach-O x86_64 | `3c565ea7d3177ce2c04552fa38a7d64ebace83567b2a5e3f682ba3e617c1c6f2` |
 
 四个平台均从下载的工具链创建新工程。`--list` 依次列出 `tests/arithmetic_test.goose` 和 `tests/second_test.goose`，JIT 和原生整套均输出 `2 passed, 0 failed`，单选第二项均输出 `1 passed, 0 failed`。同时选择有效项和缺失项时，stdout 为空，退出码为 1。
 
 各平台离线重建的 `sumcheck` 对八份原下载件均输出 `OK`，在只有本平台归档与原总清单的目录中，`--only` 校验原件退出 0。翻转副本首字节后输出 `FAILED` 并退出 1。四份归档内的 `bit`、`goose`、`logq`、`packidx` 已再次核对架构，四个独立 `logq` 的摘要与包内副本一致。各平台还通过了 `packidx` 的 JIT、离线重建和脱离工具链运行检查。[解包验收脚本](../../test/release_project.py)
 
-在 macOS arm64 上，从上个候选 `snapshot-b1050d5` 取出同一份 `examples/logq`，分别用旧、新候选和独立空缓存执行 `bit check --locked --offline` 与 `bit build --locked --offline -O2`。输入两条日志，两个原生程序的错误计数均为 `1`，原锁 SHA-256 均为 `5f1ab633055d2d6f990d4fbc4ef95cec1e3d4a2aecbc962341c7c22d617a4340`。旧候选的整套测试及全清单复验也通过。[旧候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/47327425917) · [重建命令](../packages.md#compare-two-toolchains-with-the-original-lock)
+在 macOS arm64 上，从上个候选 `snapshot-b1050d5` 取出同一份 `examples/logq`，分别用旧、新候选和独立空缓存执行 `bit check --locked --offline` 与 `bit build --locked --offline -O2`。输入两条日志，两个原生程序的错误计数均为 `1`，原锁 SHA-256 均为 `5f1ab633055d2d6f990d4fbc4ef95cec1e3d4a2aecbc962341c7c22d617a4340`。旧候选的整套测试及全清单复验也通过。[旧候选](https://github.com/gfushilu07-arch/bit/actions/runs/47327425917) · [重建命令](../packages.md#compare-two-toolchains-with-the-original-lock)
 
 在源码检出目录运行下列命令可复验已下载的两个候选。每个目录都需要对应候选的四个内层归档、四份独立 `logq` 和原始的 `SHA256SUMS`。示例在 macOS arm64 执行，其他系统将 `--platform` 改成本机平台名。
 
@@ -509,14 +509,14 @@ python3 test/release_project.py --assets downloads/snapshot-da4dbf1 --platform m
 
 ## snapshot-80ce965 四平台候选验收
 
-候选基于 Sunbit `80ce96584d90974201a7f02f3ad8bfac62e6b982`，`bit version` 报告 Goose `052dc6ff8d749decc0346ee1bb73dc2772385115` 和运行时 `54fa2baca11e`。四个构建任务和四个独立的下载件工程验收均通过，Publish 已跳过。源码 CI 的三个系统基线、Linux ASan/UBSan 和 Tree-sitter 均通过。[四平台候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/48022640380) · [同一提交 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/48022634484)
+候选基于 Sunbit `80ce96584d90974201a7f02f3ad8bfac62e6b982`，`bit version` 报告 Goose `052dc6ff8d749decc0346ee1bb73dc2772385115` 和运行时 `54fa2baca11e`。四个构建任务和四个独立的下载件工程验收均通过，Publish 已跳过。源码 CI 的三个系统基线、Linux ASan/UBSan 和 Tree-sitter 均通过。[四平台候选](https://github.com/gfushilu07-arch/bit/actions/runs/48022640380) · [同一提交 CI](https://github.com/gfushilu07-arch/bit/actions/runs/48022634484)
 
 | 平台与解包执行日志 | 包内可执行文件格式 | 工具链内层归档 SHA-256 |
 | --- | --- | --- |
-| [linux-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48022640380/job/147333089705) | ELF64 x86-64 | `ceebc2a665f150bee3b7702567410184ab2dda1a343d0d3ee4cb37dd8c796126` |
-| [windows-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48022640380/job/147333089537) | PE32+ AMD64 | `ae3cf36124849d0e7cf25531f5df4992756b13a443f07025da64cfb9edfd56a6` |
-| [macos-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48022640380/job/147333089714) | Mach-O x86_64 | `0404769c00795a6ee10e649ac80c4d1dadf5f9325b375123b2708c98b0a82975` |
-| [macos-arm64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48022640380/job/147333089739) | Mach-O arm64 | `e22d3adad2fadec887d52e0731d134ced3dd0a7b8a1f0f6330e7c212be1825f3` |
+| [linux-x64](https://github.com/gfushilu07-arch/bit/actions/runs/48022640380/job/147333089705) | ELF64 x86-64 | `ceebc2a665f150bee3b7702567410184ab2dda1a343d0d3ee4cb37dd8c796126` |
+| [windows-x64](https://github.com/gfushilu07-arch/bit/actions/runs/48022640380/job/147333089537) | PE32+ AMD64 | `ae3cf36124849d0e7cf25531f5df4992756b13a443f07025da64cfb9edfd56a6` |
+| [macos-x64](https://github.com/gfushilu07-arch/bit/actions/runs/48022640380/job/147333089714) | Mach-O x86_64 | `0404769c00795a6ee10e649ac80c4d1dadf5f9325b375123b2708c98b0a82975` |
+| [macos-arm64](https://github.com/gfushilu07-arch/bit/actions/runs/48022640380/job/147333089739) | Mach-O arm64 | `e22d3adad2fadec887d52e0731d134ced3dd0a7b8a1f0f6330e7c212be1825f3` |
 
 从 GitHub 下载 `SHA256SUMS`、四份工具链和四份独立 `logq` 后，八个摘要均匹配。逐包检查了 `bit`、`goose`、`logq`、`packidx` 的架构，独立 `logq` 与对应归档内的字节摘要相同。
 
@@ -555,14 +555,14 @@ python3 test/release_project.py --assets "$downloads" --platform "$target" --ver
 
 ## snapshot-9e1eecd 四平台候选验收
 
-[候选工作流](https://github.com/gfushilu07-arch/sunbit/actions/runs/48226504386)在提交 `9e1eecdd638ba20594fd3359f04bc5918fa5b716` 上生成了四份工具链。包内 `bit version` 报告 Goose 基线 `052dc6ff8d749decc0346ee1bb73dc2772385115`、运行时 `48cc1d782895`。四个平台均通过下载后的工程验收，Publish 已跳过。[同一提交的源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/48226504514) 中，三个桌面系统的基线、Linux ASan/UBSan 和 Tree-sitter 检查全部通过。[Multica SUNB-5](https://multica.ai/sunbit/issues/01a25588-b9d8-7ef1-962e-5598b438f436)
+[候选工作流](https://github.com/gfushilu07-arch/bit/actions/runs/48226504386)在提交 `9e1eecdd638ba20594fd3359f04bc5918fa5b716` 上生成了四份工具链。包内 `bit version` 报告 Goose 基线 `052dc6ff8d749decc0346ee1bb73dc2772385115`、运行时 `48cc1d782895`。四个平台均通过下载后的工程验收，Publish 已跳过。[同一提交的源码 CI](https://github.com/gfushilu07-arch/bit/actions/runs/48226504514) 中，三个桌面系统的基线、Linux ASan/UBSan 和 Tree-sitter 检查全部通过。[Multica SUNB-5](https://multica.ai/sunbit/issues/01a25588-b9d8-7ef1-962e-5598b438f436)
 
 | 平台与下载后验收日志 | 包内可执行文件格式 | 内层工具链归档 SHA-256 |
 | --- | --- | --- |
-| [windows-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48226504386/job/148042403636) | PE32+ AMD64 | `9d140cb6ceebdb42312b38a8fb3a7a8f53b54f31942bb9bd5a0251d84560ba61` |
-| [linux-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48226504386/job/148042403653) | ELF64 x86-64 | `93618ce72c30110ddab97381a43becdda8654301c52bcd308764b76edffd63f0` |
-| [macos-arm64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48226504386/job/148042403640) | Mach-O arm64 | `4ce5d53306b6eb6404daf8bbcfb19312a4f17912596fb3fce30eeab4f895c5b4` |
-| [macos-x64](https://github.com/gfushilu07-arch/sunbit/actions/runs/48226504386/job/148042403656) | Mach-O x86_64 | `aa737d708a65e31b94108ba18f4477f71e7d47fd42afcc87b5ab2f3d63a1932d` |
+| [windows-x64](https://github.com/gfushilu07-arch/bit/actions/runs/48226504386/job/148042403636) | PE32+ AMD64 | `9d140cb6ceebdb42312b38a8fb3a7a8f53b54f31942bb9bd5a0251d84560ba61` |
+| [linux-x64](https://github.com/gfushilu07-arch/bit/actions/runs/48226504386/job/148042403653) | ELF64 x86-64 | `93618ce72c30110ddab97381a43becdda8654301c52bcd308764b76edffd63f0` |
+| [macos-arm64](https://github.com/gfushilu07-arch/bit/actions/runs/48226504386/job/148042403640) | Mach-O arm64 | `4ce5d53306b6eb6404daf8bbcfb19312a4f17912596fb3fce30eeab4f895c5b4` |
+| [macos-x64](https://github.com/gfushilu07-arch/bit/actions/runs/48226504386/job/148042403656) | Mach-O x86_64 | `aa737d708a65e31b94108ba18f4477f71e7d47fd42afcc87b5ab2f3d63a1932d` |
 
 重新下载四份工具链、四份独立 `logq` 和原始 `SHA256SUMS` 后，八个文件的摘要均匹配。每份归档内的 `bit`、`goose`、`logq`、`packidx` 均符合目标架构，独立 `logq` 与包内副本的摘要一致。
 
@@ -573,9 +573,9 @@ python3 test/release_project.py --assets "$downloads" --platform "$target" --ver
 
 ```sh
 work=$(mktemp -d)
-gh run download 48226504386 -R gfushilu07-arch/sunbit -n SHA256SUMS -D "$work/assets"
+gh run download 48226504386 -R gfushilu07-arch/bit -n SHA256SUMS -D "$work/assets"
 for platform in linux-x64 windows-x64 macos-arm64 macos-x64; do
-  gh run download 48226504386 -R gfushilu07-arch/sunbit -n "sunbit-snapshot-9e1eecd-$platform" -D "$work/assets"
+  gh run download 48226504386 -R gfushilu07-arch/bit -n "sunbit-snapshot-9e1eecd-$platform" -D "$work/assets"
 done
 git archive 80ce96584d90974201a7f02f3ad8bfac62e6b982 examples/logq examples/packidx | tar -x -C "$work"
 python3 test/release_project.py --assets "$work/assets" --version snapshot-9e1eecd \

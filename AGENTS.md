@@ -1,6 +1,6 @@
-# Sunbit 项目约定
+# bit 项目约定
 
-Sunbit 是基于 Goose 开发的独立系统语言，工具链命令名为 `bit`。语言规则、编译器、运行时、标准库、开发工具和发行包都是产品的一部分。产品方向见 [Sunbit 设计方案](docs/design/sunbit-direction.md)。
+`bit` 是 bit lang 的开发仓库，主开发分支为 `main`。bit lang 是基于 Goose 开发的独立系统语言，工具链命令名为 `bit`。语言规则、编译器、运行时、标准库、开发工具和发行包都是产品的一部分。产品方向见 [bit lang 设计方案](docs/design/sunbit-direction.md)。
 
 ## 设计与调研
 
@@ -11,6 +11,6 @@ Sunbit 是基于 Goose 开发的独立系统语言，工具链命令名为 `bit`
 ## 语言工程入口
 
 - 查 C/C++ 调用影响面可用 `codegraph callers <符号>`。默认索引未覆盖本仓库的 `.goose` 源码；标准库和语言用例用编译器自带的 LSP 查定义，跨 C 边界按外部符号名核对。
-- 语言行为以 [Sunbit 规范入口与兼容基线](docs/sunbit-spec.md) 所指的上游条款和项目明确采纳的变更为准。[实现说明](docs/implementation.md) 解释编译阶段，`docs/design/` 中也有研究提案。涉及语义、运行时或标准库契约时，使用 [语言变更技能](.agents/skills/sunbit-language-change/SKILL.md)。
+- 语言行为以 [bit lang 规范入口与兼容基线](docs/sunbit-spec.md) 所指的上游条款和项目明确采纳的变更为准。[实现说明](docs/implementation.md) 解释编译阶段，`docs/design/` 中也有研究提案。涉及语义、运行时或标准库契约时，使用 [语言变更技能](.agents/skills/sunbit-language-change/SKILL.md)。
 - 按 [测试指南](docs/testing.md) 选择覆盖受影响层的用例。修复已知失败后移除对应的 `xfail` 并验证原始预期。运行时源文件在 `src/runtime/`，改动后用本次构建的编译器执行 `--gen-runtime-header` 并核对生成差异。
-- 使用固定提交比较 Goose 上游。向 Sunbit 引入变化时，说明哪些已有程序、工具或包会受到影响，以及用户如何验证或迁移。
+- 使用固定提交比较 Goose 上游。向 bit lang 引入变化时，说明哪些已有程序、工具或包会受到影响，以及用户如何验证或迁移。

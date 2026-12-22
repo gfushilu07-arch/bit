@@ -1,6 +1,8 @@
 # bit lang 规范入口与兼容基线
 
-[bit lang 官网](https://bit.mbu.ltd/) · Sunbit 是本语言的旧名。新版本沿用 `bit` 命令、`.goose` 源文件、`bit.project`、`bit.lock`、`SUNBIT_*` 环境变量和已有协议标识。旧版下载件与历史验收记录保留原名。
+[bit lang 官网](https://bit.mbu.ltd/) · [bit 源码仓库](https://github.com/gfushilu07-arch/bit)
+
+项目名为 `bit`，语言名为 bit lang，主开发分支为 `main`。Sunbit 是旧名。新版本沿用 `bit` 命令、`.goose` 源文件、`bit.project`、`bit.lock`、`SUNBIT_*` 环境变量和已有协议标识。旧版下载件与历史验收记录保留原名。
 
 [标准包的交付边界](design/sunbit-standard-packages.md)说明随工具链升级的模块、预选上游包与独立依赖的区别。
 
@@ -48,7 +50,7 @@ bit lang 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四
 
 新编译器在旧限定符处报错。源码先迁移消费形参、返回类型、别名和泛型实参，再用 `bit check --locked --offline` 检查。短借用限于标准库认可的 API。源码工具链现允许普通非泛型结构体组合宿主句柄，按字段声明顺序一次性解包。为 Reader 或 Writer 登记关闭后可以跨越暂停点。对一般线性值，可在协程内用一个同步块完成取得、使用和消费。[可运行的文件例子](../test/stdlib/file_reader.goose) · [上游连接表](../samples/33_linear_handles.goose) · [同步块与协程用例](../test/codegen/coroutine_resume.goose)
 
-旧锁固定了含 `own` 的 Git 依赖时，在依赖仓库迁移并提交源码，将工程的来源指向该修订或已更新的分支，然后执行 `bit lock --update 包名`。审阅新锁，再运行 `bit test --locked --offline`。对于 `logq`、`packidx` 这类源码可直接通过检查的工程，原清单和原锁可直接离线重建。需要回退时，请同时恢复旧源码、原锁及原候选包随附的标准库。[工程与包](packages.md) · [上一版候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/48005915321)
+旧锁固定了含 `own` 的 Git 依赖时，在依赖仓库迁移并提交源码，将工程的来源指向该修订或已更新的分支，然后执行 `bit lock --update 包名`。审阅新锁，再运行 `bit test --locked --offline`。对于 `logq`、`packidx` 这类源码可直接通过检查的工程，原清单和原锁可直接离线重建。需要回退时，请同时恢复旧源码、原锁及原候选包随附的标准库。[工程与包](packages.md) · [上一版候选](https://github.com/gfushilu07-arch/bit/actions/runs/48005915321)
 
 ## 继承条款与差异
 
@@ -61,7 +63,7 @@ bit lang 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四
 
 ## 工程模式预览的兼容范围与升级 · 2026-12-03
 
-新工程可以依赖下表所列行为。工程模式的最低**已验收工具链**是 `bit version` 报告的 `snapshot-ea3d704`，完整提交为 `ea3d70419686a5196815f6f009327c108162391d`。使用代码快照和校验值选工具链；正式稳定版版本号由后续发布决定。兼容评审参考 Go 1 对源码兼容范围的界定，以及 Cargo 对最低工具链的说明方式。[Go 1 兼容说明](https://go.dev/doc/go1compat) · [Cargo 最低 Rust 版本](https://doc.rust-lang.org/cargo/reference/rust-version.html) · [候选包与 SHA256SUMS](https://github.com/gfushilu07-arch/sunbit/actions/runs/47102950447)
+新工程可以依赖下表所列行为。工程模式的最低**已验收工具链**是 `bit version` 报告的 `snapshot-ea3d704`，完整提交为 `ea3d70419686a5196815f6f009327c108162391d`。使用代码快照和校验值选工具链；正式稳定版版本号由后续发布决定。兼容评审参考 Go 1 对源码兼容范围的界定，以及 Cargo 对最低工具链的说明方式。[Go 1 兼容说明](https://go.dev/doc/go1compat) · [Cargo 最低 Rust 版本](https://doc.rust-lang.org/cargo/reference/rust-version.html) · [候选包与 SHA256SUMS](https://github.com/gfushilu07-arch/bit/actions/runs/47102950447)
 
 | 范围 | 已验收的契约 |
 | --- | --- |
@@ -108,9 +110,9 @@ bit build --locked --offline -o app
 
 | 功能 | 首次通过四平台解包验收的组合 |
 | --- | --- |
-| 可执行工程初始化、`bit test --locked --offline` 整套运行 | `snapshot-b1050d5` 的 `bit`，覆盖 JIT 和原生后端。[旧候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/47327425917) |
+| 可执行工程初始化、`bit test --locked --offline` 整套运行 | `snapshot-b1050d5` 的 `bit`，覆盖 JIT 和原生后端。[旧候选](https://github.com/gfushilu07-arch/bit/actions/runs/47327425917) |
 | 全部下载件的 SHA-256 校验 | `snapshot-b1050d5` 随包的 `sumcheck` 源码、同版标准库与工具链。 |
-| `bit test tests/NAME_test.goose` 单文件重跑 | `snapshot-da4dbf1` 的 `bit`，覆盖 JIT 和原生后端。[新候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/48005915321) |
+| `bit test tests/NAME_test.goose` 单文件重跑 | `snapshot-da4dbf1` 的 `bit`，覆盖 JIT 和原生后端。[新候选](https://github.com/gfushilu07-arch/bit/actions/runs/48005915321) |
 | `bit test --list --offline` 列举 | `snapshot-da4dbf1` 的 `bit`，按文件名排序。 |
 | `sumcheck --only NAME SHA256SUMS` | 从 `snapshot-da4dbf1` 随包的 `examples/sumcheck` 用同版 `bit` 离线重建。已经编好的旧校验器，需要单独重建或替换。 |
 
