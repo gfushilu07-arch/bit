@@ -4,7 +4,11 @@
 #include "../src/lexer.h"
 #include "../src/json.h"
 #include "../src/process.h"
+#ifdef SUNBIT_MI_PROBE
+#include "../src/debug_mi.h"
+#else
 #include "../src/debug_dap.h"
+#endif
 #ifdef _WIN32
 #include <io.h>
 #include <fcntl.h>
@@ -25,7 +29,15 @@ int main(int argc, char **argv) {
     q.next = 1;
     q.timeout_ms = 5000;
     r.build_id = "replay";
+#ifdef SUNBIT_MI_PROBE
+    r.adapter = "gdb-mi2";
+    auto run = RunDebugMi;
+    auto project = "/调试 工程";
+#else
     r.adapter = "lldb-dap";
+    auto run = RunDebugDap;
+    auto project = "";
+#endif
     const vector<DebugFunctionInfo> functions {
         {"area_g", "area", q.test, 1, 4, {
             {"w", "w_g", "i64", 1, 9, 4, 1, 10, 1, true, true},
@@ -35,7 +47,7 @@ int main(int argc, char **argv) {
         {"main_g", "main", q.test, 5, 8, {}}
     };
     auto cwd = filesystem::current_path().generic_string();
-    auto source = cwd + "/" + q.test;
+    auto source = cwd + project + "/" + q.test;
     auto start = chrono::steady_clock::now();
     atomic<bool> cancel{false};
     jthread interrupt;
@@ -50,9 +62,9 @@ int main(int argc, char **argv) {
             }
         });
     }
-    DapTarget target {r, functions, cwd + "/test-program", source, cwd, cwd, {{source, q.test}},
+    DebugTarget target {r, functions, cwd + "/test-program", source, cwd + project, cwd, {{source, q.test}},
                       start + chrono::milliseconds(q.timeout_ms), cancel, [] {}};
-    RunDebugDap({argv[1], argv[2], argv[3]}, target);
+    run({argv[1], argv[2], argv[3]}, target);
     r.elapsed_ms = chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start).count();
     return WriteDebugReport(r);
 }

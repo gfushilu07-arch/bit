@@ -65,11 +65,16 @@ public:
     void Start(const vector<string> &debugger, const string &cwd = "");
     void StartProgram(const vector<string> &program, const string &cwd = "");
     void Send(const string &payload);
-    // One-way DAP shutdown, even after timeout or cancellation. Only one
-    // fixed disconnect request is allowed. The adapter must match its
+    // The one-shot Linux MI driver can adopt and reap an inferior's
+    // children. Prepare before -exec-run and verify the reported leader.
+    void PrepareInferior(const string &program);
+    void TrackInferior(int pid, const string &program);
+    // One-way shutdown, even after timeout or cancellation. Only one
+    // fixed protocol exit request is allowed. The adapter must match its
     // response via Receive. The last 300 ms of the 2 s are for Finish.
     void BeginCleanup();
     void SendDisconnect(int seq);
+    void SendGdbExit(int seq);
     string Receive();
     uint64_t ProgramBytes() const;
     uint64_t LogBytes() const;

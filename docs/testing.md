@@ -739,6 +739,37 @@ test. A fork fixture checks that cleanup waits for the process group
 and reports `unconfirmed` if another member outlives the cleanup budget.
 Both fixture children exit on their own.
 
+### Verify the GDB MI2 adapter
+
+Use the same build and Python environment as the DAP checks.
+
+```sh
+python3 -B test/debug_mi.py --exe build/bit
+python3 -B test/debug_mi.py --exe build/bit --replay-only
+python3 -B test/debug_mi.py --exe build/bit --require-debugger
+```
+
+All modes verify that missing GDB prevents a build, compile the MI parser
+checks, and run a scripted MI2 peer. The peer checks the fixed command
+set, request tokens, and rejection before launch if automatic loading or
+inferior I/O isolation cannot be verified. CI uses `--replay-only`.
+
+The default run also exercises GDB on Linux when available on PATH.
+Use `--require-debugger` for live acceptance. The tested setup uses
+GDB 12.1, Python 3.10 and Linux 6.18 on x86_64. It allows GDB to trace
+its own child and exposes procfs, pidfds and child subreaping. The
+fork tests need process group signalling via pidfd (Linux 6.9 or later).
+The disconnect fixture checks the identity of its own GDB and kills
+that debugger through a pidfd. Run only with a trusted local toolchain.
+
+The live check compares the same source step, scalars and natural exit
+as the LLDB fixture. A native control prints 42, 49 and 56 alongside
+MI-shaped output. In the debug run the program reads EOF and writes to
+`/dev/null`. The test compares a separate result file, checks that no
+program output entered the report, and verifies that both the child
+and its group leader are gone after normal exit, cancellation and
+debugger loss. The public `bit debug` command is still under development.
+
 ### Replay the HTTP clients
 
 Run these checks from the matching source checkout with Python assertions

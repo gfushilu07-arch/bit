@@ -4,7 +4,7 @@
 
 建议从一个失败测试开始。让 AI 指出想验证的源码位置和变量，工具在本机完成启动、命中断点、单步和回收，返回一份能与源码逐项核对的结果。开发者可以按记录的构建选项和源码位置用 LLDB 或 GDB 复查。AI 修改代码后，仍由原来失败的命令判断修复是否有效。
 
-当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。[SUNB-140](https://multica.ai/sunbit/issues/01a2988e-8404-7c34-9ac4-1a782e36eeef) 可用真实构建和录制的暂停帧[核对变量](#已实现的变量判定)。[SUNB-141](https://multica.ai/sunbit/issues/01a2988e-8f1a-74a7-beff-1d2295206d43) 已实现[双向会话与回收](#已实现的双向会话)。[SUNB-142](https://multica.ai/sunbit/issues/01a2988e-9baf-7f0d-a926-264ddd1d9fd9) 已在 macOS 接通 [Apple LLDB DAP](#已实现的-apple-lldb-dap-适配器)。
+当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。[SUNB-140](https://multica.ai/sunbit/issues/01a2988e-8404-7c34-9ac4-1a782e36eeef) 可用真实构建和录制的暂停帧[核对变量](#已实现的变量判定)。[SUNB-141](https://multica.ai/sunbit/issues/01a2988e-8f1a-74a7-beff-1d2295206d43) 已实现[双向会话与回收](#已实现的双向会话)。[SUNB-142](https://multica.ai/sunbit/issues/01a2988e-9baf-7f0d-a926-264ddd1d9fd9) 已在 macOS 接通 [Apple LLDB DAP](#已实现的-apple-lldb-dap-适配器)。[SUNB-143](https://multica.ai/sunbit/issues/01a2988e-a809-7906-928e-5628644585a1) 已在 Linux 接通 [GDB MI2](#已实现的-linux-gdb-mi2-适配器)。
 
 `bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，[内部验收](#复验-apple-lldb-dap)覆盖下面的失败测试。
 
@@ -210,6 +210,15 @@ macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [
 - [DAP 的虚拟源码引用](https://github.com/microsoft/debug-adapter-protocol/blob/221bcb97ed3202abae2056dbc241e08ed02cb5c4/debugAdapterProtocol.json#L3632-L3641)优先于显示路径。只接受无引用或引用为 0 的本地源码，帧的模块还要匹配本次程序。原线程退出后即使新线程复用编号也要单独报告中断。指令地址不变而行号改变时拒绝认定单步成功。
 - 单字节整数和布尔量按声明类型解读 LLDB 的单字符与转义显示。差异只在单步跨过编译器确认的单行初始化且到达紧邻下一行时尝试生成。还需同线程、同函数、完整的原生调用者栈、稳定的模块、调用者指令位置和互异的观察槽。缺证据时仍分别报告各停的可读值。原生地址和内部名称均不进入报告。
 
+#### 已实现的 Linux GDB MI2 适配器
+
+[MI2 适配器](../../src/debug_mi.cpp)与 DAP 共用[构建目标和变量投影](../../src/debug_native.h)。只在 Linux 上从 PATH 选取绝对路径的本地 GDB。验证环境为 Ubuntu 22.04 x86_64、WSL 2 内核 6.18.33.2、GDB 12.1。调试器从私有产物目录启动。使用 `--nx --nh` 和固定的 `-iex "set auto-load off"`，逐项确认初始化脚本、Python 与 GDB 脚本、libthread-db 的自动加载已关闭。关闭函数调用、启动 shell 和 debuginfod，不向使用者开放命令或表达式。被调程序的工作目录仍是工程目录。装入程序前先把独立 I/O 设为 `/dev/null` 并回读，不符合时以 `unsupported_backend` 拒绝启动。程序读到 EOF，写出的内容会丢弃。
+
+- [解析器](../../src/debug_mi_parser.h)按 [MI 输出语法](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Output-Syntax.html)识别记录，区分元组字段和可重复的结果列表。路径按字节还原八进制转义，只匹配构建表内的完整路径。仅用带相同十进制请求号的结果确认命令。控制台、日志和目标输出均不能产生暂停或退出证据。
+- 断点允许 PIE 加载后更新地址，仍须匹配同一组、编号、源码和行号。一次恢复需有匹配的运行确认、`*running` 与 `*stopped`。停止原因可以先于命令回复到达。命中后比对停止事件、线程详情和栈顶，再读取该线程当前帧的局部标量。撤销断点后仅接受 `end-stepping-range` 为单步。线程重用、指令地址不变或切到共享库都不会产生有效单步。相邻直线初始化还须有完整且不变的调用者、两次唯一的原生变量记录，才能产生差异。
+- GDB 12.1 报告的带前导零退出码按八进制解码，例为 `0174` 对应 124。进程组退出与停止原因必须一致。信号暂停记录为中断，清理期间的终止事件不覆盖它。退出后发现源码已改时，保留已证实的退出码并撤回快照。
+- GDB 另建进程组。会话用 pidfd 固定进程身份，核对调试器的父子或跟踪关系、组号和可执行文件身份。单次请求临时接管孤儿进程，结束时恢复原有设置。[Linux 6.9 起支持按 pidfd 向组发送信号](https://www.man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)。旧内核只能终止已固定的组长，仍有成员就报告 `unconfirmed`。缺少 pidfd 或无法设置接管时在运行前拒绝。验收机以普通用户启动本次子进程，`ptrace_scope=1`，没有附加到其他进程或修改宿主权限。
+
 ### 输出、时限与回收
 
 被调程序的 I/O、调试器协议、调试日志和最终 JSON 分开。对 [GDB 的被调进程](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Input_002fOutput.html)使用单独的通道，验证不会误读形似协议的输出。保留测试的标准输入 EOF，记录终端造成的行为差异。无法隔离时在启动前失败。`--offline` 只限制依赖解析，调试会在宿主上执行真实代码。
@@ -294,6 +303,10 @@ python3 -B test/project_test_cli.py --exe build/bit
 
 [真机用例](../../test/debug_dap_live.py)在中文目录把断点放在 `tests/area_test.goose:2`。首停读到 `w=6`、`h=7`、`a=declaration_line`。单步至第 3 行首次读到 `a=48`，测试自然退出 1。两个同名依赖先后执行时只采集 `@calc/calc.goose:3`，撤销后跑完三次循环。另验字节与布尔参数、注释移行、未命中退出 124、改源后退出或取消、信号中断、独立取消、超时和同组子进程延迟退出。详见[测试指南](../testing.md#verify-the-lldb-dap-adapter)。
 
+### 复验 Linux GDB MI2
+
+在 Linux 运行 `python3 -B test/debug_mi.py --exe build/bit --require-debugger`。[回放](../../test/debug_mi_replay.py)用固定记录验证令牌、停止顺序、栈和退出冲突，并检查隔离失败时没有发出启动命令。[真机用例](../../test/debug_mi_live.py)与 Apple LLDB 共用失败测试，逐项核对两次暂停、首次可读的 48 和退出码 1。普通原生测试先输出 42、49、56 和仿 MI 记录，调试时用同一测试写出的文件核对三次结果及启动次数。另验程序改源、SIGABRT、超时、取消、强制断开本次 GDB，以及父进程先自然退出时的同组子进程回收。运行条件见[测试指南](../testing.md#verify-the-gdb-mi2-adapter)。
+
 ### 如何评价 AI 收益
 
 先用已指定断点和预期的夹具验证工具正确性。另设盲测，至少包含同一断言下的算式错误和上游输入错误、看日志即可解决的编译失败、仅在原配置出现的故障、无故障对照。只给模型相同的源码版本、失败报告和必要诊断，不提供正确断点、变量、答案或补丁。
@@ -303,6 +316,8 @@ python3 -B test/project_test_cli.py --exe build/bit
 首版不含条件筛选、第 N 次命中、数组预览、常驻会话、MCP、Windows 调试后端或 JIT 交互断点。是否扩展取决于盲测中实际缺少的证据。当前已有的手工实验不能证明 AI 修复率提升。
 
 ## 参考与取舍
+
+- 对照 [pygdbmi 0.11.0.0 的解析器](https://github.com/cs01/pygdbmi/blob/v0.11.0.0/pygdbmi/gdbmiparser.py)、[MIEngine 的命令层](https://github.com/microsoft/MIEngine/blob/main/src/MICore/MICommandFactory.cs)和 GNU GDB 的[执行事件](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Program-Execution.html)、[栈命令](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Stack-Manipulation.html)。本次按 GDB 12.1 实录把有界解析、请求关联、来源判定分开，只发固定的 MI 命令，沿用 C++ 会话和 JSON 容器，运行时无需 Python 或 .NET。
 
 - LLVM 21.1.8 的[初始化扩展](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/lldb/tools/lldb-dap/Handler/InitializeRequestHandler.cpp#L37-L55)、[启动选项](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/lldb/tools/lldb-dap/Handler/RequestHandler.cpp#L139-L175)与[断开逻辑](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/lldb/tools/lldb-dap/DAP.cpp#L831-L861)用于选取控制项。Apple 构建的实际行为用上述真机测试另验。[Delve 1.24.2](https://github.com/go-delve/delve/blob/v1.24.2/service/dap/server.go#L2080-L2120)会合并参数与局部量，作用域名还可能带后缀。Sunbit 按 LLDB 的 `presentationHint` 选取局部作用域，以编译器给出的绑定恢复源码变量名。
 

@@ -79,6 +79,7 @@
 #include "project_watch.h"
 #include "debug_artifacts.h"
 #include "debug_dap.h"
+#include "debug_mi.h"
 #include "debug_artifact_probe.h"
 
 extern "C" char **gs_cli_args(int *argc, char **argv);
@@ -2074,11 +2075,13 @@ int Main(int argc, char **argv) {
     }
     // Errors and warnings in color on a terminal (--color changes it).
     stderrcolor = StderrColor(false);
-    bool dap_probe = argc >= 2 && string_view(argv[1]) == "--sunbit-debug-dap";
-    if (sunbit_driver && argc >= 2 && (dap_probe || string_view(argv[1]) == "--sunbit-debug-artifacts")) {
+    auto probe = sunbit_driver && argc >= 2 ? string_view(argv[1]) : string_view{};
+    if (probe == "--sunbit-debug-dap" || probe == "--sunbit-debug-mi" || probe == "--sunbit-debug-artifacts") {
+        auto backend = probe == "--sunbit-debug-dap" ? DebugProbe::Dap :
+                       probe == "--sunbit-debug-mi" ? DebugProbe::Mi : DebugProbe::Artifacts;
         return ProbeDebugArtifacts(vector<string>(argv + 2, argv + argc), [&](DebugArtifacts &build) {
             return CompileCommand(exe, {}, "build", 0, nullptr, 0, {}, &build);
-        }, dap_probe);
+        }, backend);
     }
     // --help anywhere before a `--` is the help on the command given, or on
     // all of them when none is; --version likewise prints the version.

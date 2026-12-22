@@ -14,6 +14,10 @@ add_executable(goose
     src/main.cpp
     src/process.cpp
     src/debug_session.inc
+    src/debug_native.h
+    src/debug_mi.h
+    src/debug_mi_parser.h
+    src/debug_mi.cpp
     src/debug_dap.h
     src/debug_dap.cpp
     src/vendor.cpp

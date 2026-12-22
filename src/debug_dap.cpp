@@ -113,7 +113,7 @@ struct Snapshot {
 };
 
 class Adapter {
-    const DapTarget &target;
+    const DebugTarget &target;
     DebugReport &report;
     const DebugRequest &request;
     DebugSession session;
@@ -137,10 +137,8 @@ class Adapter {
         if (!source || !line) return {};
         // A virtual source may use the same display path as a local file.
         if (auto ref = source->Get("sourceReference"); ref && Number(*ref)) return {};
-        auto path = target.sources.find(source->Str("path"));
-        if (path == target.sources.end() || !line->integer_token || line->num < 1 || line->num > INT32_MAX)
-            return {};
-        return DebugLocation { path->second, int(line->num) };
+        if (!line->integer_token || line->num < 1 || line->num > INT32_MAX) return {};
+        return target.Location(source->Str("path"), int(line->num));
     }
 
     void Resolve(const Json &bp) {
@@ -350,18 +348,8 @@ class Adapter {
     }
 
     const DebugFunctionInfo *MapFrame(const Json &frame) const {
-        auto location = Location(frame);
-        if (!location) return nullptr;
         if (program_module.empty() || frame.Str("moduleId") != program_module) return nullptr;
-        auto symbol = frame.Str("name");
-        const DebugFunctionInfo *result = nullptr;
-        for (auto &fn : target.functions) {
-            if (fn.c != symbol) continue;
-            if (result || fn.file != location->path || location->line < fn.line || location->line > fn.end)
-                return nullptr;
-            result = &fn;
-        }
-        return result;
+        return target.MapFrame(frame.Str("name"), Location(frame));
     }
 
     Json Stack(int64_t tid) {
@@ -413,18 +401,7 @@ class Adapter {
             if (auto c = Character(text))
                 text = to_string(type == "int8_t" && *c >= 128 ? *c - 256 : *c);
         }
-        if (decl.type == "bool") {
-            if (type != "uint8_t" || (text != "0" && text != "1")) return value;
-            text = text == "1" ? "true" : "false";
-        } else {
-            auto native = cat(decl.type[0] == 'u' ? "uint" : "int", decl.type.substr(1), "_t");
-            if (type != native && type != cat("gs_", decl.type)) return value;
-        }
-        if (text.size() <= 20) {
-            value.text = text;
-            value.status = DebugNativeValue::Scalar;
-        }
-        return value;
+        return DebugScalar(decl, type, std::move(text));
     }
 
     void Locals(Snapshot &snap, const DebugFunctionInfo &fn, int64_t frame) {
@@ -464,27 +441,14 @@ class Adapter {
         pause.sequence = report.stops.size() + 1;
         Frames(snap, stack);
         Locals(snap, fn, Id(stack.Arr("stackFrames").front(), "id"));
-        target.verify();
-        DebugValues values { report.build_id, target.functions, request.watch };
-        report.stops.push_back({ tid, pause.sequence == 1 ? "breakpoint" : "step", pause.frames, values.Read(pause) });
+        target.Record(pause);
         if (pause.sequence == 1) {
             first = std::move(snap);
             return;
         }
-        // An adjacent next over a compiler-proven straight initializer cannot
-        // unwind and re-enter the function. Also check every native caller and
-        // the watched storage. Never infer continuity from a frame ID or PC.
-        int line = first.pause.frames.front().line;
-        if (pause.frames.front().line - line != 1 || first.callers.empty() || first.callers != snap.callers ||
-            first.module != snap.module || first.slots.empty() || first.slots != snap.slots) return;
-        for (auto &d : fn.locals) {
-            if (d.line == line && d.init_line == line && d.straight && !d.param && !d.loop && !d.folded &&
-                snap.slots.contains(d.c)) {
-                first.pause.invocation = pause.invocation = "straight";
-                report.changes = values.Compare(first.pause, pause);
-                return;
-            }
-        }
+        if (first.callers.empty() || first.callers != snap.callers || first.module != snap.module ||
+            first.slots.empty() || first.slots != snap.slots) return;
+        target.Compare(first.pause, pause, fn, [&](const string &c) { return snap.slots.contains(c); });
     }
 
     void Pause(const Json &body) {
@@ -604,7 +568,7 @@ class Adapter {
     }
 
 public:
-    explicit Adapter(const DapTarget &t)
+    explicit Adapter(const DebugTarget &t)
         : target(t), report(t.report), request(*report.request), session(t.deadline, t.cancel) {}
 
     void Execute(const vector<string> &command) {
@@ -622,7 +586,7 @@ public:
 
 }  // namespace
 
-void RunDebugDap(const vector<string> &command, const DapTarget &target) {
+void RunDebugDap(const vector<string> &command, const DebugTarget &target) {
     Adapter(target).Execute(command);
 }
 

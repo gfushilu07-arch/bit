@@ -28,6 +28,10 @@
     #include <sys/file.h>
     #include <poll.h>
     #include <sys/stat.h>
+    #ifdef __linux__
+        #include <sys/prctl.h>
+        #include <sys/syscall.h>
+    #endif
 #endif
 #include "process_group.h"
 

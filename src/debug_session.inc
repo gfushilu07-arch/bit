@@ -207,6 +207,129 @@ struct SessionChild {
     }
 };
 
+// GDB launches the inferior as a separate process group. The debugger's
+// guard cannot protect that group. Only the single-request MI driver uses
+// the process-wide subreaper setting, and restores it in Finish.
+struct Inferior {
+    string program;
+    bool prepared = false, trusted = true;
+    int leader = 0;
+#if defined(__linux__) && defined(SYS_pidfd_open) && defined(SYS_pidfd_send_signal)
+    int debugger = 0, fd = -1, previous = 0;
+    struct stat image {};
+
+    void Prepare(int owner, const string &path) {
+        // Check support before launch, without signalling any other process.
+        int probe = (int)syscall(SYS_pidfd_open, getpid(), 0);
+        if (probe < 0) throw SessionFailure{"unsupported_backend"};
+        bool available = !syscall(SYS_pidfd_send_signal, probe, 0, nullptr, 0);
+        close(probe);
+        if (!available || prctl(PR_GET_CHILD_SUBREAPER, &previous) ||
+            (!previous && prctl(PR_SET_CHILD_SUBREAPER, 1L))) throw SessionFailure{"unsupported_backend"};
+        debugger = owner;
+        // A replay backend has no executable. An absent image can never
+        // authorize signalling a live process.
+        if (stat(path.c_str(), &image)) image = {};
+    }
+
+    static bool Child(int pid, int owner) {
+        auto path = cat("/proc/", pid, "/status");
+        auto file = fopen(path.c_str(), "r");
+        if (!file) return false;
+        char line[512];
+        int parent = 0, tracer = 0;
+        while (fgets(line, sizeof line, file)) {
+            if (sscanf(line, "PPid: %d", &parent) == 1) continue;
+            if (sscanf(line, "TracerPid: %d", &tracer) == 1) break;
+        }
+        fclose(file);
+        return parent == owner || tracer == owner;
+    }
+
+    // Linux 6.9 introduced PIDFD_SIGNAL_PROCESS_GROUP. Using the pidfd
+    // rather than a numeric PGID also protects against reuse after exit.
+    void Signal() {
+        if (fd < 0) return;
+        constexpr unsigned group = 1U << 2;
+        if (!syscall(SYS_pidfd_send_signal, fd, SIGKILL, nullptr, group) || errno == ESRCH) return;
+        if (errno == EINVAL && (!syscall(SYS_pidfd_send_signal, fd, SIGKILL, nullptr, 0) || errno == ESRCH))
+            return;  // Old kernel: still require the whole group to disappear.
+        trusted = false;
+    }
+
+    bool Pin(int pid, ProcessDeadline end) {
+        if (pid <= 1 || pid == debugger || pid == getpid()) return false;
+        int handle = (int)syscall(SYS_pidfd_open, pid, 0);
+        if (handle < 0) return errno == ESRCH;
+        // A launch notification can precede exec or setpgid. Pin first,
+        // then wait briefly for both. An exited handle cannot authenticate
+        // a process which later reused the same numeric PID.
+        auto path = cat("/proc/", pid, "/exe");
+        struct pollfd watch { handle, POLLIN, 0 };
+        do {
+            struct stat current {};
+            bool related = Child(pid, debugger);
+            bool matches = related && getpgid(pid) == pid && S_ISREG(image.st_mode) &&
+                           !stat(path.c_str(), &current) && current.st_dev == image.st_dev &&
+                           current.st_ino == image.st_ino;
+            int ready = poll(&watch, 1, 0);
+            if (ready > 0 && (watch.revents & (POLLIN | POLLHUP))) {
+                close(handle);
+                return true;
+            }
+            if (ready < 0 && errno == EINTR) continue;
+            if (ready || !related) break;
+            if (matches) {
+                fd = handle;
+                return true;
+            }
+        } while (WaitForRetry(end));
+        close(handle);
+        return false;
+    }
+
+    void Stop(ProcessDeadline end) {
+        if (!prepared) return;
+        if (!leader) {
+            // Cancellation may have raced the group-started event. Inspect
+            // only GDB's direct children, never search by executable name.
+            auto path = cat("/proc/", debugger, "/task/", debugger, "/children");
+            if (auto file = fopen(path.c_str(), "r")) {
+                int pid;
+                while (fscanf(file, "%d", &pid) == 1) {
+                    if (!Pin(pid, min(end, SessionClock::now() + chrono::milliseconds(80)))) continue;
+                    if (fd >= 0) { leader = pid; break; }
+                }
+                fclose(file);
+            }
+        }
+        Signal();
+    }
+
+    bool Finish(ProcessDeadline end) {
+        if (!prepared) return true;
+        if (fd >= 0) {
+            Signal();
+            close(fd);
+            fd = -1;
+        }
+        if (leader > 1) {
+            for (;;) {
+                auto child = waitpid(-leader, nullptr, WNOHANG);
+                if (child < 0 && errno == ECHILD && kill(-leader, 0) < 0 && errno == ESRCH) break;
+                if (SessionClock::now() >= end) { trusted = false; break; }
+                if (child <= 0) WaitForRetry(end);
+            }
+        }
+        if (!previous && prctl(PR_SET_CHILD_SUBREAPER, 0L)) trusted = false;
+        return trusted;
+    }
+#else
+    void Stop(ProcessDeadline) {}
+    bool Finish(ProcessDeadline) { return trusted; }
+#endif
+};
+
 constexpr size_t MaxFrame = 1024 * 1024, MaxPending = 4 * MaxFrame;
 
 // DAP carries UTF-8 JSON. Check whole payloads, since a code point may
@@ -299,6 +422,7 @@ struct DebugSession::State {
     const atomic<bool> &cancel;
     bool lines;
     session_detail::SessionChild debugger, program;
+    session_detail::Inferior inferior;
     session_detail::SessionPipe input, protocol, log, output;
     atomic<uint64_t> log_bytes{0}, program_bytes{0};
     atomic<bool> program_ready{false}, stop{false}, failed{false}, closed{false};
@@ -420,7 +544,9 @@ struct DebugSession::State {
         stop = true;
         if (reader.joinable()) reader.join();
         bool ok = program.Stop(end);
+        inferior.Stop(end);
         if (!debugger.Stop(end)) ok = false;
+        if (!inferior.Finish(end)) ok = false;
         input.Reset();
         if (started) {
             auto drained = [&] { return protocol.eof && log.eof && (!program_ready || output.eof); };
@@ -432,7 +558,7 @@ struct DebugSession::State {
             }
         }
 #ifndef _WIN32
-        if (local_pid > 1) {
+        if (local_pid > 1 && !inferior.prepared) {
             // debugserver launches the inferior as a group leader. Forked
             // children can survive its exit. Probe only, never signal an
             // unpinned PID or process group supplied by a protocol peer.
@@ -500,8 +626,39 @@ void DebugSession::Send(const string &payload) {
     state->Write(payload);
 }
 
+void DebugSession::PrepareInferior(const string &program) {
+    auto &target = state->inferior;
+    if (state->cleanup_end || !state->lines || target.prepared || program.empty())
+        throw Failure{"protocol_error"};
+    state->CheckWritable();
+    target.program = program;
+#if defined(__linux__) && defined(SYS_pidfd_open) && defined(SYS_pidfd_send_signal)
+    target.Prepare(state->debugger.group.pid, program);
+#elif defined(__linux__)
+    throw Failure{"unsupported_backend"};
+#endif
+    target.prepared = true;
+}
+
+void DebugSession::TrackInferior(int pid, const string &program) {
+    auto &target = state->inferior;
+    if (!target.prepared || state->cleaned || pid <= 1 || target.program != program)
+        throw Failure{"protocol_error"};
+    if (target.leader) {
+        if (state->cleanup_end && target.leader == pid && target.trusted) return;
+        throw Failure{"protocol_error"};
+    }
+#if defined(__linux__) && defined(SYS_pidfd_open) && defined(SYS_pidfd_send_signal)
+    if (!target.Pin(pid, min(state->deadline, SessionClock::now() + chrono::milliseconds(150)))) {
+        target.trusted = false;
+        throw Failure{"protocol_error"};
+    }
+#endif
+    target.leader = pid;
+}
+
 void DebugSession::BeginCleanup() {
-    if (state->cleanup_end || state->cleaned || state->lines || !state->debugger.active)
+    if (state->cleanup_end || state->cleaned || !state->debugger.active)
         throw Failure{"protocol_error"};
     state->cleanup_end = SessionClock::now() + chrono::seconds(2);
     state->deadline = *state->cleanup_end - chrono::milliseconds(300);
@@ -509,10 +666,17 @@ void DebugSession::BeginCleanup() {
 }
 
 void DebugSession::SendDisconnect(int seq) {
-    if (!state->cleanup_end || seq <= 0 || exchange(state->disconnect_sent, true))
+    if (!state->cleanup_end || state->lines || seq <= 0 || exchange(state->disconnect_sent, true))
         throw Failure{"protocol_error"};
     state->Write(cat(R"({"type":"request","seq":)", seq,
                      R"(,"command":"disconnect","arguments":{"terminateDebuggee":true}})"));
+}
+
+void DebugSession::SendGdbExit(int seq) {
+    if (!state->cleanup_end || !state->lines || seq <= 0 || exchange(state->disconnect_sent, true))
+        throw Failure{"protocol_error"};
+    state->inferior.Stop(state->deadline);
+    state->Write(cat(seq, "-gdb-exit"));
 }
 
 string DebugSession::Receive() {
