@@ -77,6 +77,9 @@ public:
     // An LLDB-launched program can have its own process group. A local
     // PID from the adapter is for checking exit only, never for killing.
     bool Finish(int local_pid = 0);
+    // Only the adapter knows which messages can follow a shutdown reply.
+    // After Finish the reader has joined and the queue cannot grow.
+    deque<string> TakeRemaining();
 };
 
 // Run an absolute executable in its own process group or job. Both child

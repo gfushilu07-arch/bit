@@ -64,10 +64,13 @@ def backend(mode):
                     continue
                 # LLDB normally orders these the other way around.
                 event("initialized")
+                event("module", reason="new", module=dict(id="demo", path=program))
                 respond()
             elif cmd == "setBreakpoints":
                 source = args["source"]
                 bp = dict(id=41, verified=True, source=source, line=3 if mode == "moved" else 2, column=31)
+                if mode == "virtual-breakpoint":
+                    bp["source"] = dict(source, sourceReference=42)
                 if mode == "early-shift" and args["breakpoints"]:
                     event("breakpoint", reason="changed", breakpoint=dict(bp, line=3))
                 respond(breakpoints=[bp] if args["breakpoints"] else [])
@@ -119,6 +122,8 @@ def backend(mode):
                                instructionPointerReference="0x1008" if stepped else "0x1004", moduleId="demo"),
                           dict(id=524289, name="main_g", source=source, line=6, column=10,
                                instructionPointerReference="0x2004", moduleId="demo")]
+                if mode == "foreign-module":
+                    frames[0]["moduleId"] = "external"
                 if mode == "bad-pc":
                     frames[1]["instructionPointerReference"] = "?"
                 if mode == "duplicate-frame":
@@ -129,6 +134,12 @@ def backend(mode):
                     frames[0]["name"] = "SECRET"
                 if mode == "same-line" and stepped:
                     frames[0]["line"] = 2
+                if mode == "same-pc" and stepped:
+                    frames[0]["instructionPointerReference"] = "0x1004"
+                if mode == "module-change" and stepped:
+                    frames[0]["moduleId"] = "other"
+                if mode == "virtual-frame" or (mode == "virtual-step" and stepped):
+                    frames[0]["source"] = dict(source, sourceReference=42)
                 if mode == "wrong-path":
                     path = Path(source["path"])
                     frames[0]["source"] = dict(source, path=(path.parent / "other" / path.name).as_posix())
@@ -164,6 +175,10 @@ def backend(mode):
                 else:
                     if mode == "thread":
                         thread += 1
+                    if mode == "thread-life":
+                        # The OS reused the ID, but the original thread is gone.
+                        event("thread", reason="exited", threadId=thread)
+                        event("thread", reason="started", threadId=thread)
                     hits = {"hitBreakpointIds": 41} if mode == "wrong-hits" else {}
                     event("stopped", reason="exception" if mode in ("signal", "cleanup-exit") else "step",
                           threadId=thread, allThreadsStopped=True, **hits)
@@ -187,6 +202,15 @@ def backend(mode):
             elif cmd == "disconnect":
                 if mode == "cleanup-exit":
                     event("exited", exitCode=99)
+                if mode == "after-disconnect":
+                    def packet(message):
+                        payload = json.dumps(dict(seq=0, **message)).encode()
+                        return b"Content-Length: %d\r\n\r\n" % len(payload) + payload
+                    ack = dict(type="response", command=cmd, request_seq=q["seq"], success=True)
+                    late = dict(type="event", event="exited", body=dict(exitCode=2))
+                    sys.stdout.buffer.write(packet(ack) + packet(late))
+                    sys.stdout.buffer.flush()
+                    return
                 respond(mode not in ("cancel", "disconnect-failed"))
                 return
             else:
@@ -282,13 +306,19 @@ def check_replay(probe, work):
     for mode in ("unsupported", "unsafe", "conflict"):
         run(mode, "unsupported_backend")
     run("launch-failed", "launch_failed")
-    for mode in ("bad-seq", "duplicate", "bad-command", "premature", "wrong-program", "double-exit", "resumed",
-                 "duplicate-key", "surrogate", "no-process", "two-process", "late-exit", "wrong-hits", "stale-step",
-                 "duplicate-frame", "duplicate-scope", "invalidated"):
+    for mode in ("bad-seq", "duplicate", "bad-command", "premature", "double-exit", "resumed",
+                 "duplicate-key", "surrogate", "late-exit", "wrong-hits", "stale-step",
+                 "duplicate-frame", "duplicate-scope", "invalidated", "after-disconnect"):
         run(mode, "protocol_error")
-    for mode in ("moved", "wrong-line", "wrong-path", "unresolved", "shift", "early-shift"):
+    for mode in ("no-process", "wrong-program", "two-process"):
+        r = run(mode, "protocol_error")
+        require(r["program"] == dict(state="unknown") and r["cleanup"] == "unconfirmed", (mode, r))
+    for mode in ("moved", "wrong-line", "wrong-path", "unresolved", "shift", "early-shift",
+                 "virtual-breakpoint", "virtual-frame", "foreign-module"):
         run(mode, "breakpoint_unresolved")
     for mode, reason in (("thread", "thread_changed"), ("wrong-id", "other_breakpoint"),
+                         ("thread-life", "thread_changed"), ("same-pc", "unexpected_stop"),
+                         ("module-change", "unmapped_frame"), ("virtual-step", "unmapped_frame"),
                          ("runtime", "unmapped_frame"), ("same-line", "unexpected_stop"),
                          ("extra-stop", "other_breakpoint"), ("cleanup-exit", "signal"),
                          ("signal", "signal"), ("early", "early_exit")):
@@ -297,7 +327,7 @@ def check_replay(probe, work):
         require(r["interruption"]["reason"] == reason and len(r["stops"]) == expected, r)
         if mode == "early":
             require(r["program"] == dict(state="exited", exit_code=7), r)
-        elif mode == "runtime":
+        elif mode in ("runtime", "virtual-step", "module-change"):
             require("actual" not in r["interruption"], r)
         elif mode == "cleanup-exit":
             require(r["program"]["state"] != "exited", r)

@@ -26,14 +26,48 @@ fn main() {
 }
 '''
 
-BYTES = """fn sample(negative: i8, positive: u8, hi: u8, t: bool, f: bool, newline: u8, zero: u8) {
+BYTES = """fn sample(negative: i8, positive: u8, hi: u8, t: bool, f: bool, newline: u8, zero: u8, escape: u8) {
     let value = positive + 1;
-    print(value, negative, hi, t, f, newline, zero);
+    print(value, negative, hi, t, f, newline, zero, escape);
 }
 fn main() {
-    sample(-5, 65, 255, true, false, 10, 0);
+    sample(-5, 65, 255, true, false, 10, 0, 27);
 }
 """
+
+SIGNAL = '''extern fn send_signal(sig: i32) -> i32 = "raise";
+fn area(w: i64, h: i64) -> i64 {
+    let a = send_signal(6);
+    return w * h + a;
+}
+fn main() { print(area(6, 7)); }
+'''
+
+FORK = '''import os;
+extern fn own_pid() -> i32 = "getpid";
+extern fn group() -> i32 = "getpgrp";
+extern fn duplicate() -> i32 = "fork";
+fn main() {
+    let parent = own_pid();
+    assert(group() == parent);
+    let child = duplicate();
+    assert(child >= 0);
+    if child == 0 {
+        assert(group() == parent);
+        var pid: u8[>..] = [];
+        format_int(pid, own_pid());
+        assert(write_file_atomic("pid", pid));
+        sleep_ms(DELAY);
+        assert(write_file_atomic("later", pid));
+        exit(0);
+    }
+    for i in 0..200 {
+        if file_exists("pid") { break; }
+        sleep_ms(10);
+    }
+    assert(file_exists("pid"));
+}
+'''
 
 
 MISSED = '''import os;
@@ -98,9 +132,11 @@ def check_live(bit, work, required):
     init_marker = app / "init-ran"
     (app / ".lldbinit").write_text(f"script open({str(init_marker)!r}, 'w').close()\n")
     runs, pid = app / "runs", app / "pid"
+    longest_ms = 0
 
     def run(source, line, outcome, *, path=ENTRY, step=0, watch="w,h,a", budget=30000, interrupt=False,
-            edit_before_interrupt=False):
+            edit_before_interrupt=False, cleanup="confirmed"):
+        nonlocal longest_ms
         (app / ENTRY).write_text(source, encoding="utf-8")
         runs.unlink(missing_ok=True)
         pid.unlink(missing_ok=True)
@@ -129,11 +165,12 @@ def check_live(bit, work, required):
         require(not list((work / "cache").glob("build/prog/*/debug-*")), "private outputs survived")
         require(out and b"LEAK" not in out + err and os.fsencode(work) not in out, (out[:600], err[-500:]))
         report = validate_report(out, p.returncode)
-        require(report["outcome"] == outcome and report["cleanup"] == "confirmed", (report, err[-500:]))
+        require(report["outcome"] == outcome and report["cleanup"] == cleanup, (report, err[-500:]))
+        longest_ms = max(longest_ms, report["elapsed_ms"])
         require(report["test"] == ENTRY and report["adapter"] == "lldb-dap"
                 and report["requested"] == dict(path=path, line=line, next=step, watch=watch.split(",")), report)
         require(elapsed <= (0 if interrupt else budget / 1000) + 3, (elapsed, report))
-        print(f"Apple LLDB DAP {path}:{line} next={step} {outcome} {report['program']} "
+        print(f"Apple LLDB DAP {path}:{line} next={step} {outcome} {report['program']} {cleanup} "
               f"{report['elapsed_ms']} ms", flush=True)
         return report
 
@@ -150,9 +187,13 @@ def check_live(bit, work, required):
 
     # LLDB renders uint8_t and int8_t as character literals, including
     # booleans stored in a single byte. The report uses source types.
-    r = run(BYTES, 2, "observed", watch="negative,positive,hi,t,f,newline,zero")
+    r = run(BYTES, 2, "observed", watch="negative,positive,hi,t,f,newline,zero,escape")
     require(variables(r) == dict(negative="-5", positive="65", hi="255", t="true",
-                                 f="false", newline="10", zero="0"), r)
+                                 f="false", newline="10", zero="0", escape="27"), r)
+
+    r = run(SIGNAL, 3, "interrupted", step=1)
+    require(r["interruption"]["reason"] == "signal" and r["observation"] == "partial", r)
+    require(r["program"] == {"state": "terminated"} and len(r["stops"]) == 1, r)
 
     # Two dependencies have the same filename and function. Only one is
     # requested. The other runs first with reversed arguments. Finish all
@@ -180,9 +221,12 @@ def check_live(bit, work, required):
     check_stale(r)
     require(r["program"] == dict(state="exited", exit_code=0), r)
 
+    # The deadline also covers compilation and LLDB startup. Allow a slow
+    # machine to reach the sleeping program before testing forced shutdown.
+    timeout_ms = min(30000, max(8000, 2 * longest_ms))
     for outcome in ("stale_source", "cancelled", "timeout"):
         interrupt = outcome != "timeout"
-        r = run(WAIT, 4, outcome, watch="pid", budget=30000 if interrupt else 8000,
+        r = run(WAIT, 4, outcome, watch="pid", budget=30000 if interrupt else timeout_ms,
                 interrupt=interrupt, edit_before_interrupt=outcome == "stale_source")
         require(runs.read_text() == "x" and pid.exists(), r)
         require(r["program"] == dict(state="terminated"), r)
@@ -191,7 +235,7 @@ def check_live(bit, work, required):
         else:
             require(r["observation"] == "complete", r)
         if not interrupt:
-            require(r["elapsed_ms"] >= 8000, r)
+            require(r["elapsed_ms"] >= timeout_ms, r)
         child = int(pid.read_text())
         require(child > 0, child)
         try:
@@ -200,3 +244,27 @@ def check_live(bit, work, required):
             pass
         else:
             raise AssertionError(f"{outcome} left test process {child} alive")
+
+    # LLDB launches a separate group. Its leader can exit while another
+    # member still writes to the project. Both children exit by themselves.
+    later = app / "later"
+    for delay, cleanup in ((550, "confirmed"), (4000, "unconfirmed")):
+        later.unlink(missing_ok=True)
+        try:
+            r = run(FORK.replace("DELAY", str(delay)), 6, "observed", watch="parent", cleanup=cleanup)
+            require(r["program"] == {"state": "exited", "exit_code": 0} and pid.exists(), r)
+            require(later.exists() == (cleanup == "confirmed"), r)
+        finally:
+            if pid.exists():
+                child = int(pid.read_text())
+                require(child > 1, child)
+                end = time.monotonic() + 6
+                while time.monotonic() < end:
+                    try:
+                        os.kill(child, 0)
+                    except ProcessLookupError:
+                        break
+                    time.sleep(.02)
+                else:
+                    raise AssertionError(f"fork fixture child {child} did not exit")
+        require(later.read_bytes() == pid.read_bytes(), r)

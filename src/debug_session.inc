@@ -432,8 +432,12 @@ struct DebugSession::State {
             }
         }
 #ifndef _WIN32
-        if (local_pid > 0) {
-            while (kill(local_pid, 0) == 0 || errno != ESRCH) {
+        if (local_pid > 1) {
+            // debugserver launches the inferior as a group leader. Forked
+            // children can survive its exit. Probe only, never signal an
+            // unpinned PID or process group supplied by a protocol peer.
+            auto exists = [](int pid) { return kill(pid, 0) == 0 || errno != ESRCH; };
+            while (exists(local_pid) || exists(-local_pid)) {
                 if (!WaitForRetry(end)) { ok = false; break; }
             }
         }
@@ -533,3 +537,8 @@ uint64_t DebugSession::ProgramBytes() const { return state->program_bytes; }
 uint64_t DebugSession::LogBytes() const { return state->log_bytes; }
 bool DebugSession::ProtocolError() const { return state->failed; }
 bool DebugSession::Finish(int local_pid) { return state->Finish(local_pid); }
+
+deque<string> DebugSession::TakeRemaining() {
+    if (!state->cleaned) throw Failure{"protocol_error"};
+    return std::move(state->queue);
+}

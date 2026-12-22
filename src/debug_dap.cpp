@@ -82,8 +82,8 @@ optional<int> Character(string_view s) {
     s = s.substr(1, s.size() - 2);
     if (s.size() == 1 && s[0] >= 32 && s[0] < 127) return int(s[0]);
     if (s.size() == 2 && s[0] == '\\') {
-        constexpr string_view codes = "0abtnvfr\\'\"";
-        constexpr char values[] = "\0\a\b\t\n\v\f\r\\'\"";
+        constexpr string_view codes = "0abtnvfre\\'\"";
+        constexpr char values[] = "\0\a\b\t\n\v\f\r\x1b\\'\"";
         auto index = codes.find(s[1]);
         if (index != codes.npos) return values[index];
     }
@@ -109,6 +109,7 @@ struct Snapshot {
     vector<string> callers;
     map<string, uint64_t> slots;
     string module;
+    uint64_t pc = 0;
 };
 
 class Adapter {
@@ -117,7 +118,8 @@ class Adapter {
     const DebugRequest &request;
     DebugSession session;
     int seq = 0, pid = 0;
-    string pending;
+    string pending, program_module;
+    bool configuring = false, ambiguous_process = false, thread_ended = false;
     bool invalid_tail = false, installing = false;
     vector<Json> early_changes;
     bool started = false, launching = false, launched = false, initialized = false;
@@ -133,6 +135,8 @@ class Adapter {
         auto source = frame.Get("source");
         auto line = frame.Get("line");
         if (!source || !line) return {};
+        // A virtual source may use the same display path as a local file.
+        if (auto ref = source->Get("sourceReference"); ref && Number(*ref)) return {};
         auto path = target.sources.find(source->Str("path"));
         if (path == target.sources.end() || !line->integer_token || line->num < 1 || line->num > INT32_MAX)
             return {};
@@ -177,9 +181,22 @@ class Adapter {
             Require(launching && !initialized);
             initialized = true;
         } else if (kind == "process") {
+            ambiguous_process = true;
             Require(launching && !pid && body && body->Str("name") == target.program &&
                     body->Str("startMethod") == "launch" && Flag(*body, "isLocalProcess"));
-            pid = int(Number(Field(*body, "systemProcessId", Json::NUMBER), 1, INT32_MAX));
+            pid = int(Number(Field(*body, "systemProcessId", Json::NUMBER), 2, INT32_MAX));
+            ambiguous_process = false;
+        } else if (kind == "module" && body) {
+            auto module = body->Get("module");
+            if (module && module->Str("path") == target.program) {
+                auto id = module->Str("id");
+                Require(!id.empty() && (program_module.empty() || program_module == id));
+                program_module = id;
+            }
+        } else if (kind == "thread" && thread && body && Id(*body, "threadId") == thread) {
+            // An OS identifier can outlive the thread we actually observed.
+            if (body->Str("reason") == "exited" || body->Str("reason") == "started")
+                thread_ended = true;
         } else if (kind == "breakpoint" && (installing || breakpoint)) {
             Require(body != nullptr);
             if (installing) {
@@ -207,6 +224,15 @@ class Adapter {
         // Module, log and progress events are never queued as stop evidence.
     }
 
+    // Apple may emit an exit caused by disconnect after acknowledging
+    // the request. It can never replace or duplicate a natural exit.
+    void Tail(const Json &m) {
+        if (report.program.state != "exited") return;
+        auto kind = Field(m, "event", Json::STRING).str;
+        if (m.Str("type") != "event" || kind == "process" || kind == "continued" || kind == "stopped" ||
+            kind == "exited") invalid_tail = true;
+    }
+
     // One outstanding request. Events may precede its reply. An event can
     // complete only the current run, never a future step or continue.
     Json Receive(const string &command) {
@@ -218,11 +244,7 @@ class Adapter {
             Id(m, "seq");  // LLDB sends 0 here. request_seq identifies the request.
             if (m.Str("type") == "event") {
                 if (!closing) Event(m);
-                else if (report.program.state == "exited") {
-                    auto kind = m.Str("event");
-                    if (kind == "exited" || kind == "continued" || kind == "stopped" || kind == "process")
-                        invalid_tail = true;
-                }
+                else Tail(m);
                 if (command.empty()) return {};
                 continue;
             }
@@ -330,6 +352,7 @@ class Adapter {
     const DebugFunctionInfo *MapFrame(const Json &frame) const {
         auto location = Location(frame);
         if (!location) return nullptr;
+        if (program_module.empty() || frame.Str("moduleId") != program_module) return nullptr;
         auto symbol = frame.Str("name");
         const DebugFunctionInfo *result = nullptr;
         for (auto &fn : target.functions) {
@@ -368,6 +391,7 @@ class Adapter {
             if (&frame == &frames.front()) {
                 pause.function_c = name;
                 snap.module = module;
+                snap.pc = Address(pc);
             } else {
                 snap.callers.insert(snap.callers.end(), { module, name, pc });
                 if (name == pause.function_c) pause.complete_stack = false;
@@ -479,7 +503,7 @@ class Adapter {
             throw Failure { "interrupted" };
         };
         if (reason == "exception" || reason == "signal") interrupt("signal");
-        if (thread && thread != tid) interrupt("thread_changed");
+        if (thread && (thread != tid || thread_ended)) interrupt("thread_changed");
         if (body.Get("hitBreakpointIds")) Field(body, "hitBreakpointIds", Json::ARRAY);
         const auto &hits = body.Arr("hitBreakpointIds");
         if (reason == "breakpoint" || !hits.empty()) {
@@ -496,7 +520,8 @@ class Adapter {
             // step from before breakpoint removal is indistinguishable.
             Require(continued);
             if (!fn) interrupt("unmapped_frame");
-            if (location == report.resolved) interrupt("unexpected_stop");
+            auto pc = Address(frames.front().Str("instructionPointerReference"));
+            if (location == report.resolved || (pc && first.pc == pc)) interrupt("unexpected_stop");
         }
         Observe(stack, *fn, id);
     }
@@ -521,6 +546,7 @@ class Adapter {
     void Run(const vector<string> &command) {
         Launch(command);
         Breakpoint(true);
+        configuring = true;
         Resume("configurationDone");
         if (report.stops.empty()) {
             Require(verified, "breakpoint_unresolved");
@@ -553,7 +579,19 @@ class Adapter {
             } catch (const Failure &) {}
         }
         bool ok = session.Finish(pid);
-        if (launching && !acknowledged) ok = false;
+        try {
+            for (const auto &raw : session.TakeRemaining()) {
+                if (report.program.state != "exited") break;
+                auto event = ParseJson(raw);
+                CheckJson(event);
+                Tail(event);
+            }
+        } catch (const CompileError &) {
+            invalid_tail = true;
+        } catch (const Failure &) {
+            invalid_tail = true;
+        }
+        if ((launching && !acknowledged) || ambiguous_process || (configuring && !pid)) ok = false;
         if (ok && launched && !terminated && report.program.state == "unknown")
             report.program.state = "terminated";
         report.cleanup = ok ? "confirmed" : "unconfirmed";

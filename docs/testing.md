@@ -733,8 +733,11 @@ The live tests check a source step from `w=6` and `h=7` to the first
 readable `a=48`, byte and boolean arguments, a dependency breakpoint in a
 loop, missed and relocated breakpoints, and suppression of stale
 snapshots after a source edit.
-They also check that the project’s `.lldbinit` stays inactive and that
-interruption and timeout leave no test process alive.
+They also check that the project’s `.lldbinit` stays inactive, that a
+signal interrupts a step, and that cancellation and timeout stop the
+test. A fork fixture checks that cleanup waits for the process group
+and reports `unconfirmed` if another member outlives the cleanup budget.
+Both fixture children exit on their own.
 
 ### Replay the HTTP clients
 
