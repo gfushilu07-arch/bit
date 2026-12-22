@@ -1,0 +1,244 @@
+{
+  "metadata": {
+    "bit": "7662452d29a20a93a7dd3a3e91e18fc96e300343b23d23ff39c9ac88613214ec",
+    "budget": {
+      "debugger_ms": 30000,
+      "seconds": 120,
+      "tokens_per_turn": 192,
+      "turns": 3
+    },
+    "debugger": "lldb-2103.0.37.1",
+    "format": 1,
+    "kind": "tools",
+    "machine": "arm64",
+    "meter": "53fc58225ab7a6d85ac633b746fc0bf7a36c198cf7d186bbfb77b305670c1ecb",
+    "model": null,
+    "platform": "27.0",
+    "protocol": "b207917a9d9be84ec9d0ec6cf715a9f7f3046b3ee283a1d3cd4bf29eefa910de"
+  },
+  "totals": [
+    {
+      "cache": "cold",
+      "arm": "interactive",
+      "n": 4,
+      "correct": 4,
+      "median_commands": 15.0,
+      "median_pairs": 6.0,
+      "median_received": 2899.5,
+      "median_bytes": 3353.5,
+      "median_ms": 1557.5
+    },
+    {
+      "cache": "cold",
+      "arm": "snapshot",
+      "n": 4,
+      "correct": 4,
+      "median_commands": 1.0,
+      "median_pairs": 1.0,
+      "median_received": 1841.0,
+      "median_bytes": 1985.0,
+      "median_ms": 1754.0
+    },
+    {
+      "cache": "warm",
+      "arm": "interactive",
+      "n": 4,
+      "correct": 4,
+      "median_commands": 15.0,
+      "median_pairs": 6.0,
+      "median_received": 2899.5,
+      "median_bytes": 3353.5,
+      "median_ms": 1010.5
+    },
+    {
+      "cache": "warm",
+      "arm": "snapshot",
+      "n": 4,
+      "correct": 4,
+      "median_commands": 1.0,
+      "median_pairs": 1.0,
+      "median_received": 1841.0,
+      "median_bytes": 1985.0,
+      "median_ms": 1143.5
+    }
+  ],
+  "samples": [
+    {
+      "case": "a",
+      "cache": "cold",
+      "arm": "interactive",
+      "commands": 15,
+      "pairs": 6,
+      "received": 2907,
+      "bytes": 3361,
+      "ms": 2883,
+      "correct": true
+    },
+    {
+      "case": "a",
+      "cache": "cold",
+      "arm": "snapshot",
+      "commands": 1,
+      "pairs": 1,
+      "received": 1841,
+      "bytes": 1985,
+      "ms": 2370,
+      "correct": true
+    },
+    {
+      "case": "b",
+      "cache": "cold",
+      "arm": "snapshot",
+      "commands": 1,
+      "pairs": 1,
+      "received": 1841,
+      "bytes": 1985,
+      "ms": 1836,
+      "correct": true
+    },
+    {
+      "case": "b",
+      "cache": "cold",
+      "arm": "interactive",
+      "commands": 15,
+      "pairs": 6,
+      "received": 2884,
+      "bytes": 3338,
+      "ms": 1566,
+      "correct": true
+    },
+    {
+      "case": "d",
+      "cache": "cold",
+      "arm": "interactive",
+      "commands": 15,
+      "pairs": 6,
+      "received": 2937,
+      "bytes": 3375,
+      "ms": 1508,
+      "correct": true
+    },
+    {
+      "case": "d",
+      "cache": "cold",
+      "arm": "snapshot",
+      "commands": 1,
+      "pairs": 1,
+      "received": 1871,
+      "bytes": 2015,
+      "ms": 1672,
+      "correct": true
+    },
+    {
+      "case": "e",
+      "cache": "cold",
+      "arm": "snapshot",
+      "commands": 1,
+      "pairs": 1,
+      "received": 1841,
+      "bytes": 1985,
+      "ms": 1647,
+      "correct": true
+    },
+    {
+      "case": "e",
+      "cache": "cold",
+      "arm": "interactive",
+      "commands": 15,
+      "pairs": 6,
+      "received": 2892,
+      "bytes": 3346,
+      "ms": 1549,
+      "correct": true
+    },
+    {
+      "case": "a",
+      "cache": "warm",
+      "arm": "snapshot",
+      "commands": 1,
+      "pairs": 1,
+      "received": 1841,
+      "bytes": 1985,
+      "ms": 1161,
+      "correct": true
+    },
+    {
+      "case": "a",
+      "cache": "warm",
+      "arm": "interactive",
+      "commands": 15,
+      "pairs": 6,
+      "received": 2907,
+      "bytes": 3361,
+      "ms": 1066,
+      "correct": true
+    },
+    {
+      "case": "b",
+      "cache": "warm",
+      "arm": "interactive",
+      "commands": 15,
+      "pairs": 6,
+      "received": 2884,
+      "bytes": 3338,
+      "ms": 1011,
+      "correct": true
+    },
+    {
+      "case": "b",
+      "cache": "warm",
+      "arm": "snapshot",
+      "commands": 1,
+      "pairs": 1,
+      "received": 1841,
+      "bytes": 1985,
+      "ms": 1129,
+      "correct": true
+    },
+    {
+      "case": "d",
+      "cache": "warm",
+      "arm": "snapshot",
+      "commands": 1,
+      "pairs": 1,
+      "received": 1871,
+      "bytes": 2015,
+      "ms": 1157,
+      "correct": true
+    },
+    {
+      "case": "d",
+      "cache": "warm",
+      "arm": "interactive",
+      "commands": 15,
+      "pairs": 6,
+      "received": 2937,
+      "bytes": 3375,
+      "ms": 1005,
+      "correct": true
+    },
+    {
+      "case": "e",
+      "cache": "warm",
+      "arm": "interactive",
+      "commands": 15,
+      "pairs": 6,
+      "received": 2892,
+      "bytes": 3346,
+      "ms": 1010,
+      "correct": true
+    },
+    {
+      "case": "e",
+      "cache": "warm",
+      "arm": "snapshot",
+      "commands": 1,
+      "pairs": 1,
+      "received": 1841,
+      "bytes": 1985,
+      "ms": 1130,
+      "correct": true
+    }
+  ],
+  "scorer": "f853ed26d325ad2074c8a2577ab80ceffeca73fb9b793a300176bd250a7e2ef9"
+}

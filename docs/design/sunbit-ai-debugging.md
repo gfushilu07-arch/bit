@@ -319,6 +319,8 @@ python3 -B test/project_test_cli.py --exe build/bit
 
 ### 如何评价 AI 收益
 
+[SUNB-145](https://multica.ai/sunbit/issues/01a2988e-c048-78cf-ac4f-db7b7ea1930c) 的[基准与实测](../../bench/debug/README.md)把固定探针和模型决策分开。手动基线在同一个 LLDB 进程依次执行固定命令。模型逐步组自行指定首次暂停位置和观察项，看到首停后决定是否单步。快照组自行指定位置和观察项，一次请求采集两停。日志组只读诊断。三组各用相同的三轮推理预算。首轮测量和仅增加标识符语法约束的补充测量各自计分。
+
 先用已指定断点和预期的夹具验证工具正确性。另设盲测，至少包含同一断言下的算式错误和上游输入错误、看日志即可解决的编译失败、仅在原配置出现的故障、无故障对照。只给模型相同的源码版本、失败报告和必要诊断，不提供正确断点、变量、答案或补丁。
 
 分别比较只看日志、逐步调用调试器、单次快照。同一模型版本、相同预算和起始材料，独立重置工作区和输入，区分冷热缓存。统计定位正确、变量误读、误报修复、原测试与保留回归通过的次数，列出所有样本、未复现和超时。记录往返次数、总字节及端到端耗时。没有真实模型对照时只能报告工具开销。
@@ -326,6 +328,8 @@ python3 -B test/project_test_cli.py --exe build/bit
 首版不含条件筛选、第 N 次命中、数组预览、常驻会话、MCP、Windows 调试后端或 JIT 交互断点。是否扩展取决于盲测中实际缺少的证据。当前已有的手工实验不能证明 AI 修复率提升。
 
 ## 参考与取舍
+
+- [SWE-bench 3.0.0 评分器](https://github.com/SWE-bench/SWE-bench/blob/v3.0.0/swebench/harness/grading.py)分开考察原失败项和既有通过项。[EvalPlus 0.3.1](https://github.com/evalplus/evalplus/releases/tag/v0.3.1)扩展测试输入。[Precise Debugging Benchmark 预印本](https://arxiv.org/abs/2604.17338)讨论局部定位与大范围重写的差异。这里用自带的五个小工程，独立记录定位行、原命令复验和隐藏输入的结果。只允许替换实现里一条整数赋值的右侧，保留断言。不给模型文件系统、评测脚本和工具命令权限。不使用外部任务集，也不把小样本结果外推到通用编程任务。
 
 - [Delve 1.24.2 的 dlv test](https://github.com/go-delve/delve/blob/v1.24.2/Documentation/usage/dlv_test.md)在调试前编译专用的测试程序。[Cargo 0.89.0 的 cargo test --no-run](https://github.com/rust-lang/cargo/blob/0.89.0/src/doc/src/commands/cargo-test.md)将构建和执行分开。[debugpy 1.8.14](https://github.com/microsoft/debugpy/blob/v1.8.14/README.md)提供可连接的调试服务。Sunbit 复用测试发现与构建，在驱动内直接交接本次产物，只进行一次本地观测，不监听端口。原测试可能使用不同的后端或优化级别，仍要单独复验。
 

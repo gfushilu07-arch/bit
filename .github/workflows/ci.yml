@@ -182,6 +182,7 @@ jobs:
           python -B test/debug_dap.py --exe "$compiler" --replay-only
           python -B test/debug_mi.py --exe "$compiler" --replay-only
           python -B test/debug_cli.py --exe "$compiler" --no-live
+          python -B bench/debug/measure.py --self-test
           python test/project_test_json.py --exe "$compiler"
           python test/project_test_timeout.py --exe "$compiler"
           python test/candidate_bytecount.py --exe "$compiler"

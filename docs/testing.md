@@ -15,6 +15,7 @@
   - [Verify native source debugging](#verify-native-source-debugging)
   - [Verify the internal debug report](#verify-the-internal-debug-report)
   - [Verify bit debug](#verify-bit-debug)
+  - [Replay the debugging benchmark](#replay-the-debugging-benchmark)
   - [Verify native debug artifacts](#verify-native-debug-artifacts)
   - [Replay source variables](#replay-source-variables)
   - [Verify debug session cleanup](#verify-debug-session-cleanup)
@@ -674,6 +675,23 @@ preloading `vcvars64.bat` so the MSVC discovery test can initialize
 the toolchain itself. Run `test/project_test_cli.py`, `test/project_test_json.py`,
 `test/project_test_debug.py` and `test/project_test_timeout.py` with
 `--exe build/bit` for the existing project test interfaces.
+
+### Replay the debugging benchmark
+
+Run `python3 -B bench/debug/measure.py --self-test` with the same Python
+environment as the report tests. CI checks the scorer without a debugger,
+model or network. On macOS or Linux use
+`python3 -B bench/debug/test_cases.py --exe build/bit` to compare the
+original JIT diagnostics with real native stops on five fixtures.
+On macOS with Apple LLDB, `python3 -B bench/debug/test_manual.py`
+also exercises the interactive decision at the first stop, including
+cleanup if the caller times out.
+
+See the [blind evaluation](../bench/debug/README.md) for collecting
+private evidence and replaying all three arms. The fixed LLDB commands
+measure tool cost separately. Only the model chooses stops in the blind
+runs. Each model trial starts from a new project and a new Sunbit home.
+A successful debugger exit alone cannot count as a repair.
 
 ### Verify native debug artifacts
 
