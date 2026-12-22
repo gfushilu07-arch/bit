@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
     if (mode == "bad-path") args[2] += char(0xff);
 
     DebugReport r;
-    if (mode == "pad") {
+    if (mode == "pad" || mode == "direct-pad") {
         // Vary a request path by exact byte counts without changing the
         // identity of either observed function.
         int n = atoi(argv[2]);
@@ -87,7 +87,13 @@ int main(int argc, char **argv) {
     if (r.stops.size() == 2 && q.watch.size() >= 3)
         r.changes.push_back({"v3", "first_readable"});
 
-    if (mode == "scalars") {
+    if (mode == "direct-pad") return DebugExitCode(r);
+    if (mode == "cross" || mode == "reuse") {
+        r.changes.clear();
+        r.stops[1].frames[0].function = "other";
+        if (mode == "cross")
+            for (auto &v : r.stops[1].variables) v.binding += "_other";
+    } else if (mode == "scalars") {
         r.adapter = "gdb-mi2";
         r.changes = {{"v1", "changed"}};
         for (int i = 0; i < 2; i++) {

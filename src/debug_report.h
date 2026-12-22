@@ -241,6 +241,8 @@ inline bool Stops(const DebugReport &r) {
         auto it = bindings[0].find(id);
         if (it == bindings[0].end()) continue;
         auto old = it->second;
+        auto &next = r.stops[1].frames.front();
+        if (top.path != next.path || top.function != next.function) return false;
         if (old->name != v->name || (!old->type.empty() && !v->type.empty() && old->type != v->type))
             return false;
     }
@@ -300,7 +302,6 @@ inline bool Valid(const DebugReport &r) {
 // Decide once, with all the evidence still present. Missing or contradictory
 // observations have no valid wire representation.
 inline optional<int> CheckedExitCode(const DebugReport &r) {
-    if (!r.json) return 2;
     if (!Valid(r)) return nullopt;
     if (r.cleanup == "unconfirmed") return 1;
     if (r.outcome == "invalid_request" || r.outcome == "unsupported_source_path" ||
@@ -447,19 +448,10 @@ inline bool Trim(DebugReport &r, Omitted &omit) {
     return true;
 }
 
-}  // namespace debug_detail
-
-inline int DebugExitCode(const DebugReport &r) {
-    return debug_detail::CheckedExitCode(r).value_or(1);
-}
-
 // Validate before reducing the report. A missing or inconsistent observation
 // must not turn into a success because the offending field was trimmed.
-inline int WriteDebugReport(DebugReport r, FILE *stream = stdout) {
-    if (!r.json) {
-        fputs("debug requires --json=1\n", stderr);
-        return 2;
-    }
+inline int Prepare(DebugReport &r, string &bytes) {
+    if (!r.json) return 2;
     if (r.outcome == "stale_source") {
         r.stops.clear();
         r.changes.clear();
@@ -474,15 +466,33 @@ inline int WriteDebugReport(DebugReport r, FILE *stream = stdout) {
         omit.frames += int64_t(s.frames.size() - DebugFrameLimit);
         s.frames.resize(DebugFrameLimit);
     }
-    auto bytes = debug_detail::Encode(r, omit);
+    bytes = Encode(r, omit);
     while (bytes.size() > DebugByteLimit) {
         bool more = debug_detail::Trim(r, omit);
         bytes = debug_detail::Encode(r, omit);
-        if (!more && bytes.size() > DebugByteLimit) return 1;
+        if (!more) return 1;  // A fixed-size report_limit replaces the original outcome.
     }
-    if (fwrite(bytes.data(), 1, bytes.size(), stream) != bytes.size() || fflush(stream) || ferror(stream))
-        return 1;
-    return r.outcome == "report_limit" ? 1 : *code;
+    return *code;
+}
+
+}  // namespace debug_detail
+
+// Include the wire budget in the decision even for callers that do not
+// write a report. Only a subsequent I/O failure can override this code.
+inline int DebugExitCode(const DebugReport &r) {
+    auto copy = r;
+    string bytes;
+    return debug_detail::Prepare(copy, bytes);
+}
+
+inline int WriteDebugReport(DebugReport r, FILE *stream = stdout) {
+    string bytes;
+    auto code = debug_detail::Prepare(r, bytes);
+    if (!r.json) fputs("debug requires --json=1\n", stderr);
+    if (bytes.empty()) return code;
+    if (bytes.size() > DebugByteLimit || fwrite(bytes.data(), 1, bytes.size(), stream) != bytes.size() ||
+        fflush(stream) || ferror(stream)) return 1;
+    return code;
 }
 
 }  // namespace goose

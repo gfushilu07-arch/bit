@@ -74,6 +74,8 @@ def observations(report, omitted):
     if report["outcome"] == "report_limit":
         frames, variables, changes = (omitted[k] for k in ("frames", "variables", "changes"))
         require(bool(frames) == bool(variables) and variables <= frames * 16, "inconsistent omitted stops")
+        if changes:
+            require(frames % 2 == 0, "different omitted caller depths")
         if changes or variables > 16:
             require(frames >= 2 and variables % 2 == 0 and variables >= changes * 2,
                     "inconsistent omitted pair")
@@ -87,6 +89,8 @@ def observations(report, omitted):
     if not stops:
         return
 
+    if missing or omitted.get("changes"):
+        require(all(len(s["frames"]) == 1 for s in stops), "deeper frames must be omitted first")
     first = stops[0]
     for key in ("path", "line"):
         require(report["resolved"][key] == first["frames"][0][key], "breakpoint mismatch")
@@ -98,15 +102,21 @@ def observations(report, omitted):
     require(any(first["frames"][0][k] != second["frames"][0][k] for k in ("path", "line")),
             "step did not leave the line")
     after = bindings(second, watch)
+    shared = before.keys() & after.keys()
+    require(0 <= len(second["variables"]) - len(first["variables"]) <= 1, "uneven variable trimming")
+    if shared or changes or omitted.get("changes"):
+        require(all(first["frames"][0][k] == second["frames"][0][k] for k in ("path", "function")),
+                "binding across functions")
+    if changes or omitted.get("changes"):
+        require((len(first["frames"]) + len(second["frames"]) + omitted.get("frames", 0)) % 2 == 0,
+                "different original caller depths")
     if changes:
         require(not missing, "changes retained after dropping variables")
-        require(all(first["frames"][0][k] == second["frames"][0][k] for k in ("path", "function")),
-                "change across functions")
         # The byte budget may have removed a caller on only one side.
         a, b = first["frames"], second["frames"]
         require(abs(len(a) - len(b)) <= min(omitted.get("frames", 0), 1), "different stack depth")
         require(all(x == y for x, y in zip(a[1:], b[1:])), "change across callers")
-    for key in before.keys() & after.keys():
+    for key in shared:
         old, new = before[key], after[key]
         require(old["name"] == new["name"], "binding renamed")
         if "type" in old and "type" in new:
@@ -205,6 +215,30 @@ class DebugValidationTest(unittest.TestCase):
             with self.subTest(report=report), self.assertRaises(ValueError):
                 validate_report(json.dumps(report).encode() + b"\n", 0)
 
+    def test_identity_and_omissions(self):
+        report = self.example
+        def rejected():
+            with self.assertRaises(ValueError):
+                validate_report(json.dumps(report).encode() + b"\n", 0)
+        report.update(truncated=True, omitted=dict(frames=1, variables=0, changes=0))
+        rejected()
+        report.pop("changes")
+        frame = report["stops"][1]["frames"][0]
+        frame["function"] = "other"
+        rejected()
+        frame["function"] = "area"
+        report["stops"][0]["variables"].clear()
+        report.update(omitted=dict(frames=0, variables=3, changes=1))
+        rejected()
+        for stop in report["stops"]:
+            stop["frames"].pop()
+        report["omitted"]["frames"] = 2
+        rejected()  # Only one side lost all variables.
+        report["stops"][1]["variables"].pop()
+        report["stops"][1]["variables"].pop()
+        report["omitted"]["variables"] = 5
+        validate_report(json.dumps(report).encode() + b"\n", 0)
+
     def test_no_stops(self):
         report = self.example
         report.pop("changes")
@@ -239,7 +273,9 @@ class DebugValidationTest(unittest.TestCase):
         report = self.example
         report.pop("changes")
         report["stops"][0]["variables"].pop()
-        report.update(truncated=True, omitted=dict(frames=0, variables=1, changes=1))
+        for stop in report["stops"]:
+            stop["frames"].pop()
+        report.update(truncated=True, omitted=dict(frames=2, variables=1, changes=1))
         v = report["stops"][1]["variables"][2]
         for kind, lo, hi in (("i8", -128, 127), ("u64", 0, 2**64 - 1)):
             for number in (lo, hi):

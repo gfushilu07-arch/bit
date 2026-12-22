@@ -145,6 +145,8 @@ class Reports(unittest.TestCase):
         small = self.report("pad", 0, flags, pad + 128)
         self.assertGreater(small["omitted"]["variables"], 0)
         self.assertFalse(small.get("changes"))
+        direct = self.invoke("direct-pad", flags, 16384, stdout=subprocess.PIPE)
+        self.assertEqual((direct.returncode, direct.stdout), (1, b""))
         minimal = self.report("pad", 1, flags, 16384)
         self.assertEqual((minimal["outcome"], minimal["stops"]), ("report_limit", []))
         self.assertEqual(minimal["omitted"], dict(frames=2, variables=6, changes=1))
@@ -152,7 +154,8 @@ class Reports(unittest.TestCase):
         self.assertEqual(minimal["cleanup"], "confirmed")
 
     def test_invalid_evidence(self):
-        for mode in ("false-value", "wrong-line", "same-line", "wrong-stop", "lost-binding", "stolen-thread", "bad-range",
+        self.report("cross", 0, OPTIONS + ["--next", "1"])
+        for mode in ("reuse", "false-value", "wrong-line", "same-line", "wrong-stop", "lost-binding", "stolen-thread", "bad-range",
                      "wrong-state", "wrong-name", "wrong-count", "unknown-exit", "bad-text",
                      "ambiguous", "wrong-caller", "host-path", "direct"):
             with self.subTest(mode=mode):
