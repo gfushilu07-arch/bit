@@ -2680,7 +2680,8 @@ static int CompileCommand(const string &exe, const string &driver, string verb, 
             if (string_view(rf.name) == "runtime_ext.h") runtime_ext_text = rf.text;
         auto stackcfg = StackConfigOf(cdefines);
         CodeGen cg(ast, runtime_ext_text, norfcheck, library, shared,
-                   stackcfg.maxstacks, noelide, debuginfo);
+                   stackcfg.maxstacks, noelide, debuginfo, artifacts ? &artifacts->functions : nullptr,
+                   artifacts ? &opt.consts : nullptr);
         if (stacks) cg.StackReport(msgs, stackcfg);
         // The packages whose native parts the program needs, which a JIT
         // run takes functions from and a build links: its own, when it has

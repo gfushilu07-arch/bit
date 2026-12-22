@@ -3,6 +3,7 @@
 #pragma once
 #include "debug_report.h"
 #include "debug_symbols.h"
+#include "debug_values.h"
 
 namespace goose {
 
@@ -30,6 +31,7 @@ struct DebugArtifacts {
     string project, cache, id, directory, program, source, manifest;
     string dependencies;
     vector<Source> sources;
+    vector<DebugFunctionInfo> functions;
     map<string, string> outputs;
     ProcessDeadline start = chrono::steady_clock::now(), deadline;
     bool published = false;
@@ -186,6 +188,14 @@ struct DebugArtifacts {
         CheckTime();
     }
 
+    // Borrow for one verified stop. Obtain a fresh view after resuming and
+    // verify again before emitting the report.
+    DebugValues Values() const & {
+        if (!published) throw Failure { "build_failed" };
+        Verify();
+        return DebugValues { id, functions, request.watch };
+    }
+
     string Encode(const Toolchain &tc, const vector<string> &command) const {
         JsonOut out;
         out.BeginObject();
@@ -234,6 +244,7 @@ struct DebugArtifacts {
             out.EndObject();
         }
         out.EndArray();
+        WriteDebugDeclarations(out, functions);
         auto record = [&](const string &path, const string &digest) {
             CheckPath(path);
             out.BeginObject();
@@ -281,6 +292,13 @@ struct DebugArtifacts {
             !DebugSymbolsMatch(image, symbols, cat("sunbit_debug_build_", id), symbol_path))
             throw Failure { "build_failed" };
         outputs.emplace(program, ContentDigest(image));
+        // Keep only the files in the request's source namespace. A standard
+        // library or transitive dependency cannot masquerade as a local.
+        map<string, string> names;
+        for (const auto &s : sources)
+            if (!s.name.empty()) names.emplace(s.path, s.name);
+        erase_if(functions, [&](const auto &fn) { return !names.contains(fn.file); });
+        for (auto &fn : functions) fn.file = names.at(fn.file);
         manifest = Encode(tc, command);
         Verify();
         ReplaceFileContents(directory + "/manifest.json", manifest);

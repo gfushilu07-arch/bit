@@ -27,6 +27,8 @@ add_executable(goose
     src/debug_artifacts.h
     src/debug_artifact_probe.h
     src/debug_symbols.h
+    src/debug_declarations.h
+    src/debug_values.h
     src/project_deps.h
     src/project_discovery.h
     src/project_doc.h

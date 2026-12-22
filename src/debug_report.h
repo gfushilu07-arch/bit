@@ -313,6 +313,11 @@ inline optional<int> CheckedExitCode(const DebugReport &r) {
 // frame of each requested stop and terminal state have priority.
 struct Omitted {
     int64_t frames = 0, variables = 0, changes = 0;
+
+    void DropChanges(DebugReport &r) {
+        changes += int64_t(r.changes.size());
+        r.changes.clear();
+    }
 };
 
 inline string Encode(const DebugReport &r, const Omitted &omit) {
@@ -427,14 +432,10 @@ inline bool Trim(DebugReport &r, Omitted &omit) {
     if (deepest) {
         deepest->frames.pop_back();
         ++omit.frames;
-    } else if (!r.changes.empty()) {
-        r.changes.pop_back();
-        ++omit.changes;
-    } else if (widest) {
-        // No changes remain, so no deleted binding can be referenced.
+    } else if (r.changes.empty() && widest) {
         widest->variables.pop_back();
         ++omit.variables;
-    } else {
+    } else if (r.changes.empty()) {
         omit.frames += int64_t(r.stops.size());
         r.stops.clear();
         r.request.reset();
@@ -445,6 +446,8 @@ inline bool Trim(DebugReport &r, Omitted &omit) {
         r.outcome = "report_limit";
         return false;
     }
+    // Once any caller is lost, the consumer cannot check call identity.
+    omit.DropChanges(r);
     return true;
 }
 
@@ -466,6 +469,7 @@ inline int Prepare(DebugReport &r, string &bytes) {
         omit.frames += int64_t(s.frames.size() - DebugFrameLimit);
         s.frames.resize(DebugFrameLimit);
     }
+    if (omit.frames) omit.DropChanges(r);
     bytes = Encode(r, omit);
     while (bytes.size() > DebugByteLimit) {
         bool more = debug_detail::Trim(r, omit);

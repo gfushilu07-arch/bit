@@ -29,7 +29,112 @@
 
 namespace goose {
 
+// The optimized tree has C storage but can lose declarations. Walk the
+// source tree for lexical scope, joining only by declaration identity in
+// this specialization. Even an unmaterialized shadow must hide its outer.
+inline void CodeGen::MapDeclarations(FnSpec *sp, const string &cname) {
+    auto sf = sp->sf;
+    if (!sf->body || sf->corodriver || sf->corosource) return;
+    auto &fn = debug_functions->emplace_back();
+    fn.c = cname;
+    fn.name = sf->qname;
+    fn.file = SourcePath(sf->line.fileidx);
+    fn.line = sf->line.line;
+    fn.end = sf->end.line;
+    auto add = [&](string_view name, Line start, Line stop, Line init) -> DebugLocalInfo & {
+        auto &v = fn.locals.emplace_back();
+        v.ordinal = (int)fn.locals.size();
+        v.name = name;
+        if (start.fileidx != sf->line.fileidx) return v;
+        v.line = start.line;
+        v.col = start.col;
+        if (stop.fileidx == start.fileidx && stop.line >= v.line && stop.col > 0) v.end = stop.line;
+        if (init.fileidx == start.fileidx && init.line >= v.line && init.col > 0) {
+            v.init_line = init.line;
+            v.init_col = init.col;
+        }
+        return v;
+    };
+    auto bind = [&](DebugLocalInfo &v, const VarDef *d) {
+        if (!d || !d->type || d->ownerspec != sp || d->name != v.name) return;
+        d->type->Dump(v.type);
+        auto it = vnames.find(d);
+        if (it != vnames.end()) {
+            if (IsCName(it->second)) v.c = it->second;
+        } else if (!d->isparam) {
+            v.folded = true;  // Only Optimizer::consts contributes non-emitted locals.
+        }
+    };
+    for (size_t i = 0; i < sf->params.size() && i < sp->params.size(); ++i) {
+        auto &p = sf->params[i];
+        auto d = sp->params[i];
+        if (!p.line.line || !p.line.col || !d || !d->isparam || d->name != p.name || d->ownerspec != sp ||
+            d->line.fileidx != p.line.fileidx || d->line.line != p.line.line || d->line.col != p.line.col) continue;
+        auto last = p.line;
+        last.col += (int)p.name.size();
+        auto &v = add(p.name, p.line, sf->end, last);
+        bind(v, d);
+        v.param = true;
+        v.straight = v.col && v.end && !v.c.empty();
+    }
+    unordered_multimap<const Node *, const VarDef *> defs;
+    for (auto &[d, c] : vnames)
+        if (d->declaration && d->ownerspec == sp) defs.emplace(d->declaration, d);
+    auto [first, last] = folded_locals.equal_range(sp);
+    for (auto it = first; it != last; ++it)
+        if (!vnames.count(it->second)) defs.emplace(it->second->declaration, it->second);
+
+    // Multiple statements on a declaration line cannot be ordered from
+    // a debugger line alone. Count the original statements before folding.
+    unordered_map<int, int> statements;
+    sf->body->Children([&](Node *n) {
+        ++statements[n->line.line];
+        if (n->end.line != n->line.line) ++statements[n->end.line];
+    });
+    function<void(Node *, Line, bool, bool)> walk = [&](Node *n, Line end, bool outer, bool loop) {
+        if (!n) return;
+        if (auto vd = Is<VarDecl>(n); vd && !vd->results && !vd->inline_arg) {
+            auto origin = vd->Origin();
+            for (auto name : vd->names) {
+                auto &v = add(name, origin->line, end, vd->inits.empty() ? Line{} : origin->end);
+                v.loop = loop;
+                auto [a, b] = defs.equal_range(origin);
+                const VarDef *match = nullptr;
+                for (; a != b; ++a) {
+                    if (a->second->name != name) continue;
+                    if (match) { match = nullptr; break; } // Multiple expansions.
+                    match = a->second;
+                }
+                bind(v, match);
+                v.straight = outer && !loop && !v.c.empty() && v.col && v.end &&
+                             v.line == v.init_line && v.init_col > v.col && statements[v.line] == 1 &&
+                             vd->names.size() == 1 && vd->inits.size() == 1 && !EmitsStmts(vd->inits[0]);
+            }
+        }
+        if (auto block = Is<Block>(n)) end = block->closebrace;
+        loop |= Is<While>(n) || Is<LoopExpr>(n) || Is<ForLoop>(n) || Is<ConstFor>(n);
+        // Pattern, loop and closure binders shadow names too, but do not
+        // establish a readable value in the enclosing C frame.
+        if (auto f = Is<ForLoop>(n))
+            for (auto name : { f->var, f->idxvar })
+                if (!name.empty()) add(name, f->line, f->body->closebrace, {}).loop = true;
+        if (auto f = Is<ConstFor>(n))
+            for (auto name : f->names) add(name, f->line, f->end, {}).loop = true;
+        if (auto m = Is<MatchExpr>(n))
+            for (auto &arm : m->arms)
+                if (!arm.pat.binder.empty() && arm.body)
+                    add(arm.pat.binder, arm.pat.binderline, arm.body->end, {}).loop = loop;
+        if (auto f = Is<FunVal>(n)) {
+            if (!f->explicit_params) add("it", f->line, f->end, {});
+            for (auto &p : f->params) add(p.name, p.line, f->end, {});
+        }
+        n->Children([&](Node *child) { walk(child, end, n == sf->body, loop); });
+    };
+    walk(sf->body, {}, false, false);
+}
+
 inline void CodeGen::MapFunction(FnSpec *sp, const string &cname) {
+    if (debug_functions) MapDeclarations(sp, cname);
     auto sf = sp->sf;
     string s = "    { \"c\": ";
     JsonQuote(s, cname);

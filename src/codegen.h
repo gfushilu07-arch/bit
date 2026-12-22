@@ -50,6 +50,7 @@
 // codegen_render.h, codegen_emit.h and codegen_merge.h; the per-node CgX /
 // CgAny / CgStmt overrides are codegen_nodes.h.
 #pragma once
+#include "debug_declarations.h"
 
 namespace goose {
 
@@ -215,6 +216,10 @@ struct CodeGen {
     // Each function's C name and JSON object; MergeSpecs drops the copies
     // it merges away, so every entry names a function in the C.
     vector<pair<string, string>> mapfns;
+    // The private debugger also needs declarations that have no C local.
+    vector<DebugFunctionInfo> *debug_functions = nullptr;
+    unordered_multimap<FnSpec *, VarDef *> folded_locals;
+    void MapDeclarations(FnSpec *sp, const string &cname);
     map<string, string> maptypes;        // A struct's or enum's Goose name -> its JSON members.
     unordered_map<string, string> mapcnames;   // Goose name -> C name, as NameCT makes them.
     void MapFunction(FnSpec *sp, const string &cname);
@@ -1770,9 +1775,16 @@ struct CodeGen {
     // A function the extern support declares gets no prototype here.
     CodeGen(Ast &_ast, string_view runtime_ext_text,
             bool _norfcheck = false, bool _library = false, bool _sharedlibrary = false,
-            int64_t _maxstacks = 0, bool _noelide = false, bool _linedirs = false)
+            int64_t _maxstacks = 0, bool _noelide = false, bool _linedirs = false,
+            vector<DebugFunctionInfo> *functions = nullptr,
+            const unordered_map<VarDef *, Node *> *constants = nullptr)
         : ast(_ast), library(_library), sharedlibrary(_sharedlibrary),
           norfcheck(_norfcheck), noelide(_noelide), linedirs(_linedirs), maxstacks(_maxstacks) {
+        debug_functions = functions;
+        if (functions && constants)
+            for (auto &[d, value] : *constants)
+                if (d->ownerspec && d->declaration && !d->captured)
+                    folded_locals.emplace(d->ownerspec, d);
         for (auto t : ast.alltypes)
             if (t->kind == TY_REF && t->ref->pool) poolglobals.insert(t->ref->pool);
         ComputeRelRootMax();

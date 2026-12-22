@@ -1,10 +1,10 @@
 # 让 AI 用源码调试验证一个猜想
 
-2026-12-21 · 设计提案 · [SUNB-126 原生调试基线](https://multica.ai/sunbit/issues/01a2932b-ea95-7ca4-abc9-fdc5ec3a0b39) · [SUNB-137 AI 调试快照](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae)
+2026-12-22 · 设计提案 · [SUNB-126 原生调试基线](https://multica.ai/sunbit/issues/01a2932b-ea95-7ca4-abc9-fdc5ec3a0b39) · [SUNB-137 AI 调试快照](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae)
 
 建议从一个失败测试开始。让 AI 指出想验证的源码位置和变量，工具在本机完成启动、命中断点、单步和回收，返回一份能与源码逐项核对的结果。开发者可以按记录的构建选项和源码位置用 LLDB 或 GDB 复查。AI 修改代码后，仍由原来失败的命令判断修复是否有效。
 
-当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。`bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，下面的失败测试仍用现有工具手工串联。
+当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)，[SUNB-139](https://multica.ai/sunbit/issues/01a2988e-727c-79ee-9cd3-b34395953f97) 已实现[本次构建的产物交接](#已实现的构建交接)。[SUNB-140](https://multica.ai/sunbit/issues/01a2988e-8404-7c34-9ac4-1a782e36eeef) 可用真实构建和录制的暂停帧[核对变量](#已实现的变量判定)。`bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，下面的失败测试仍用现有工具手工串联。
 
 **首版决策**　一个请求选择一个测试、一个精确断点和最多一次单步。返回值只说明这次运行看到的事实。先读[观测与退出判定](#调用方如何判读)，再看[接口边界](#首版请求边界)和[复验方法](#怎样复验)。实施依赖及进度见 [SUNB-137](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae) 的子任务。
 
@@ -175,10 +175,18 @@ fn main() { triple(7); }
 
 [映射 v1](../../src/codegen_debugmap.h)记录函数实例、C 名、源名、类型和词法行范围。原生调试器能看到整个函数的 C 局部量。必须过滤临时量、运行时参数及未请求的名字。
 
-- 编译器在调试专用清单中补充源声明的起止字节、初始化语句边界和绑定序号。可从 [VarDef::declaration 与 Node::Origin()](../../src/ast.h) 取原始范围，缺失的 `end` 不作推断。构建、文件、特化实例、声明位置和序号共同确定声明，报告中用短标识 `binding` 引用。旧映射缺少证明时保守降级。
+- 编译器在调试专用清单中补充声明起始位置、初始化语句结束位置、词法结束行和绑定序号。从 [VarDef::declaration 与 Node::Origin()](../../src/ast.h) 取原始范围，缺失的 `end` 不作推断。构建、文件、特化实例、声明位置和序号共同确定声明，报告中用短标识 `binding` 引用。旧映射缺少证明时保守降级。
 - 可读取已核对的值参数。简单局部量还需证明初始化已执行，例如在同一调用中从单一赋值语句跨到紧邻的返回行。声明当行、多行初始化未结束、多个声明同一行、循环重入、上层帧等待返回均不能单靠行号判定。无法确定时返回 `unknown` 和原因。缺映射不能推定 `optimized_out`。
 - 只允许 `known` 带值。整数用规范十进制字符串，布尔用 `true` 或 `false` 字符串。其余状态为 `unknown`、`optimized_out`、`out_of_scope` 或 `redacted`，给出受限原因码。未支持的复合值只说明类型不可用。默认不输出内存地址、宿主绝对路径、环境、程序文本或调试器控制台。被允许的标量也可能敏感，调用者应仅请求必要的名字。
 - 每次暂停按请求顺序独立列出观察项。观察项绑定首帧，首帧须是本次暂停的源码帧。仅在同一运行、线程、调用实例和声明都可证明时生成 `changes`。从不可读到可读标 `first_readable`，两次可信且数值不同才标 `changed`。帧号复用、递归或换线程不能证明连续性，保留独立观测并省略差异。缺差异不代表值相同。观察项被隐藏时同步删除对它的差异引用。
+
+#### 已实现的变量判定
+
+[编译器](../../src/codegen_debugmap.h)遍历原始语法树，按声明身份关联本次特化的 C 名和折叠常量。作用域内没有 C 存储的同名声明也参与消歧。私有清单的 `declarations` 使用从 1 开始的行号和字节列，`init_col` 指向初始化语句末尾之后。普通 `.debug.json` 保持版本 1，缺失的证据不从 C 名或地址猜测。
+
+每次暂停重新调用 `DebugArtifacts::Values()` 核对产物。返回的[视图](../../src/debug_values.h)借用本次构建的声明与请求，恢复执行后丢弃。适配器必须核对构建、运行和暂停次序，确认首帧是原生栈顶，不能跳过运行库选取正在等待返回的调用者。只把已解析的槽名、类型、状态和标量文本交给视图，不执行表达式。构建失配时撤回所有暂停，发布前再次核对输入与输出。
+
+`Read` 只接受值参数和函数最外层、单行独占且初始化完成的简单局部量。即使原生记录有值，声明当行也返回 `declaration_line`。同一行有多个候选声明时返回 `ambiguous_binding`。缺少可证明的初始化边界、循环内声明和不支持的类型分别保留原因。`Compare` 还要求相邻两次暂停具有独立的同一调用凭据、相同线程与完整一致的调用者栈，拒绝递归。只有从声明行走到紧邻下一行首次读到值时才标 `first_readable`。两次值都可读且不同时标 `changed`。缺失调用凭据时仍可独立读取两次观测。
 
 ### 调试器与暂停事件
 
@@ -192,7 +200,7 @@ macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [
 
 被调程序的 I/O、调试器协议、调试日志和最终 JSON 分开。对 [GDB 的被调进程](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Input_002fOutput.html)使用单独的通道，验证不会误读形似协议的输出。保留测试的标准输入 EOF，记录终端造成的行为差异。无法隔离时在启动前失败。`--offline` 只限制依赖解析，调试会在宿主上执行真实代码。
 
-以异步读写持续排空，按单条 1 MiB、待处理消息合计 4 MiB 限制协议内存，先检查长度再分配。过大帧或积压失控返回 `protocol_error` 并回收。最终标准输出仅含一份最多 16384 字节的 UTF-8 JSON，含末尾换行。每停最多 8 帧和 16 个观察项。首先删去较深帧，再删去差异，最后按完整观察项删减，记录 `truncated` 与 `omitted` 数目。删减时一并移除失去引用目标的差异。首帧或请求仍放不下时，撤回快照，返回 `report_limit` 简报，保留程序状态、清理结果和省略计数。限额只约束报告，程序输出量不得改变命中判定。缺失、破损的 JSON 或写出失败一律当作结果不可用。
+以异步读写持续排空，按单条 1 MiB、待处理消息合计 4 MiB 限制协议内存，先检查长度再分配。过大帧或积压失控返回 `protocol_error` 并回收。最终标准输出仅含一份最多 16384 字节的 UTF-8 JSON，含末尾换行。每停最多 8 帧和 16 个观察项。先删较深帧。一旦裁剪就撤回全部差异，避免调用者栈残缺造成误读。仍超限时按完整观察项删减，记录 `truncated` 与 `omitted` 数目。首帧或请求仍放不下时，撤回快照，返回 `report_limit` 简报，保留程序状态、清理结果和省略计数。限额只约束报告，程序输出量不得改变命中判定。缺失、破损的 JSON 或写出失败一律当作结果不可用。
 
 同一预算覆盖预检、等待锁、编译链接、调试器握手、暂停和后续执行，输出不断时也检查截止时间。超时或取消先请求终止被调程序，再终止调试器并回收本次创建的资源。另留最多 2000 毫秒清理预算，独立记录总耗时。沿用[受管进程](sunbit-dev.md#嵌套受管进程)的归属检查，针对另建进程组的被调程序验证清理。只结束己方拥有的进程。超限或证据缺失必须标记 `unconfirmed`，不得假报成功。主动脱离、宿主被强杀和内核阻塞不提供同步清理保证。
 
@@ -248,6 +256,10 @@ python3 -B test/project_test_cli.py --exe build/bit
 
 运行 `python3 -B test/debug_artifacts.py --exe build/bit`，核对私有清单、实际文件和构建标识。用例会先运行一次普通测试，留下已知可运行的程序，再检查调试构建是否误用它。各平台的符号验证和故障模拟见[测试指南](../testing.md#verify-native-debug-artifacts)。
 
+### 复验变量判定
+
+运行 `python3 -B test/debug_values.py --exe build/bit`。用三个真实构建的清单重放暂停，检查本例的 6、7 和 48、分支遮蔽、类型边界、调用切换及栈裁剪。原生调试器能否在这些位置停住并提供相应的槽，由适配器另验。
+
 ### 如何评价 AI 收益
 
 先用已指定断点和预期的夹具验证工具正确性。另设盲测，至少包含同一断言下的算式错误和上游输入错误、看日志即可解决的编译失败、仅在原配置出现的故障、无故障对照。只给模型相同的源码版本、失败报告和必要诊断，不提供正确断点、变量、答案或补丁。
@@ -257,6 +269,9 @@ python3 -B test/project_test_cli.py --exe build/bit
 首版不含条件筛选、第 N 次命中、数组预览、常驻会话、MCP、Windows 调试后端或 JIT 交互断点。是否扩展取决于盲测中实际缺少的证据。当前已有的手工实验不能证明 AI 修复率提升。
 
 ## 参考与取舍
+
+- [LLVM 20.1.0 源码调试](https://releases.llvm.org/20.1.0/docs/SourceLevelDebugging.html)与[赋值跟踪](https://releases.llvm.org/20.1.0/docs/AssignmentTracking.html)区分变量位置和赋值。[Delve 1.24.2](https://github.com/go-delve/delve/blob/v1.24.2/service/dap/server.go)会标记被遮蔽的局部量。Sunbit 在生成 C 前保留声明身份，无法选定唯一绑定时不展示值，无需引入 LLVM 或 Delve 依赖。
+- [CC 2024 对调试信息覆盖率的研究](https://arxiv.org/abs/2402.04811)和 [PLDI 2025 对控制流与调试信息一致性的研究](https://doi.org/10.1145/3729267)提供了两种核对角度。这里分别测试缺少值与给出错误值的情形，用未赋值的 C 槽和循环重入验证拒绝规则。
 
 - [Go 1.24 的路径处理说明](https://go.dev/blog/osroot)与 [CPython 3.13.3 的目录移除实现](https://github.com/python/cpython/blob/v3.13.3/Lib/shutil.py)分别说明链接与上级目录的语义、打开目录后核对身份的办法。用符号链接改指同内容文件和替换私有目录复验。Windows 符号流布局见 [LLVM DBI](https://llvm.org/docs/PDB/DbiStream.html)。
 

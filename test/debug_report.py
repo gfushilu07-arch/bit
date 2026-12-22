@@ -134,7 +134,8 @@ class Reports(unittest.TestCase):
         flags = OPTIONS + ["--next", "1"]
         deep = self.report("deep", 0, flags)
         self.assertEqual([len(s["frames"]) for s in deep["stops"]], [8, 8])
-        self.assertEqual(deep["omitted"], dict(frames=4, variables=0, changes=0))
+        self.assertEqual(deep["omitted"], dict(frames=4, variables=0, changes=1))
+        self.assertFalse(deep.get("changes"))
         base = self.invoke("pad", flags, stdout=subprocess.PIPE)
         pad = 16384 - len(base.stdout)
         exact = self.invoke("pad", flags, pad, stdout=subprocess.PIPE)

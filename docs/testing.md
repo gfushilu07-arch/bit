@@ -15,6 +15,7 @@
   - [Verify native source debugging](#verify-native-source-debugging)
   - [Verify the internal debug report](#verify-the-internal-debug-report)
   - [Verify native debug artifacts](#verify-native-debug-artifacts)
+  - [Replay source variables](#replay-source-variables)
 - [Fixture layout](#fixture-layout)
 - [Configurations and backends](#configurations-and-backends)
 - [Expected output and diagnostics](#expected-output-and-diagnostics)
@@ -657,6 +658,23 @@ a dependency during linking. Linux needs `strip`. Windows verifies the linked
 MSVC PDB and rejects changes after handoff. See the
 [build identity rules](design/sunbit-ai-debugging.md#只启动本次构建) and
 [the live debugger checks](#verify-native-source-debugging) for the limits of this test.
+
+### Replay source variables
+
+Use the same checkout, C++20 compiler and Python environment as for the
+[internal report](#verify-the-internal-debug-report).
+
+```sh
+python3 -B test/debug_values.py --exe build/bit
+```
+
+The test builds three native test programs and compares their private
+declarations with the version 1 source maps. A C++ fixture replays recorded
+frames through the production value reader and report writer. It checks
+initialization, shadowing, 64-bit limits, unsupported types, stale builds,
+call identity and stack truncation. The compiler supplies the declarations.
+The fixture supplies the native values and invocation identities. This
+check does not start a debugger or evaluate expressions.
 
 ### Replay the HTTP clients
 

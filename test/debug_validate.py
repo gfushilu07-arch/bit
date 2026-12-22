@@ -89,8 +89,11 @@ def observations(report, omitted):
     if not stops:
         return
 
-    if missing or omitted.get("changes"):
+    if missing:
         require(all(len(s["frames"]) == 1 for s in stops), "deeper frames must be omitted first")
+    if omitted.get("changes"):
+        require(not changes and (omitted["frames"] or all(len(s["frames"]) == 1 for s in stops)),
+                "changes dropped before trimming callers")
     first = stops[0]
     for key in ("path", "line"):
         require(report["resolved"][key] == first["frames"][0][key], "breakpoint mismatch")
@@ -111,8 +114,8 @@ def observations(report, omitted):
         require((len(first["frames"]) + len(second["frames"]) + omitted.get("frames", 0)) % 2 == 0,
                 "different original caller depths")
     if changes:
-        require(not missing, "changes retained after dropping variables")
-        # The byte budget may have removed a caller on only one side.
+        require(not omitted, "changes retained in a truncated report")
+    if changes or omitted.get("changes"):
         a, b = first["frames"], second["frames"]
         require(abs(len(a) - len(b)) <= min(omitted.get("frames", 0), 1), "different stack depth")
         require(all(x == y for x, y in zip(a[1:], b[1:])), "change across callers")

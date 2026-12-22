@@ -267,6 +267,8 @@ inline void CodeGen::MergeSpecs() {
         for (auto u : cands)
             if (!keep(u)) gone.insert(spectexts[u].names.begin(), spectexts[u].names.end());
         erase_if(mapfns, [&](auto &f) { return gone.count(f.first) > 0; });
+        if (debug_functions)
+            erase_if(*debug_functions, [&](auto &f) { return gone.count(f.c) > 0; });
     }
 }
 
