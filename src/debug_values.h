@@ -124,14 +124,19 @@ private:
             v.reason = "declaration_line";
             return v;
         }
+        // Folding removes storage even while a multi-line initializer is
+        // still being evaluated. It cannot prove that initialization ended.
+        if (!d.param && (d.init_line < d.line || d.init_col <= 0 || line <= d.init_line)) {
+            v.reason = "unproven_init";
+            return v;
+        }
         if (d.folded) {
             v.state = v.reason = "optimized_out";
             return v;
         }
         // The compiler proves domination only for value arguments and
         // simple declarations directly in the function's outer block.
-        if (!d.straight || d.loop || d.init_line != d.line || d.init_col <= d.col ||
-            (!d.param && line <= d.init_line)) {
+        if (!d.straight || d.loop || d.init_line != d.line || d.init_col <= d.col) {
             v.reason = "unproven_init";
             return v;
         }
@@ -177,8 +182,7 @@ public:
             !a.complete_stack || !b.complete_stack || a.frames.size() > DebugFrameLimit ||
             a.frames.front().line == b.frames.front().line ||
             !equal(a.frames.begin() + 1, a.frames.end(), b.frames.begin() + 1, b.frames.end())) return {};
-        for (size_t i = 1; i < a.frames.size(); ++i)
-            if (a.frames[i].function == fn->name && a.frames[i].path == fn->file) return {};
+        if (debug_detail::Recursive(a.frames)) return {};
 
         vector<DebugChange> changes;
         auto before = Read(a), after = Read(b);

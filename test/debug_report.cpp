@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
         stop.reason = i ? "step" : "breakpoint";
         stop.frames.push_back({"area", q.location.path, i ? nextline : q.location.line});
         if (mode == "deep")
-            for (int j = 0; j < 9; ++j) stop.frames.push_back({"caller", q.test, j + 1});
+            for (int j = 0; j < 9; ++j) stop.frames.push_back({cat("caller", j), q.test, j + 1});
         for (size_t j = 0; j < q.watch.size(); ++j) {
             DebugVariable v {q.watch[j], cat("v", j + 1), "i64", "known", "", j == 0 ? "6" : "7"};
             if (j == 2) {
@@ -109,6 +109,12 @@ int main(int argc, char **argv) {
         }
     } else if (mode == "ambiguous") {
         r.stops[0].variables[2].reason = "ambiguous_binding";
+    } else if (mode == "policy-change") {
+        r.stops[0].variables[2] = {"a", "v3", "i64", "redacted", "policy", {}};
+    } else if (mode == "skipped-init") {
+        r.stops[1].frames.front().line++;
+    } else if (mode == "recursive-change") {
+        for (auto &stop : r.stops) stop.frames.push_back({"area", q.location.path, 7});
     } else if (mode == "wrong-caller") {
         r.stops[0].frames.push_back({"main", q.test, 6});
         r.stops[1].frames.push_back({"other", q.test, 6});

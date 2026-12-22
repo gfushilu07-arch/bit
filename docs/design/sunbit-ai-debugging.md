@@ -190,6 +190,8 @@ fn main() { triple(7); }
 
 `Read` 只接受值参数和函数最外层、单行独占且初始化完成的简单局部量。即使原生记录有值，声明当行也返回 `declaration_line`。同一行有多个候选声明时返回 `ambiguous_binding`。缺少可证明的初始化边界、循环内声明和不支持的类型分别保留原因。`Compare` 还要求相邻两次暂停具有独立的同一调用凭据、相同线程与完整一致的调用者栈，拒绝递归。只有从声明行走到紧邻下一行首次读到值时才标 `first_readable`。两次值都可读且不同时标 `changed`。缺失调用凭据时仍可独立读取两次观测。
 
+复审后，生成方和报告校验器都检查整条调用者栈。任意两帧来自同文件同函数时，按可能递归处理。隐藏、无法取得和类型不明都不能作为首次可读的起点。多行常量在初始化最后一行仍为 `unproven_init`，之后才可标记为 `optimized_out`。
+
 ### 调试器与暂停事件
 
 macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [GDB/MI2](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI.html)。适配器负责协议编解码、命令关联与能力探测，公共层决定来源、变量、预算和最终报告。启动前检查本地能力，关闭项目脚本、自动加载和可执行求值。无法满足限制时返回 `unsupported_backend`。不附加外部进程。
@@ -208,7 +210,7 @@ macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [
 
 #### 已实现的双向会话
 
-[DebugSession](../../src/process.h) 由一个适配器持有，接收本次构建的绝对截止时间和取消标记。[进程层](../../src/debug_session.inc)只拆分带 `Content-Length` 的消息或以 LF、CRLF 结束的记录。后台读线程轮流排空调试器标准输出、调试器错误流和程序输出。只有第一路进入协议队列，另外两路仅计字节。写入端在管道满时仍能响应取消。单条载荷最多 1 MiB，待处理载荷最多 4 MiB、65536 条。EOF 前到达的完整回复仍可读，发现 EOF 后拒绝发送新命令或启动程序。
+[DebugSession](../../src/process.h) 由一个适配器持有，接收本次构建的绝对截止时间和取消标记。[进程层](../../src/debug_session.inc)只拆分带 `Content-Length` 的消息或以 LF、CRLF 结束的记录。后台读线程轮流排空调试器标准输出、调试器错误流和程序输出。只有第一路进入协议队列，另外两路仅计字节。写入端在管道满时仍能响应取消。单条载荷最多 1 MiB，待处理载荷最多 4 MiB、65536 条。EOF 前到达的完整回复仍可读，发现 EOF 后拒绝发送新命令或启动程序。调试器已经退出而子进程仍持有写端时，先读完缓冲区里的回复，后续读取报协议错误。资源回收依旧要求管道真正关闭。按 [DAP 传输约定](https://microsoft.github.io/debug-adapter-protocol/overview)合并分片后再验证 UTF-8，收发两端均拒绝未转义的 NUL，程序输出不进入此检查。
 
 `StartProgram` 只管理本次直接启动的独立程序，标准输入为 EOF。POSIX 以守护子进程保留进程组，Windows 以 Job Object 管理进程树。`Finish()` 先终止程序组，再终止调试器组，等待退出并排空管道，共用 2000 毫秒。调用者要检查它的返回值及收尾后的 `ProtocolError()`，避免忽略最后一条有效回复之后的坏帧。继承写端仍未关闭、归属或回收未确认时禁止成功。主动脱离进程组且关闭全部继承管道的进程无法靠此机制追踪。
 

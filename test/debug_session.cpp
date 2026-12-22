@@ -51,7 +51,13 @@ static int Exercise(string python, string script, string mode, int budget) {
             s.Send(string(limit + (mode == "oversend"), 'x'));
         } else {
             if (s.Receive() != "ready") return 4;
-            if (mode.starts_with("closed-")) {
+            if (mode == "invalid-utf8" || mode == "raw-nul") {
+                s.Receive();
+            } else if (mode == "invalid-send") {
+                s.Send("\xFF");
+            } else if (mode == "unicode") {
+                if (s.Receive() != "\xe8\xb0\x83\xe8\xaf\x95") return 10;
+            } else if (mode.starts_with("closed-")) {
                 while (!filesystem::exists("sent") && Millis(start) < budget) this_thread::sleep_for(5ms);
                 this_thread::sleep_for(100ms);
                 if (mode == "closed-send") s.Send("ack");

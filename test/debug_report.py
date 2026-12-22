@@ -158,7 +158,8 @@ class Reports(unittest.TestCase):
         self.report("cross", 0, OPTIONS + ["--next", "1"])
         for mode in ("reuse", "false-value", "wrong-line", "same-line", "wrong-stop", "lost-binding", "stolen-thread", "bad-range",
                      "wrong-state", "wrong-name", "wrong-count", "unknown-exit", "bad-text",
-                     "ambiguous", "wrong-caller", "host-path", "direct"):
+                     "ambiguous", "wrong-caller", "host-path", "direct",
+                     "policy-change", "skipped-init", "recursive-change"):
             with self.subTest(mode=mode):
                 r = self.invoke(mode, OPTIONS + ["--next", "1"], stdout=subprocess.PIPE)
                 self.assertEqual((r.returncode, r.stdout), (1, b""), r)

@@ -87,8 +87,9 @@ struct SessionPipe {
         }
         if (GetLastError() != ERROR_BROKEN_PIPE) return -1;
 #else
-        auto n = read(parent, buf, capacity);
-        if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+        ssize_t n;
+        do { n = read(parent, buf, capacity); } while (n < 0 && errno == EINTR);
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
         if (n) return (int)n;
 #endif
         eof = true;
@@ -203,6 +204,19 @@ struct SessionChild {
 };
 
 constexpr size_t MaxFrame = 1024 * 1024, MaxPending = 4 * MaxFrame;
+
+// DAP carries UTF-8 JSON. Check whole payloads, since a code point may
+// span several reads. A raw NUL must be escaped by the JSON producer.
+static bool DapText(string_view bytes) {
+    for (size_t i = 0; i < bytes.size();) {
+        if (!bytes[i]) return false;
+        if ((uint8_t)bytes[i] < 0x80) { ++i; continue; }
+        auto c = Utf8CharAt(bytes.data() + i, bytes.data() + bytes.size());
+        if (c.empty()) return false;
+        i += c.size();
+    }
+    return true;
+}
 } // namespace session_detail
 
 // Build helpers use a single merged output pipe. Keep draining an oversized
@@ -339,7 +353,10 @@ struct DebugSession::State {
                 bytes.remove_prefix(1);
                 if (cr) partial.pop_back();
                 if (partial.empty() || partial.find('\r') != string::npos) return false;
-            } else if (partial.size() != length) break;
+            } else {
+                if (partial.size() != length) break;
+                if (!session_detail::DapText(partial)) return false;
+            }
             if (queue.size() >= 65536) return false;
             pending += partial.size();
             queue.push_back(std::move(partial));
@@ -351,16 +368,20 @@ struct DebugSession::State {
 
     // A single reader services all three streams fairly, including while
     // the adapter is interpreting an event or blocked on a long send.
-    int Drain() {
+    int Drain(bool exited = false) {
         char buffer[32768];
         int a = protocol.Read(buffer, sizeof buffer);
+        if (a > 0 && closed) failed = true; // A surviving writer is not the backend.
         if (a > 0 && !failed) {
             lock_guard guard(lock);
             try {
                 if (!Feed(string_view(buffer, (size_t)a))) failed = true;
             } catch (...) { failed = true; }
         }
-        if (protocol.eof && !closed) {
+        // A backend may exit with a final reply still buffered and a
+        // descendant holding stdout open. Exhaust that reply first, then
+        // stop waiting for new events. Finish still requires real EOF.
+        if ((protocol.eof || (exited && !a)) && !closed) {
             lock_guard guard(lock);
             if (length || !partial.empty()) failed = true;
             closed = true;
@@ -375,7 +396,7 @@ struct DebugSession::State {
     void ReadLoop() {
         try {
             while (!stop && !cancel && SessionClock::now() < deadline) {
-                int n = Drain();
+                int n = Drain(!closed && debugger.Exited());
                 if (n < 0) { failed = true; break; }
                 if (!n) WaitForRetry(deadline);
             }
@@ -386,10 +407,11 @@ struct DebugSession::State {
         if (cleaned) return *cleaned;
         auto end = SessionClock::now() + chrono::seconds(2);
         bool started = debugger.active;
-        bool ok = program.Stop(end);
-        if (!debugger.Stop(end)) ok = false;
+        // Join before closing the process handle polled by ReadLoop.
         stop = true;
         if (reader.joinable()) reader.join();
+        bool ok = program.Stop(end);
+        if (!debugger.Stop(end)) ok = false;
         input.Reset();
         if (started) {
             auto drained = [&] { return protocol.eof && log.eof && (!program_ready || output.eof); };
@@ -431,7 +453,8 @@ void DebugSession::StartProgram(const vector<string> &program, const string &cwd
 void DebugSession::Send(const string &payload) {
     state->CheckWritable();
     if (payload.empty() || payload.size() > MaxFrame ||
-        (state->lines && payload.find_first_of("\r\n") != string::npos)) throw Failure{"protocol_error"};
+        (state->lines ? payload.find_first_of("\r\n") != string::npos : !session_detail::DapText(payload)))
+        throw Failure{"protocol_error"};
     auto frame = state->lines ? payload + "\n" : cat("Content-Length: ", payload.size(), "\r\n\r\n", payload);
     string_view remaining(frame);
     while (!remaining.empty()) {

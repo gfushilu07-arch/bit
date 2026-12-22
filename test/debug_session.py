@@ -162,7 +162,23 @@ def worker(role, mode):
         subprocess.Popen([sys.executable, "-B", __file__, "escaped", mode],
                          stdout=subprocess.DEVNULL, start_new_session=True)
         wait_for("escaped")
-    if mode in ("closed-send", "closed-launch", "closed-read"):
+    if mode in ("inherited", "closed-inherited"):
+        # The direct backend exits. Its child keeps the output pipe open
+        # without answering. Waiting for pipe EOF alone would time out.
+        subprocess.Popen([sys.executable, "-B", "-c", "import time; time.sleep(8)"])
+        if mode == "closed-inherited":
+            send(frame(b"ready") + frame(b"last"))
+            Path("sent").touch()
+        return
+    if mode in ("invalid-utf8", "raw-nul"):
+        invalid = b"\xed\xa0\x80" if mode == "invalid-utf8" else b"\x00"
+        send(frame(b"ready") + frame(b'{"s":"' + invalid + b'"}'))
+    elif mode == "unicode":
+        data = frame("调试".encode())
+        send(frame(b"ready") + data[:-2])
+        time.sleep(.02)
+        send(data[-2:])
+    elif mode in ("closed-send", "closed-launch", "closed-read"):
         send(frame(b"ready") + frame(b"last"))
         os.close(out.fileno())
         Path("sent").touch()
@@ -253,11 +269,12 @@ def check(probe, work):
             require(report["program"] >= len(NOISE) * 2 and report["log"] >= len(NOISE), (mode, report))
         return cwd
 
-    for mode in ("roundtrip", "lines", "limit", "closed-read"):
+    for mode in ("roundtrip", "lines", "limit", "closed-read", "closed-inherited", "unicode"):
         run(mode)
     for mode in ("bad", "large", "huge", "line-large", "backlog", "oversend", "eof", "trailing",
-                 "closed-send", "closed-launch"):
+                 "closed-send", "closed-launch", "invalid-utf8", "raw-nul", "invalid-send"):
         run(mode, "protocol_error")
+    run("inherited", "protocol_error", 2000)
     run("missing", "launch_failed")
     run("expired", "timeout", 50)
     for mode in ("partial", "silent", "blocked", "continue", "flood"):

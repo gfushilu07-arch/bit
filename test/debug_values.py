@@ -44,7 +44,9 @@ BINDINGS = """fn sample(w: i64, low: i64, high: u64, flag: bool, text: string) {
         let repeated = w + i;
         print(repeated);
     }
-    print(folded, multi, low, high, flag, text);
+    let split = 6 *
+        7;
+    print(folded, multi, low, high, flag, text, split);
 }
 fn main() { sample(7, -1, 0, true, "private"); }
 """
@@ -127,10 +129,12 @@ def area_checks(probe, data):
                    dict(frames=[after["frames"][0], dict(after["frames"][1], line=8)])):
         result = replay(probe, data, "a", before, dict(after, **change), wire=False)
         require(not result.get("changes") and variables(result, 1)["a"] == "48", result)
-    for callers in ([before["frames"][0]], [before["frames"][1]] * 8):
+    caller = before["frames"][1]
+    for callers in ([before["frames"][0]], [caller, dict(caller, line=7)],
+                    [dict(caller, function=f"outer{i}") for i in range(8)]):
         result = replay(probe, data, "a", *[dict(p, frames=[p["frames"][0], *callers])
                                             for p in (before, after)])
-        require(not result.get("changes"), result)
+        require(not result.get("changes") and variables(result, 1) == {"a": "48"}, result)
     for incomplete in (dict(after, top=False), dict(after, build="older"), dict(after, c="different"), dict(after, frames=[
             dict(after["frames"][0], path="other.goose")])):
         result = replay(probe, data, "a", incomplete, wire=False)
@@ -186,10 +190,12 @@ def scalar_checks(probe, data):
         p = pause(data, fn, 7, dict(low=low, high=high, flag="2"))
         result = replay(probe, data, "low,high,flag", p)
         require(set(variables(result).values()) == {"unavailable"}, result)
-    for name, line in (("multi", 4), ("repeated", 10)):
+    for name, line in (("multi", 4), ("repeated", 10), ("split", 13)):
         p = pause(data, fn, line, values)
         result = replay(probe, data, name, p)
         require(variables(result)[name] == "unproven_init", result)
+    result = replay(probe, data, "split", pause(data, fn, 14, {}))
+    require(variables(result)["split"] == "optimized_out", result)
 
 
 def check(bit, work):

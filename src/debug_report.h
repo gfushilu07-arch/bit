@@ -210,6 +210,13 @@ inline bool Variable(const DebugVariable &v) {
     return n >= -limit && n < limit;
 }
 
+inline bool Recursive(const vector<DebugFrame> &frames) {
+    set<pair<string_view, string_view>> seen;
+    for (const auto &f : frames)
+        if (!seen.emplace(f.path, f.function).second) return true;
+    return false;
+}
+
 inline bool Stops(const DebugReport &r) {
     if (r.stops.empty()) return r.changes.empty();
     if (!r.request || !r.resolved || r.build_id.empty() || r.adapter.empty() ||
@@ -251,7 +258,7 @@ inline bool Stops(const DebugReport &r) {
     // The producer must prove call identity. Reject contradictory evidence
     // before any callers can disappear under the frame or byte limits.
     const auto &frames = r.stops[1].frames;
-    if (top.function != frames.front().function || top.path != frames.front().path ||
+    if (Recursive(frames) || top.function != frames.front().function || top.path != frames.front().path ||
         !equal(first.frames.begin() + 1, first.frames.end(), frames.begin() + 1, frames.end()))
         return false;
     set<string_view> seen;
@@ -259,8 +266,12 @@ inline bool Stops(const DebugReport &r) {
         auto before = bindings[0].find(c.binding), after = bindings[1].find(c.binding);
         if (before == bindings[0].end() || after == bindings[1].end() ||
             !seen.insert(c.binding).second || !after->second->value) return false;
-        auto &old = before->second->value;
-        if (c.kind != (old ? "changed" : "first_readable") || old == after->second->value) return false;
+        const auto &old = *before->second;
+        if (old.type != after->second->type) return false;
+        if (old.value) {
+            if (c.kind != "changed" || old.value == after->second->value) return false;
+        } else if (c.kind != "first_readable" || old.reason != "declaration_line" ||
+                   frames.front().line - top.line != 1) return false;
     }
     return true;
 }

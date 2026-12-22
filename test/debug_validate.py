@@ -115,6 +115,8 @@ def observations(report, omitted):
                 "different original caller depths")
     if changes:
         require(not omitted, "changes retained in a truncated report")
+        frames = first["frames"]
+        require(len({(f["path"], f["function"]) for f in frames}) == len(frames), "recursive stack")
     if changes or omitted.get("changes"):
         a, b = first["frames"], second["frames"]
         require(abs(len(a) - len(b)) <= min(omitted.get("frames", 0), 1), "different stack depth")
@@ -129,8 +131,10 @@ def observations(report, omitted):
         require(key in before and key in after, "dangling change")
         old, new = before[key], after[key]
         require(new["state"] == "known", "unreadable change")
+        require(old.get("type") == new["type"], "change without matching types")
         if change["kind"] == "first_readable":
-            require(old["state"] != "known", "already readable")
+            require(old.get("reason") == "declaration_line" and
+                    second["frames"][0]["line"] == first["frames"][0]["line"] + 1, "unproven initialization")
         else:
             require(old["state"] == "known" and old["value"] != new["value"], "unproven difference")
 
@@ -197,6 +201,9 @@ class DebugValidationTest(unittest.TestCase):
             lambda r: r["stops"][1]["frames"][1].update(function="main\n"),
             lambda r: r["stops"][1]["frames"][1].update(function="other"),
             lambda r: r["stops"][0]["variables"][2].update(reason="ambiguous_binding"),
+            lambda r: r["stops"][0]["variables"][2].update(state="redacted", reason="policy"),
+            lambda r: r["stops"][1]["frames"][0].update(line=4),
+            lambda r: [s["frames"].append(dict(s["frames"][0], line=7)) for s in r["stops"]],
             lambda r: r["stops"][0]["frames"][1].update(function="/tmp/main"),
             lambda r: r["program"].update(exit_code=2**31),
             lambda r: r["program"].update(exit_code=-(2**31)-1),
