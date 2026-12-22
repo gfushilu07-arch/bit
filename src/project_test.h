@@ -3,10 +3,6 @@
 
 namespace goose {
 
-inline bool ProjectTestName(string_view name) {
-    return name.ends_with("_test.goose") && name.find_first_of("/\\") == string_view::npos;
-}
-
 inline string ProjectTestDisplay(string path) {
     if (none_of(path.begin(), path.end(), [](unsigned char c) { return c < 32 || c == 127; }))
         return path;

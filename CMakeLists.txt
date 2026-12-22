@@ -22,6 +22,7 @@ add_executable(goose
     src/progress.h
     src/buildfile.h
     src/project.h
+    src/project_names.h
     src/project_deps.h
     src/project_discovery.h
     src/project_doc.h

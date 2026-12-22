@@ -13,6 +13,7 @@
   - [Rehearse one local build](#rehearse-one-local-build)
   - [Replay edit and build measurements](#replay-edit-and-build-measurements)
   - [Verify native source debugging](#verify-native-source-debugging)
+  - [Verify the internal debug report](#verify-the-internal-debug-report)
 - [Fixture layout](#fixture-layout)
 - [Configurations and backends](#configurations-and-backends)
 - [Expected output and diagnostics](#expected-output-and-diagnostics)
@@ -606,6 +607,25 @@ reuse across modes and an unchanged lock. To [measure warm builds and
 symbol sizes](../bench/edit_build/debug/README.md), append
 `--measure build/debug-new.json` with a new output path. On Linux this
 also requires GNU `size`. CI runs the functional checks without timing.
+
+### Verify the internal debug report
+
+From the repository root, use a C++20 compiler, a matching `bit` and a
+Python 3.10+ environment with the test-only schema validator.
+
+```sh
+python3 -m pip install 'jsonschema>=4.18,<5'
+python3 -B test/debug_report.py --exe build/bit
+```
+
+On Windows pass `--exe build/Release/bit.exe` for a Release build.
+The test compiles a temporary C++ fixture and feeds it simulated stops.
+It checks the [format 1 example](design/sunbit-ai-debugging.md), exit codes,
+UTF-8 byte budget, omitted records and rejection of inconsistent evidence.
+It also runs four different native failures through `bit test`, compares
+their identical format 2 output, then verifies the repaired test in both
+formats. The fixture needs no debugger. Use the live checks above to
+verify actual stops. The driver does not expose `bit debug` yet.
 
 ### Replay the HTTP clients
 

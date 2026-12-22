@@ -4,7 +4,7 @@
 
 建议从一个失败测试开始。让 AI 指出想验证的源码位置和变量，工具在本机完成启动、命中断点、单步和回收，返回一份能与源码逐项核对的结果。开发者可以按记录的构建选项和源码位置用 LLDB 或 GDB 复查。AI 修改代码后，仍由原来失败的命令判断修复是否有效。
 
-当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。本文中的 `bit debug` 和返回格式均为提案。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，下面的失败测试仍用现有工具手工串联。
+当前可用的是 [`bit build -g` 和原生调试器](../debugger.md)、[`bit test` 的文件选择与 JSON 报告](../packages.md#reading-a-json-test-report)。[SUNB-138](https://multica.ai/sunbit/issues/01a2988e-5fde-7e6b-9b30-6806e5f297aa) 已实现[内部请求和格式 1 报告](../../src/debug_report.h)。`bit debug` 尚未开放。[原生调试基线](../../bench/edit_build/debug/README.md)已自动验证固定样例的实停和单步，下面的失败测试仍用现有工具手工串联。
 
 **首版决策**　一个请求选择一个测试、一个精确断点和最多一次单步。返回值只说明这次运行看到的事实。先读[观测与退出判定](#调用方如何判读)，再看[接口边界](#首版请求边界)和[复验方法](#怎样复验)。实施依赖及进度见 [SUNB-137](https://multica.ai/sunbit/issues/01a2987f-b057-73b6-b8ca-95ee5aed3bae) 的子任务。
 
@@ -33,7 +33,7 @@ bit debug --test tests/area_test.goose --break tests/area_test.goose:2 \
   --watch w,h,a --next 1 --timeout-ms 10000 --locked --offline --json=1
 ```
 
-下面是[格式 1 草案](sunbit-debug-v1.schema.json)的示例。数值来自 macOS 手工实验。标识和耗时为示意值，协议内容按拟议的归一化规则展示。
+下面是[内部格式 1](sunbit-debug-v1.schema.json)的示例。数值来自 macOS 手工实验。标识和耗时为示意值。
 
 ```json
 {
@@ -142,6 +142,8 @@ fn main() { triple(7); }
 
 ## 架构与可信边界
 
+[请求解析器](../../src/debug_report.h)与 [`bit test` 共用测试文件名和词法规则](../../src/project_names.h)。它检查参数拼写、范围和相对路径结构。测试是否存在、源码行是否属于本次构建、变量是否已初始化，需要分别由测试发现、构建清单和暂停事件证明。内部用例提供模拟记录，不会根据请求自动认定断点命中。
+
 ### 只启动本次构建
 
 1. 驱动在工程检查前建立单调时钟截止时间。复用[工程测试驱动](../../src/project_test.h)的应用检查、测试专属依赖、文件发现和锁校验，把测试编译与执行分开。每次请求至多启动一次被调程序。缺少调试器、构建失败或启动前发现输入变化时为零次。禁止先跑一次测试来查路径，禁止切换后端后自动重试。
@@ -176,7 +178,7 @@ macOS 先接 [LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)，Linux 先接 [
 
 ## 调用方如何判读
 
-[JSON Schema 草案](sunbit-debug-v1.schema.json)验证字段形态，跨记录的身份、时序、精度、路径和字节上限还需语义测试。报告有四个独立维度。
+[JSON Schema](sunbit-debug-v1.schema.json)验证字段形态。[读取端](../../test/debug_validate.py)同时核对跨记录的身份、顺序、数值范围、路径、字节上限和进程退出码。绑定不明时不允许带 `binding`。声明变量变化时，两次暂停中可对照的上层调用帧必须一致。即使帧一致，生成方仍须独立证明调用实例相同。报告有四个独立维度。
 
 | 字段 | 判读 |
 | --- | --- |
@@ -211,28 +213,16 @@ bit test --native -g --locked --offline --json=2 tests/area_test.goose
 
 在同一工作目录，用 `lldb -x` 打开刚生成的原生测试程序，依次执行 `b area_test.goose:2`、`run`、`bt`、`frame variable`、`next`、`frame variable`、`continue`。上面的错误版本观察到 48 和退出码 1。改成 `w * h` 后重跑原命令。跨平台断点实验则把正确版本存入 `main.goose`，用 `print(answer);` 替换断言，执行 `bit build -g --locked --offline -o ./demo`。GDB 12.1 可用 `gdb -nx -q --interpreter=mi2 ./demo`，依次发送 `-break-insert main.goose:2`、`-exec-run`、`-stack-list-frames`、`-stack-list-variables --simple-values`、`-exec-next`、再次读变量、`-exec-continue`。每次执行后等待停止事件。
 
-### 检查格式示例
+### 复验内部报告
 
-以下命令从仓库根目录运行，仅需在校验文档的 Python 环境提供 `jsonschema` 4.x。该库不进入编译器或发行包。格式检查不能代替真实调试回归。
+按[测试指南](../testing.md#verify-the-internal-debug-report)准备 C++20 编译器、当前构建的 `bit` 和 Python 测试环境，从仓库根目录运行。测试专用的 `jsonschema` 不进入编译器或发行包。
 
 ```sh
-python3 - <<'PYTHON'
-import json
-from pathlib import Path
-from jsonschema import Draft202012Validator
-
-root = Path("docs/design")
-schema = json.loads((root / "sunbit-debug-v1.schema.json").read_text(encoding="utf-8"))
-Draft202012Validator.check_schema(schema)
-validate = Draft202012Validator(schema)
-doc = (root / "sunbit-ai-debugging.md").read_text(encoding="utf-8")
-report = json.loads(doc.split("```json", 1)[1].split("```", 1)[0])
-validate.validate(report)
-report["stops"][0]["variables"][2]["value"] = "48"
-assert not validate.is_valid(report)
-print("debug report example passed")
-PYTHON
+python3 -B test/debug_report.py --exe build/bit
+python3 -B test/project_test_cli.py --exe build/bit
 ```
+
+第一条命令编译[临时测试入口](../../test/debug_report.cpp)，检查本文示例和判读表，在 16384 字节边界两侧核对报告，再用实际的 `bit test` 重放[四种失败及修复](../../test/debug_legacy.py)。第二条检查原有测试命令。调试器实停另见[原生调试检查](../testing.md#verify-native-source-debugging)。
 
 ### 如何评价 AI 收益
 
@@ -245,6 +235,7 @@ PYTHON
 ## 参考与取舍
 
 - 格式验证采用 [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/json-schema-validation)，保留原有工程测试报告格式。
+- [DAP 的会话终止和进程退出事件](https://github.com/microsoft/debug-adapter-protocol/blob/221bcb97ed3202abae2056dbc241e08ed02cb5c4/debugAdapterProtocol.json#L263-L310)与 [GDB/MI 的异步停止原因](https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Async-Records.html)都要求区分会话结束、暂停和程序退出。用 GDB 12.1 的额外断点和只收到 DAP `terminated` 的模拟记录检查误判。
 - [仓库已有调研](debugging.md)和 [goose-debugger e0f9c909](https://github.com/SorinS/goose-debugger/tree/e0f9c909fd8e7692d6a3ffd57c7f97faef35ad85)把原生执行与源级名称还原分开。历史文档中的候选方案和补丁以当前 Sunbit 实现为准。
 - [DAP 协议概览](https://microsoft.github.io/debug-adapter-protocol/overview)说明设置断点、暂停后取栈及按需展开。[Microsoft DebugMCP 2.4.4](https://github.com/microsoft/DebugMCP/tree/d0b4a334a6a3d8d600c5aa75ec60d9de272af3c4)展示了把调试器暴露给智能体的两种入口。Sunbit 先做可以在终端和 CI 中复验的单次请求，MCP 可在确有多轮需求时复用它，避免第二套调试逻辑。
 - [debug-gym 论文](https://arxiv.org/abs/2503.21557)与[作者博客](https://www.microsoft.com/en-us/research/blog/debug-gym-an-environment-for-ai-coding-tools-to-learn-how-to-debug-code-like-programmers/)讨论智能体主动收集运行时信息。[Debug2Fix，2026 年 2 月](https://www.microsoft.com/en-us/research/publication/debug2fix-debug2fix-supercharging-coding-agents-with-interactive-debugging-capabilities/)在 Java 和 Python 上研究了交互调试。这里借用其按问题选择证据的做法，Sunbit 的收益需要单独测量。
