@@ -18,6 +18,12 @@ historical examples still use the name `goose`.
 
 ## Library and tools
 
+* [Install and select toolchains](toolchains.md) with the optional Python launcher.
+  Pin a project, switch defaults and roll back an update.
+* [Write a log filter](trials/logfilter/README.md) with a local library,
+  reproduce a failing test and transfer the program to another machine.
+* [Package native applications](app-package.md) with the files they need,
+  including a working SQLite and HTTPS example.
 * [Standard library](stdlib.md) covers the modules shipped with bit. The
   current inventory has 28 public modules and one internal module. Use
   `bit version` to identify your toolchain and `bit doc --std file` to
@@ -40,6 +46,9 @@ historical examples still use the name `goose`.
   `.goose` files in LLDB or GDB and setting up an editor.
 
 ## Benchmarks
+
+Compare [two real projects in bit and Rust](../bench/rust_compare/49df6ca/README.md)
+or [repeat the measurements](../bench/rust_compare/README.md).
 
 The following historical suite compares Goose, C++ and Rust. For bit
 development builds, see the [measurements and comparison plan](design/bit-rust-roadmap.md).

@@ -4,6 +4,8 @@
 
 这项基准回答三个问题。用两个工具链交付相同的日志过滤和 TCP 计数任务，编译及编辑后首次得到正确结果各需多久？部署时要带多少文件？同一批输入的运行代价如何？结论只适用于给定的编译器、依赖、机器和负载，不计算语言总分。
 
+[四平台首轮测量和原始记录](49df6ca/README.md)固定了同一版编译器。区分原生、WSL 与 Rosetta 环境。
+
 ## 复跑
 
 使用完整源码检出、Python 3.10 或更高版本、rustup 的本机 stable 工具链、解包后的 `bit` 和系统 C 工具链。支持的目标组合为 macOS arm64、macOS x64、Linux x64 和 Windows x64。Windows 使用 MSVC，计时前进入 x64 Developer Command Prompt。Linux 需要 `cc`、`readelf`、`nm`、`ldd` 和 GNU time（`/usr/bin/time`），macOS 需要 Xcode 命令行工具。只运行可信的本地程序。对照脚本已在 rustc 和 Cargo 1.94.1、1.95.0、1.99.0 上运行，运行记录会保存实际版本。

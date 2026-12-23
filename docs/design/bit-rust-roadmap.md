@@ -21,18 +21,18 @@
 
 ## J · 0.1 交付和可靠性
 
-[本次源码 CI](https://github.com/gfushilu07-arch/bit/actions/runs/51058085036) 的 macOS、Tree-sitter、Linux ASan 与 UBSan 作业通过。以下两处只定位到失败现象，根因仍需复现。
+[本次源码 CI](https://github.com/gfushilu07-arch/bit/actions/runs/51058085036) 的 macOS、Tree-sitter、Linux ASan 与 UBSan 作业通过。以下两项在 `49df6caf` 的[源码 CI](https://github.com/gfushilu07-arch/bit/actions/runs/51296584439) 已通过原调试步骤。完整基线、应用和回退另行核对。
 
 | 路径 | 卡片与通过条件 |
 | --- | --- |
-| Linux | [SUNB-149](https://multica.ai/sunbit/issues/01a2a208-b1fb-753d-ae7c-4a395554e3a5) · `test/debug_mi.py --replay-only` 正常样例在 `debug_mi_replay.py:284` 返回 `protocol_error`。复验正确停点、变量、退出状态及异常收尾。 |
-| Windows | [SUNB-150](https://multica.ai/sunbit/issues/01a2a208-becf-7d75-8231-44284c9541d4) · `test/debug_values.py:59` 得到 `build_failed`，预期 `ready`。核对 MSVC、PDB 与源码映射。交互式后端另行验收。 |
+| Linux | [SUNB-149](https://multica.ai/sunbit/issues/01a2a208-b1fb-753d-ae7c-4a395554e3a5) · `d4fa0f7e` 用测试专用的 C 程序替换重命名的系统 `sleep`。回放保留正确停点、变量及退出状态检查，新增子进程提前退出反例。Linux 托管基线与本机 GDB 通过。 |
+| Windows | [SUNB-150](https://multica.ai/sunbit/issues/01a2a208-becf-7d75-8231-44284c9541d4) · `fc87b801` 修复带时限的 Visual Studio 环境查询。`test/debug_values.py` 返回 `ready`，PDB 和源码绑定检查通过。`a9f136af` 覆盖已加载开发环境的终端。交互式后端仍返回 `unsupported_backend`。 |
 | 四个下载件 | [SUNB-119](https://multica.ai/sunbit/issues/01a29328-acba-73a4-9444-109abfe132d1) · [SUNB-120](https://multica.ai/sunbit/issues/01a29329-4f41-77f1-9f22-81fad5ebdc02)、[SUNB-121](https://multica.ai/sunbit/issues/01a29329-6790-791c-9020-db854c847ee7)、[SUNB-122](https://multica.ai/sunbit/issues/01a29329-81c9-7531-8e42-e317a6e63440) 已完成本地复验。修复后用同一提交跑完整 CI 与 `compare_previous`，核对归档摘要、架构、运行时身份、首次开发流程、原锁、只读与可写数据库回退。通过后再更新下载和版本说明。候选验收跳过 Publish。 |
 | `countd` 连续运行 | [SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) · 第七轮自北京时间 12 月 23 日 10:50:22 起算，16:18 复核约 5 小时 28 分钟、329 个窗口、零重启。最早 12 月 25 日 10:50 满 48 小时。以同一实例单调时钟达到 172,800 秒为准，前六轮不累加。还要核对首末小时、延迟、错误、FD、RSS、写锁、在途停机、快照和重启。 |
 
 ## 怎么和 Rust 比
 
-[SUNB-151](https://multica.ai/sunbit/issues/01a2a208-cc8b-70da-b692-6ef69e735899) · [历史原生基准](../../bench/results.md) 已比较 Goose、C++ 和 Rust。其 Windows 11 记录使用 rustc 1.98.0，各程序表现不同。这里要补的是当前 bit 版本在相同机器、相同约束下完成一次真实开发与交付的成本。不同维度分别报告，单个样本不能代表整门语言。
+[SUNB-151](https://multica.ai/sunbit/issues/01a2a208-cc8b-70da-b692-6ef69e735899) · [历史原生基准](../../bench/results.md) 已比较 Goose、C++ 和 Rust。其 Windows 11 记录使用 rustc 1.98.0，各程序表现不同。见[同机对照与原始样本](../../bench/rust_compare/49df6ca/README.md)和[复跑方法](../../bench/rust_compare/README.md)。不同维度分别报告，单个样本不能代表整门语言。
 
 **先证明两边做的是同一件事。** 第一对程序复现 [`logq`](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/examples/logq/README.md) 的 JSON Lines 过滤与计数。重复键取首项，匹配行保留拼写，遇坏行报告行号、失败计数不输出。第二对复现 [`countd`](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/examples/countd/README.md) 的回环协议、四连接上限、每连接三秒预算和 65,536 字节边界。再用独立可写服务检验事务。不能满足同一契约时，先记录功能差距。
 
@@ -52,11 +52,11 @@
 
 | 已有证据 | 缺口与取舍 |
 | --- | --- |
-| [SUNB-128](https://multica.ai/sunbit/issues/01a2932c-18d4-7022-bdd3-81e405629a70) · [本地精简试制](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/bench/toolchain_size/README.md) 复用旧候选，四目标归档 4.88–5.82 MB，减少 70.3%–72.8%，解包 12.23–14.35 MB。默认发行流程仍生成完整包。`bit toolchain --json` 探测宿主，`--refresh` 重新探测 Visual Studio 环境。 | [SUNB-152](https://multica.ai/sunbit/issues/01a2a208-d87f-7782-a026-8bfe7dc13128) · 验证完整与精简版、免登录持久下载、离线校验、安装、列举、多版本共存、项目固定、更新、回退和卸载。报告选版来源，区分编译器版本和工程依赖锁。 |
-| [SUNB-127](https://multica.ai/sunbit/issues/01a2932c-017b-7732-b82f-13232ceae0ae) · [`small` 对照](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/bench/app_size/README.md) 中 Linux x64 的 hello 为 19,144 字节，Windows 三例降幅为 1.1%–5.3%。三个程序无需随包带库。另有回调动态库及缺库反例。 | [SUNB-153](https://multica.ai/sunbit/issues/01a2a208-e48b-755d-a57f-971e075099b1) · 用 SQLite 和 HTTPS 工程验证通用打包、配置和资源闭包。换目录和换机，核对缺库、恢复、启动与吞吐。 |
-| [SUNB-129](https://multica.ai/sunbit/issues/01a2932d-cfa2-700f-8e27-5cbe67f0c886) · [首次开发回放](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/bench/edit_build/first/README.md) 已覆盖仓库外应用、库、路径依赖和失败测试。 | [SUNB-154](https://multica.ai/sunbit/issues/01a2a208-f06a-7736-87a1-413aad6b6c36) · 让独立开发者按对应版本教程完成一次日志工具开发、交付与回退，记录求助点和耗时。当前未确认首位真实试用者。 |
+| [SUNB-128](https://multica.ai/sunbit/issues/01a2932c-18d4-7022-bdd3-81e405629a70) · [本地精简试制](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/bench/toolchain_size/README.md) 复用旧候选，四目标归档 4.88–5.82 MB，减少 70.3%–72.8%，解包 12.23–14.35 MB。默认发行流程仍生成完整包。`bit toolchain --json` 探测宿主，`--refresh` 重新探测 Visual Studio 环境。 | [SUNB-152](https://multica.ai/sunbit/issues/01a2a208-d87f-7782-a026-8bfe7dc13128) · [可选的 bitup 启动器](../toolchains.md)提供完整与精简版、离线校验、安装、列举、多版本共存、项目固定、更新、回退和卸载。免登录的持久下载尚未开放。 |
+| [SUNB-127](https://multica.ai/sunbit/issues/01a2932c-017b-7732-b82f-13232ceae0ae) · [`small` 对照](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/bench/app_size/README.md) 中 Linux x64 的 hello 为 19,144 字节，Windows 三例降幅为 1.1%–5.3%。三个程序无需随包带库。另有回调动态库及缺库反例。 | [SUNB-153](https://multica.ai/sunbit/issues/01a2a208-e48b-755d-a57f-971e075099b1) · [按清单打包](../app-package.md)覆盖 SQLite、HTTPS、配置与资源。换目录和换机核对缺库、恢复、启动与吞吐。 |
+| [SUNB-129](https://multica.ai/sunbit/issues/01a2932d-cfa2-700f-8e27-5cbe67f0c886) · [首次开发回放](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/bench/edit_build/first/README.md) 已覆盖仓库外应用、库、路径依赖和失败测试。 | [SUNB-154](https://multica.ai/sunbit/issues/01a2a208-f06a-7736-87a1-413aad6b6c36) · 本轮按维护者要求自动回放[双语日志工具教程](../trials/logfilter/README.md)，记录失败、修复、交付与回退。真人独立试用暂无数据。 |
 
-以下命令拼写**仅用于讨论**。`bit toolchain install`、`bit toolchain list`、`bit toolchain use 0.1.0`、`bit toolchain update` 分别表示安装、查看、选择和更新。`bit build --release` 与 `bit package` 需要先证明相对默认原生构建和交付清单的价值。现有源码用 `bit build`、`bit build -g`、`bit build --profile dev-fast` 或 `bit build --profile small`，调试采用 `-g`。
+安装启动器后可使用 `bit toolchain install`、`list`、`use` 和 `update`。`bit-toolchain` 固定编译器，`bit.lock` 锁定依赖。原生 `bit toolchain` 继续负责环境探测。`bit build --release` 与 `bit package` 需要先证明相对默认原生构建和交付清单的价值。现有源码用 `bit build`、`bit build -g`、`bit build --profile dev-fast` 或 `bit build --profile small`，调试采用 `-g`。
 
 ## L · 编译与日常开发
 

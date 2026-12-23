@@ -783,6 +783,13 @@ Emacs, and the [design notes](design/language_server.md) the details.
 
 ## 11. toolchain, version, help and completion
 
+The optional [bitup launcher](toolchains.md) adds `bit toolchain install`,
+`list`, `use`, `pin`, `show`, `update`, `rollback`, `forget-rollback`,
+`unpin` and `uninstall` when its directory comes first on PATH.
+The nearest `bit-toolchain` selects the SDK for a project. `bit.lock`
+tracks its dependencies. The launcher forwards `bit toolchain --json`
+and ordinary compiler commands to the selected SDK.
+
 `goose toolchain` reports the C compiler a build would use (its name,
 version, path, the style of its command line and how it was found), its C++
 driver, cmake, git, the packages compiled into `goose`, and `GOOSE_HOME`.

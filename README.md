@@ -8,6 +8,11 @@ Our goals are fast edit cycles, small deployments, native performance and
 clear rules for memory and resource safety.
 [Product goals and comparison method (中文)](docs/design/bit-rust-roadmap.md)
 
+[Install and select a toolchain](docs/toolchains.md) ·
+[Build a log filter](docs/trials/logfilter/README.md) ·
+[Package an application](docs/app-package.md) ·
+[bit and Rust measurements](bench/rust_compare/49df6ca/README.md)
+
 The `bit` command runs the compiler, project tools and language server.
 The development preview accepts `.goose` sources. In source builds
 based on Goose `052dc6ff`, consuming file and network parameters use `linear`.
