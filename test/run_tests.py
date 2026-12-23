@@ -73,6 +73,7 @@ to a process.
 
 import argparse
 import ctypes
+import hashlib
 import json
 import concurrent.futures
 import os
@@ -106,6 +107,29 @@ def joined(text):
     """Output as it is compared: LF endings (run_capture already folded them)
     and no trailing blank line, which is how the blessed files are stored."""
     return text.rstrip("\n")
+
+
+def output_difference(f, runs):
+    """Describe the first disagreement between normalized optimization-level outputs."""
+    outputs = {f"-O{level}": joined(runs[level]) for level in sorted(runs)}
+    first = next(iter(outputs.values()))
+    offset = next((i for i, chars in enumerate(zip(*outputs.values())) if len(set(chars)) > 1),
+                  min(map(len, outputs.values())))
+    line = first.count("\n", 0, offset) + 1
+    column = offset - first.rfind("\n", 0, offset)
+    details = [f"first difference at line {line}, column {column} (normalized stdout)"]
+    expected = HERE / "expected" / f"{f.stem}.out"
+    if expected.is_file():
+        outputs["expected"] = joined(tc.decode(expected.read_bytes()))
+    for name, text in outputs.items():
+        data = text.encode("utf-8")
+        digest = hashlib.sha256(data).hexdigest()
+        # Escape newlines and controls, and keep the differing character visible
+        # even when one long line fills the entire output.
+        before = ascii(text[max(0, offset - 32):offset])
+        after = ascii(text[offset:offset + 48]) if offset < len(text) else "<EOF>"
+        details.append(f"  {name}: {len(data)} bytes sha256={digest}  {before} | {after}")
+    return "\n".join(details)
 
 
 def first_line(path):
@@ -660,7 +684,7 @@ class Runner:
             for level in sorted(known_levels & runs.keys()):
                 self.check_stdout(f.stem, f"{label} -O{level} {f.name}", runs[level], known=known)
         elif len({joined(out) for out in runs.values()}) != 1:
-            self.fail(f"{label}-output-differs-by-O {f.name}")
+            self.fail(f"{label}-output-differs-by-O {f.name}", output_difference(f, runs))
         elif self.check_stdout(f.stem, f"{label} {f.name}", runs["2"]):
             self.ok(f"{'cgen+run' if label == 'cgen' else label} {f.name}")
 
