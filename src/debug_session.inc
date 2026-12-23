@@ -127,7 +127,8 @@ struct SessionChild {
     ~SessionChild() { Stop(SessionClock::now() + chrono::seconds(2)); }
 
     int Start(const vector<string> &argv, const string &cwd, SessionPipe &out,
-              SessionPipe *err = nullptr, SessionPipe *in = nullptr) {
+              SessionPipe *err = nullptr, SessionPipe *in = nullptr,
+              [[maybe_unused]] const char *cmd_probe = nullptr) {
         if (exchange(attempted, true) || argv.empty() || argv.front().empty())
             throw SessionFailure{"launch_failed"};
         out.Open();
@@ -136,8 +137,13 @@ struct SessionChild {
         vector<char *> args;
         for (auto &s : argv) args.push_back(const_cast<char *>(s.c_str()));
         args.push_back(nullptr);
-        auto error = gs_group_start_io(&group, args.data(), cwd.c_str(), in ? in->child : NoStream,
-                                       out.child, err ? err->child : out.child);
+        auto input = in ? in->child : NoStream;
+        auto diagnostic = err ? err->child : out.child;
+#ifdef _WIN32
+        auto error = gs_group_start_io(&group, args.data(), cwd.c_str(), input, out.child, diagnostic, cmd_probe);
+#else
+        auto error = gs_group_start_io(&group, args.data(), cwd.c_str(), input, out.child, diagnostic);
+#endif
         active = !error;
         SessionPipe::Close(out.child);
         if (err) SessionPipe::Close(err->child);
@@ -375,7 +381,7 @@ static bool DapText(string_view bytes) {
 // Build helpers use a single merged output pipe. Keep draining an oversized
 // diagnostic until exit or cancellation, never parse a truncated tool reply.
 static ProcessResult RunBudgeted(const vector<string> &argv, const string &cwd, const ProcessBudget &budget,
-                                 const atomic<bool> *additional) {
+                                 const atomic<bool> *additional, const char *cmd_probe) {
     using namespace session_detail;
     constexpr size_t limit = 8 * 1024 * 1024;
     SessionPipe output;
@@ -413,7 +419,7 @@ static ProcessResult RunBudgeted(const vector<string> &argv, const string &cwd, 
             if (exe.empty()) return {false, -1, cat("cannot find ", command.front())};
             command.front() = exe;
         }
-        auto error = tool.Start(command, cwd, output);
+        auto error = tool.Start(command, cwd, output, nullptr, nullptr, cmd_probe);
         if (error) return {false, -1, cat("cannot start ", argv.front(), " (error ", error, ")")};
         result.started = true;
         for (;;) {

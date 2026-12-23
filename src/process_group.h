@@ -66,7 +66,7 @@ static wchar_t *gs_group_command(char *const *args) {
 }
 
 static int gs_group_start_io(gs_group *g, char *const *argv, const char *cwd,
-                             HANDLE input, HANDLE out, HANDLE err) {
+                             HANDLE input, HANDLE out, HANDLE err, const char *cmd_probe) {
 #if !defined(PROC_THREAD_ATTRIBUTE_JOB_LIST) || defined(SUNBIT_TEST_NO_PROCESS_GROUP)
     return ERROR_NOT_SUPPORTED;
 #else
@@ -80,7 +80,8 @@ static int gs_group_start_io(gs_group *g, char *const *argv, const char *cwd,
     SIZE_T bytes = 0;
     wchar_t *exe = NULL, *line = NULL, *dir = NULL;
 
-    if (!(exe = gs_group_wide(argv[0])) || !(line = gs_group_command(argv)) ||
+    if (!(exe = gs_group_wide(argv[0])) ||
+        !(line = cmd_probe ? gs_group_wide(cmd_probe) : gs_group_command(argv)) ||
         (*cwd && !(dir = gs_group_wide(cwd)))) goto done;
     g->job = CreateJobObjectW(NULL, NULL);
     if (!g->job) goto done;
@@ -386,7 +387,7 @@ static int gs_group_finish(gs_group *g, int *code, int *sig) {
 static int gs_group_start(gs_group *g, char *const *argv, const char *cwd,
                           gs_group_stream out, gs_group_stream err) {
 #ifdef _WIN32
-    return gs_group_start_io(g, argv, cwd, NULL, out, err);
+    return gs_group_start_io(g, argv, cwd, NULL, out, err, NULL);
 #else
     return gs_group_start_io(g, argv, cwd, -1, out, err);
 #endif

@@ -38,7 +38,7 @@
 namespace goose {
 
 static ProcessResult RunBudgeted(const vector<string> &argv, const string &cwd, const ProcessBudget &budget,
-                                 const atomic<bool> *additional);
+                                 const atomic<bool> *additional, const char *cmd_probe = nullptr);
 
 static ProcessResult RunProcessImpl(const vector<string> &argv, const string &cwd, bool echo,
                                     FILE *forward, bool progress) {
@@ -422,7 +422,20 @@ string FindOnPath(const string &name, const char *path) {
 
 #ifdef _WIN32
 string RunCmdProbe(const vector<string> &argv, const string &cwd) {
-    auto r = RunProcessImpl(argv, cwd, false, nullptr, false);
+    ProcessResult r;
+    if (auto budget = ProcessBudget::Current()) {
+        // cmd parses the fixed vcvars query itself. CRT quoting would turn
+        // its redirection, && and grouping operators into literal arguments.
+        // Never include the installation directory or any user input here.
+        string line;
+        for (const auto &word : argv) {
+            if (!line.empty()) line += ' ';
+            line += word;
+        }
+        r = RunBudgeted(argv, cwd, *budget, nullptr, line.c_str());
+    } else {
+        r = RunProcessImpl(argv, cwd, false, nullptr, false);
+    }
     if (!r.started || r.code != 0) return {};
     auto &bytes = r.output;
     if (bytes.empty()) return {};

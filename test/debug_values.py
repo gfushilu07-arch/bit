@@ -203,8 +203,17 @@ def check(bit, work):
     env.update(SUNBIT_HOME=str(work / "cache"), GIT_ALLOW_PROTOCOL="")
     if WINDOWS:
         env["GOOSE_CC"] = "msvc"
+        # Even a developer prompt must exercise cold vcvars discovery under
+        # the private build deadline. A preloaded cl would bypass cmd.exe.
+        env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
+                                      if p and not (Path(p.strip('"')) / "cl.exe").is_file())
     app, _, _ = setup(bit, work, env)
+    if WINDOWS:
+        cache = work / "cache/toolchain"
+        require(not list(cache.glob("vcvars64-*.env")), "expected an empty MSVC cache")
     area = build(bit, app, env, AREA, 2)
+    if WINDOWS:
+        require(len(list(cache.glob("vcvars64-*.env"))) == 1, "missing MSVC discovery snapshot")
     probe = work / ("values" + tc.EXE_SUFFIX)
     cc = tc.test_cc("native")
     flags = ["/utf-8"] if cc.style == "msvc" else []
