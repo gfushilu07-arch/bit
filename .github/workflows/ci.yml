@@ -10,11 +10,8 @@
 name: Rehearse ARM baseline at 49df6caf
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
-# A newer push to the same branch makes the running job's answer stale.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

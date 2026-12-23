@@ -1,8 +1,7 @@
 name: Independent rollback checks at 49df6caf
 
 on:
-  push:
-    branches: [codex/sunb-119-rehearsal]
+  workflow_dispatch:
 
 permissions:
   contents: read

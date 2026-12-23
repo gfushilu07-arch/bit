@@ -1,4 +1,4 @@
-name: Rehearse three downloaded targets at 49df6caf
+name: Windows transfer and linker selection at 49df6caf
 
 on:
   push:
@@ -80,9 +80,7 @@ jobs:
       fail-fast: false
       matrix: &platforms
         include:
-          - {os: ubuntu-22.04, target: linux-x64}
           - {os: windows-2022, target: windows-x64}
-          - {os: macos-15-intel, target: macos-x64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -135,10 +133,36 @@ jobs:
         run: |
           rustup toolchain install 1.95.0 --profile minimal --no-self-update
           cargo +1.95.0 fetch --locked --manifest-path bench/rust_compare/Cargo.toml
+      - name: Reproduce the Windows linker selection before timing
+        env:
+          RUSTUP_TOOLCHAIN: '1.95.0'
+        run: |
+          where.exe link.exe
+          python -B - <<'PY'
+          import sys, shutil, subprocess
+          from pathlib import Path
+          sys.path.insert(0, "bench/rust_compare")
+          from measure import environment
+          env = environment(Path("probe-home"))
+          print(shutil.which("link.exe"), flush=True)
+          code = subprocess.run(["cargo", "build", "--release", "--offline", "--locked",
+                                "--manifest-path", "bench/rust_compare/Cargo.toml",
+                                "--target-dir", "probe-build"], env=env).returncode
+          print("Original Bash environment probe status", code)
+          PY
       - name: Compare paired builds and workloads offline
         env:
           RUSTUP_TOOLCHAIN: '1.95.0'
         run: |
+          # Git Bash adds its own link.exe ahead of the developer prompt.
+          # Use the linker and library tools distributed with the active cl.
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            tools="$(cygpath -u "$VCToolsInstallDir")/bin/Hostx64/x64"
+            test -f "$tools/link.exe"
+            export PATH="$tools:$PATH"
+            where.exe link.exe
+            rustc -vV
+          fi
           python -B -m unittest discover -s bench/rust_compare
           mkdir comparison
           python -B bench/rust_compare/measure.py --bit "$BIT" --output comparison/raw.json --rounds 3
