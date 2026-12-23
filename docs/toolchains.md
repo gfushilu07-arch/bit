@@ -48,10 +48,17 @@ bit check --locked --offline
 bit toolchain unpin
 ```
 
-- `use ID` 改用户默认值。`rollback` 交换上一次与这一次的默认值。工程固定版本仍然优先。它们不还原应用数据或源码。
+- `use ID` 改用户默认值。`rollback` 交换上一次与这一次的默认值。工程固定版本仍然优先。它们不还原应用数据或源码。在 macOS 和 Linux 上，如果目标版本的 `bit` 缺少执行权限，选择或回退会报错并保留原默认值。请检查安装目录的执行权限和所在卷的挂载选项。
 - `pin ID` 在当前目录写入仅含版本号的 `bit-toolchain`。从当前工作目录向上寻找最近的固定文件。进入子工程后可覆盖父工程的选择，`unpin` 仅移除当前目录的固定文件。`--project` 仍由编译器解释，使用其他工程的固定值前请切换到其目录。找不到指定版本会报错，绝不静默切换。可将固定文件提交给同事。
 - `bit.lock` 固定项目依赖。工具链管理器不改写它。换机时同时带上源码、路径包、原锁和所需的缓存或 [vendor 目录](packages.md#exporting-locked-sources)。先安装对应版本，再运行 `bit check --locked --offline` 和 `bit build --locked --offline -o app`。构建原生应用还需要宿主 C 工具链。
 - `uninstall ID` 仅限非当前默认、非上次默认的受管安装。先将改过的示例等文件另存为独立工程，安装目录有增删改动时会拒绝移除。卸载前停止使用该版本的进程。管理器不会扫描磁盘寻找引用此版本的其他工程，其他工程下次运行时会指出缺少的版本。保留旧版时请备份安装归档及可信摘要。
+
+如果只安装了两个版本，且已确认无需一步回退，可先用 `forget-rollback ID` 解除上次默认版本的保护。该命令只清除回退记录，保留文件、工程固定值和当前默认值。参数必须与上次默认版本一致。清除后，下一次切换默认版本前无法使用 `rollback`。以下示例假定升级前的版本是 `snapshot-949caaa`。
+
+```sh
+bit toolchain forget-rollback snapshot-949caaa
+bit toolchain uninstall snapshot-949caaa
+```
 
 ## 分发范围与验证
 

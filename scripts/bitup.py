@@ -115,7 +115,7 @@ def fingerprint(folder):
     return result.hexdigest()
 
 
-def installed(name, *, verify=False):
+def installed(name, *, verify=False, removing=False):
     folder = INSTALLS / identifier(name)
     marker = folder / MARKER
     if folder.is_symlink() or marker.is_symlink() or not marker.is_file() or not (folder / ("bit" + EXE)).is_file():
@@ -125,6 +125,8 @@ def installed(name, *, verify=False):
         raise ValueError(f"{name}: wrong installation identity or architecture")
     if verify and record["contents"] != fingerprint(folder):
         raise ValueError(f"{name}: modified installation, preserve your changes in {folder}")
+    if not EXE and not removing and not os.access(folder / "bit", os.X_OK):
+        raise ValueError(f"{name}: compiler is not executable: {folder / 'bit'}")
     return record
 
 
@@ -323,7 +325,7 @@ def manage(argv):
         cmd = actions.add_parser(action)
         cmd.add_argument("source", help="archive file or HTTPS URL")
         cmd.add_argument("--sha256", required=True, type=str.lower)
-    for action in ("use", "pin", "uninstall"):
+    for action in ("use", "pin", "uninstall", "forget-rollback"):
         actions.add_parser(action).add_argument("id", type=identifier)
     for action in ("list", "show", "rollback", "unpin"):
         actions.add_parser(action)
@@ -346,10 +348,16 @@ def manage(argv):
             if not previous:
                 raise ValueError("no previous default")
             select(previous)
+        elif args.action == "forget-rollback":
+            if args.id != previous:
+                raise ValueError(f"{args.id} is not the rollback version")
+            atomic(HOME / "default.json", json.dumps([current, None]).encode())
+            print(f"forgot rollback version: {previous}")
         elif args.action == "uninstall":
-            installed(args.id, verify=True)
+            installed(args.id, verify=True, removing=True)
             if args.id in (current, previous):
-                raise ValueError("cannot uninstall default or rollback version")
+                hint = f", run bit toolchain forget-rollback {previous} first" if args.id == previous else ""
+                raise ValueError("cannot uninstall default or rollback version" + hint)
             with tempfile.TemporaryDirectory(dir=HOME) as trash:
                 (INSTALLS / args.id).rename(Path(trash) / args.id)
         else:

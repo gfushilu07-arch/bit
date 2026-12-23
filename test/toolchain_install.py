@@ -163,6 +163,19 @@ def exercise(args, work):
             worker.join()
     assert_selected(NEW)
     rebuild(project, "upgraded")
+    if not bitup.EXE:
+        # A content hash cannot detect a missing executable permission.
+        old_bit = home / "toolchains" / OLD / "bit"
+        mode = old_bit.stat().st_mode & 0o777
+        defaults = home / "default.json"
+        before = defaults.read_bytes()
+        try:
+            old_bit.chmod(mode & ~0o111)
+            manage("rollback", error="compiler is not executable")
+            require(defaults.read_bytes() == before, "failed rollback changed defaults")
+            assert_selected(NEW)
+        finally:
+            old_bit.chmod(mode)
     manage("rollback")
     assert_selected(OLD)
     rebuild(project, "rolled-back")
@@ -192,6 +205,18 @@ def exercise(args, work):
     manage("show", cwd=outer, error="not installed")
     manage("unpin", cwd=outer)
     assert_selected(NEW, outer)
+    # The next CI steps need both full SDKs. Exercise removal with only
+    # two versions left, then restore the previous one from its archive.
+    manage("forget-rollback", NEW, error="is not the rollback version")
+    manage("uninstall", OLD, error="forget-rollback")
+    manage("forget-rollback", OLD)
+    manage("rollback", error="no previous default")
+    manage("uninstall", NEW, error="cannot uninstall")
+    manage("uninstall", OLD)
+    require(not (home / "toolchains" / OLD).exists(), "old version still installed")
+    assert_selected(NEW)
+    manage("install", old, "--sha256", ACCEPTED[OLD][1][TARGET])
+    assert_selected(NEW)
     require(report["project"] == snapshot(project), "project changed")
     return report
 
