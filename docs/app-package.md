@@ -59,6 +59,8 @@ python -B test/package_app.py verify --target "$TARGET" --input transfer --out r
 
 `build.json` 记录工具链版本和摘要、锁文件摘要、清单、归档大小、归档摘要和单次构建耗时。`report.json` 记录首次 `--help` 进程耗时、五次完整进程的纳秒样本与每秒调用次数。每次请求包含进程启动，HTTPS 还包含握手，排除建库、证书和服务准备时间。安装字节包括清单，排除系统库和运行时生成的数据。节省量按默认减 small 计算。短时样本只供复演和发现异常，不推断稳定的性能排序。
 
+构建和接收报告各自记录 `perf_counter_ns` 使用的计时器和分辨率。启动测量包括创建进程、读取 `--help` 到退出，吞吐取五次独立调用的总次数除以耗时之和。Windows Python 3.12 的旧版 `monotonic_ns` 可能将快速调用记作零，不能用这种记录比较吞吐。复验拒绝非正的时间。
+
 ## 设计依据与限制
 
 - [Cargo 0.90.0 的 include 与 exclude](https://github.com/rust-lang/cargo/blob/0.90.0/src/doc/src/reference/manifest.md) 和 [cargo-dist v0.28.0 的归档配置](https://github.com/axodotdev/cargo-dist/blob/v0.28.0/book/src/reference/config.md) 分别处理源码选择和产物分发。这里选择后者的显式附件思路，避免自动携带工作区内容。

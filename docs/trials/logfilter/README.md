@@ -78,9 +78,9 @@ python3 -B test/trial_log.py build --exe "$BIT" --previous "$OLD" \
   --target "$TARGET" --out "$WORK/handoff"
 ```
 
-脚本在全新临时目录重做上述流程，用独立缓存依次运行新版、旧版、新版，检查锁文件内容和修改时间。`handoff/build.json` 记录平台、版本、各步耗时、失败断言、修复结果和包摘要。`--offline` 限制依赖解析。需要验证物理断网时先断开网络。
+构建端使用仓库内的 [app_imports.py](../../../test/app_imports.py) 检查原生程序依赖，将系统库名称写入清单。脚本在全新临时目录重做上述流程，用独立缓存依次运行新版、旧版、新版，检查锁文件内容和修改时间。`handoff/build.json` 记录平台、版本、各步耗时、失败断言、修复结果和包摘要。`--offline` 限制依赖解析。需要验证物理断网时先断开网络。
 
-This repeats the exercise in a new temporary directory with separate caches for current, rollback and restored builds. It checks both lock files for changes to bytes or timestamps. `handoff/build.json` records the platform, versions, timings, failing assertion, fix and package digest. `--offline` controls dependency resolution. Disconnect the host to test network isolation.
+The build host inspects system imports and records them in the manifest. This repeats the exercise in a new temporary directory with separate caches for current, rollback and restored builds. It checks both lock files for changes to bytes or timestamps. `handoff/build.json` records the platform, versions, timings, failing assertion, fix and package digest. `--offline` controls dependency resolution. Disconnect the host to test network isolation.
 
 把 `handoff/` 和同一提交中的 `test/trial_log.py`、`test/release_target.py`、`scripts/package_app.py` 按原相对路径复制到同目标的第二台机器，无需 bit SDK。仅运行可信来源的程序，先通过独立可信渠道核对 `build.json` 的 SHA-256。在包含 `handoff/` 的目录执行下面的命令，将目标值改为构建时的值。
 

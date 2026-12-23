@@ -158,7 +158,10 @@ def build(args, work, report):
         run(log, phase + "/build", [bit, "build", *LOCKED, *flags, "-o", binary], app, native)
         exercise(log, phase, binary, work, args.target)
         unchanged()
-    report["archive"] = package_app.pack(binary, args.target, out / "logfilter.zip")
+    from app_imports import imports
+    system = imports(binary)
+    require(system, "missing system dependencies")
+    report["archive"] = package_app.pack(binary, args.target, out / "logfilter.zip", system=system)
     save(out / "build.json", report)
 
 

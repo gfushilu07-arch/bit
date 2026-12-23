@@ -11,7 +11,7 @@ import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from time import monotonic_ns
+from time import get_clock_info, perf_counter_ns
 import zipfile
 
 from getjson_cli import EXPECTED, TARGET, fixed, make_certificates, peer
@@ -38,29 +38,13 @@ SOURCES = {"dbtables": ["dbtables/main.goose", "dbtables/main.build"],
 CONFIG_NAME = "app.example.json"
 
 
+def clock_info():
+    clock = get_clock_info("perf_counter")
+    return dict(implementation=clock.implementation, resolution_s=clock.resolution)
+
+
 def regular(path):
     return app.digest(path.read_bytes())
-
-
-def imports(path):
-    # Inspect locally built images on the builder only.
-    sys.path.insert(0, str(ROOT / "bench/app_size"))
-    from inspect_binary import pe, tool
-    if WIN:
-        info = pe(path)
-        app.require(not info["external"], "unlisted DLL")
-        return set(info["imports"])
-    if sys.platform == "linux":
-        import re
-        return set(re.findall(r"\(NEEDED\).*?\[(.*?)\]", tool("readelf", "-Wd", path)))
-    libs = set()
-    for line in tool("otool", "-L", path).splitlines()[1:]:
-        key = line.strip().split(" (", 1)[0]
-        if key == "@rpath/" + path.name:
-            continue
-        app.require(key.startswith(("/usr/lib/", "/System/Library/")), "unexpected macOS dependency")
-        libs.add(Path(key).name)
-    return libs
 
 
 def rejected(operation):
@@ -144,10 +128,12 @@ def build_one(args, name, mode, work):
         cmd.extend(["--cc", "msvc"])
     if mode == "small":
         cmd.extend(["--profile", "small"])
-    begin = monotonic_ns()
+    begin = perf_counter_ns()
     subprocess.run(cmd, cwd=flat, env=env, check=True, timeout=180)
-    elapsed = monotonic_ns() - begin
+    elapsed = perf_counter_ns() - begin
+    app.require(elapsed > 0, "non-positive build duration")
     check_release_target(exe, args.target)
+    from app_imports import imports
     system = imports(exe)
     if name == "getjson":
         libs = [args.backend]
@@ -184,7 +170,7 @@ def build(args):
     check_release_target(args.exe, args.target)
     report = dict(format=1, target=args.target, bit_sha256=regular(args.exe),
                   bit_version=subprocess.check_output([args.exe, "version"], text=True, timeout=15).strip(),
-                  host=platform.platform(), packages={})
+                  host=platform.platform(), clock=clock_info(), packages={})
     for name in APPS:
         for mode in MODES:
             with TemporaryDirectory(prefix="bit build ") as temp:
@@ -198,10 +184,11 @@ def run(program, cwd, args, expect):
     env = standalone_environment()
     env = {k: v for k, v in env.items() if not k.startswith(("LD_", "XDG_"))}
     env.update(HOME=str(cwd), USERPROFILE=str(cwd), LOCALAPPDATA=str(cwd), APPDATA=str(cwd))
-    start = monotonic_ns()
+    start = perf_counter_ns()
     result = subprocess.run([program, *args], cwd=cwd, env=env, capture_output=True,
                             stdin=subprocess.DEVNULL, timeout=30)
-    duration = monotonic_ns() - start
+    duration = perf_counter_ns() - start
+    app.require(duration > 0, "non-positive application duration")
     if expect is None:
         app.require(result.returncode == 1 and not result.stdout and b"cannot load tls" in result.stderr
                     and TLS.encode() in result.stderr, "missing TLS backend diagnostic")
@@ -231,6 +218,7 @@ def verify_one(args, name, mode, row, work):
     caller = work / "empty"
     caller.mkdir()
     first = run(program, caller, ["--help"], HELP[name])
+    app.require(row["build_ns"] > 0, "non-positive build duration")
     metrics = dict(start_ns=first, archive_bytes=row["size"], build_ns=row["build_ns"],
                    installed_bytes=sum(p.stat().st_size for p in dest.rglob("*") if p.is_file()),
                    system=manifest["system"], sha256=row["sha256"])
@@ -275,7 +263,7 @@ def verify(args):
     app.require(report["format"] == 1 and report["target"] == args.target
                 and set(packages) == {f"{n}-{m}" for n in APPS for m in MODES}, "unexpected builder report")
     results = dict(format=1, target=args.target, bit_sha256=report["bit_sha256"], bit_version=report["bit_version"],
-                   builder=report["host"], host=platform.platform(), tests={}, savings={})
+                   builder=report["host"], host=platform.platform(), clock=clock_info(), tests={}, savings={})
     for name in APPS:
         for mode in MODES:
             key = f"{name}-{mode}"
