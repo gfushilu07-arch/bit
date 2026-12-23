@@ -1,17 +1,69 @@
 """Check the comparison driver without a compiler or network."""
+import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from report import expected, quantile, validate
+from report import expected, quantile, render, validate
 import measure
 from runner import timed
 
 
 class Comparison(unittest.TestCase):
+    reports = Path(__file__).resolve().parent / "49df6ca"
+
+    def test_replay_historical_reports(self):
+        for target in ("linux-x64", "windows-x64", "macos-arm64", "macos-x64"):
+            with self.subTest(target=target):
+                raw = json.loads((self.reports / (target + ".json")).read_bytes())
+                self.assertEqual(render(raw) + "\n", (self.reports / (target + ".md")).read_text(encoding="utf-8"))
+
+    def test_reject_inconsistent_replay(self):
+        for case, changes, error in [
+            ("unchanged", {"fresh_artifacts": 0}, "cache counts"),
+            ("unchanged", {"binary_sha256": "f" * 64}, "cached binary changed"),
+            ("diagnostic", {"line": 80000}, "diagnostic line"),
+        ]:
+            with self.subTest(changes=changes):
+                data = json.loads((self.reports / "linux-x64.json").read_bytes())
+                row = next(r for r in data["rows"] if r["tool"] == "rust" and r["case"] == case and r["pair"] == 1)
+                row.update(changes)
+                with self.assertRaisesRegex(ValueError, error):
+                    validate(data)
+
+    def test_each_delivered_binary_starts_once_before_sampling(self):
+        events = []
+        class FakeProject:
+            def __init__(self, name, app, work, bit, profile):
+                self.cache = work
+                self.key = (name, app, profile)
+
+            def build(self, case, pair):
+                events.append((self.key, case))
+                return case
+
+            def deploy(self):
+                return Path("binary"), {"tool": self.key[0]}
+
+            def run(self, native, case, pair):
+                events.append((self.key, case))
+                return case
+
+        data = dict(rows=[], artifacts=[], checks={}, files=measure.sources())
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+            measure, Project=FakeProject, metadata=lambda *_: data, prepare=lambda *_: None,
+            logq_contract=lambda *_: 22, countd_contract=lambda *_: None, measure_edits=lambda *_: None
+        ):
+            measure.compare(Path("bit"), Path(tmp), 1)
+        for key in ((t, a, p) for t in measure.TOOLS for a in measure.APPS for p in measure.PROFILES):
+            self.assertEqual([case for k, case in events if k == key],
+                             ["cold", "startup", "unchanged", "startup", "throughput"])
+        self.assertEqual(data["rows"].count("startup"), len(data["artifacts"]))
+
     def test_percentile_has_nearest_rank(self):
         self.assertEqual(quantile(list(range(20, 0, -1))), 19)
         self.assertEqual(quantile([9, 3, 1]), 9)

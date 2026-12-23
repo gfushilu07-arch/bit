@@ -1,4 +1,4 @@
-name: Windows transfer and linker selection at 49df6caf
+name: Original archive trials at 49df6caf
 
 on:
   push:
@@ -62,7 +62,7 @@ jobs:
           if-no-files-found: error
       - name: Group the two full archives and the minimal one by target
         run: |
-          for t in linux-x64 windows-x64 macos-x64; do
+          for t in linux-x64 windows-x64 macos-arm64 macos-x64; do
             mkdir "$t"
             cp full/sunbit-*-"$t".* minimal/sunbit-*-"$t".* "$t/"
           done
@@ -72,6 +72,8 @@ jobs:
         with: {name: kit-windows-x64, path: windows-x64, compression-level: 0}
       - uses: actions/upload-artifact@v4
         with: {name: kit-macos-x64, path: macos-x64, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: kit-macos-arm64, path: macos-arm64, compression-level: 0}
 
   build:
     name: Install and build / ${{ matrix.target }}
@@ -80,7 +82,10 @@ jobs:
       fail-fast: false
       matrix: &platforms
         include:
+          - {os: ubuntu-22.04, target: linux-x64}
           - {os: windows-2022, target: windows-x64}
+          - {os: macos-15, target: macos-arm64}
+          - {os: macos-15-intel, target: macos-x64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
