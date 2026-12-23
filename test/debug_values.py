@@ -203,8 +203,9 @@ def check(bit, work):
     env.update(SUNBIT_HOME=str(work / "cache"), GIT_ALLOW_PROTOCOL="")
     if WINDOWS:
         env["GOOSE_CC"] = "msvc"
-        # Even a developer prompt must exercise cold vcvars discovery under
-        # the private build deadline. A preloaded cl would bypass cmd.exe.
+        # Force cold discovery even in a developer prompt. Leaving its
+        # activation markers after hiding cl can make vcvars skip setup.
+        env = {k: v for k, v in env.items() if not k.startswith(("VSCMD_", "__VSCMD_"))}
         env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
                                       if p and not (Path(p.strip('"')) / "cl.exe").is_file())
     app, _, _ = setup(bit, work, env)
