@@ -45,7 +45,9 @@ python3 -B bench/rust_compare/report.py build/paired.json
 2. `logq` 编辑采用[原夹具](../edit_build/workloads.py)的两行日志和可观察修改。先让入口中的函数调用不存在，核对错误标识、源码行与失败码，修复后两端都要实跑一项重复键测试。再逐次改变计数起点或本地查询模块的匹配权重，分别验证输出 `10002 + i` 和 `2 × (30000 + i)`。这里的依赖指本地模块，锁定的第三方版本始终不变。切换编辑类型前恢复并预热。CLI 视角的首诊为 stderr 中含目标名的完整错误行，不含编辑器消抖。
 3. `logq` 吞吐测量按文件读 100,000 条固定日志，筛选并计数 100 个告警。`countd` 每轮串行进行 64 次 4 KiB 回环请求，逐次验证大端长度与 EOF，报告从建连到收到完整回复和关闭的延迟及其总耗时换算的吞吐。单客户端数据包含驱动和回环开销，四连接并发只做正确性验收。
 4. 用[现有应用检查器](../app_size/inspect_binary.py)核对本机目标和系统依赖，要求无额外动态库。实测交付字节包含必需的可执行文件，Rust 的调试伴随文件和构建缓存不随应用发放。另记 bit 解包目录与 rustup sysroot 的常规文件大小，均排除符号链接。两者预装的示例、目标与文档不同，不能据此推算最小工具链大小。源码构建缺少独立 SDK 时工具链占用留空。
-5. 单调钟计时，从创建进程之前到观察完整行或回收进程。POSIX 使用 `wait4`，macOS 峰值单位为字节，Linux 按 KiB 换算。Windows 使用 `GetProcessTimes` 和峰值工作集。CPU 和内存的跨语言对照只使用原生应用，构建器及子进程不得按这些值相加。Linux 的 `wait4` 峰值可能包含 exec 前从 Python 继承的高水位。对原生吞吐样本另用 GNU time 复跑相同命令、输入和断言，取子进程的 `%M` 换算为 `peak_bytes`。保留初次的 `wait4_peak_bytes` 供排查。计时、CPU 和 TCP 延迟只用无包装器的初次运行。只在同机、同样本组比较。P95 使用最近秩，少于 20 对的记录仅作短程观察。冷编译一次不估计稳定差异。
+5. 用高精度单调时钟 `perf_counter_ns` 计时，从创建进程之前到观察完整行或回收进程。POSIX 使用 `wait4`，macOS 峰值单位为字节，Linux 按 KiB 换算。Windows 使用 `GetProcessTimes` 和峰值工作集。CPU 和内存的跨语言对照只使用原生应用，构建器及子进程不得按这些值相加。Linux 的 `wait4` 峰值可能包含 exec 前从 Python 继承的高水位。对原生吞吐样本另用 GNU time 复跑相同命令、输入和断言，取子进程的 `%M` 换算为 `peak_bytes`。保留初次的 `wait4_peak_bytes` 供排查。计时、CPU 和 TCP 延迟只用无包装器的初次运行。只在同机、同样本组比较。P95 使用最近秩，少于 20 对的记录仅作短程观察。冷编译一次不估计稳定差异。
+
+Windows 上，Git Bash 会把 Git 的同名 `link.exe` 放到 MSVC 前面。在开发者终端确认 `where.exe link.exe` 首项属于 Visual Studio。Windows 的 [CPython 3.12.10 实现](https://github.com/python/cpython/blob/v3.12.10/Python/pytime.c#L977-L1198) 对 `monotonic_ns` 使用 GetTickCount64，对 `perf_counter_ns` 使用 QueryPerformanceCounter。前者可能把快速启动和回环请求记为零。测量器改用后者，仍拒绝缺失首条结果或零时长的样本。历史记录的驱动版本见各组数据说明。
 
 ## 依据与取舍
 

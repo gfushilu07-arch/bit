@@ -141,6 +141,15 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: '1.95.0'
         run: |
+          # Git Bash adds its own link.exe ahead of the developer prompt.
+          # Use the linker and library tools distributed with the active cl.
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            tools="$(cygpath -u "$VCToolsInstallDir")/bin/Hostx64/x64"
+            test -f "$tools/link.exe"
+            export PATH="$tools:$PATH"
+            where.exe link.exe
+            rustc -vV
+          fi
           python -B -m unittest discover -s bench/rust_compare
           mkdir comparison
           python -B bench/rust_compare/measure.py --bit "$BIT" --output comparison/raw.json --rounds 3

@@ -7,7 +7,7 @@ import signal
 import subprocess
 import sys
 import threading
-from time import monotonic_ns
+from time import perf_counter_ns
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "test"))
@@ -110,7 +110,7 @@ def timed(command, cwd, env, *, diagnostic=None, requests=0, timeout=180):
         nonlocal first_ns
         try:
             while line := stream.readline(MAX_OUTPUT + 1):
-                now = monotonic_ns()
+                now = perf_counter_ns()
                 if len(buf) + len(line) > MAX_OUTPUT:
                     raise ValueError("unexpected volume of child output")
                 buf.extend(line)
@@ -127,16 +127,16 @@ def timed(command, cwd, env, *, diagnostic=None, requests=0, timeout=180):
                     ready = re.fullmatch(rb"READY ([1-9][0-9]{0,4})\r?\n", line)
                     require(ready, line)
                     for _ in range(requests):
-                        before = monotonic_ns()
+                        before = perf_counter_ns()
                         countd_service.request(("127.0.0.1", int(ready[1])), [PAYLOAD], len(PAYLOAD))
-                        latencies.append(monotonic_ns() - before)
+                        latencies.append(perf_counter_ns() - before)
         except Exception as exc:
             failed.append(exc)
             terminate(proc)
         finally:
             stream.close()
 
-    start = monotonic_ns()
+    start = perf_counter_ns()
     proc = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=not WINDOWS)
     watchdog = threading.Timer(timeout, terminate, (proc,))
@@ -148,7 +148,7 @@ def timed(command, cwd, env, *, diagnostic=None, requests=0, timeout=180):
         for reader in readers:
             reader.start()
         cpu_ns, peak_bytes = process_usage(proc, timeout)
-        elapsed = monotonic_ns() - start
+        elapsed = perf_counter_ns() - start
     finally:
         watchdog.cancel()
         if proc.returncode is None:
