@@ -16,6 +16,14 @@ class Comparison(unittest.TestCase):
         self.assertEqual(quantile(list(range(20, 0, -1))), 19)
         self.assertEqual(quantile([9, 3, 1]), 9)
 
+    def test_first_result_on_short_lived_process(self):
+        command = [sys.executable, "-c", "import sys;sys.stdout.buffer.write(b'2\\n')"]
+        for _ in range(4):
+            row, out, err, first = timed(command, Path.cwd(), os.environ)
+            self.assertEqual((out, err), (b"2\n", b""))
+            self.assertGreater(first, 0)
+            self.assertGreater(row["wall_ns"], 0)
+
     def test_unique_samples(self):
         keys = list(expected(3))
         self.assertEqual(len(set(keys)), len(keys))

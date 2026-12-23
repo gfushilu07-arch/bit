@@ -133,23 +133,6 @@ jobs:
         run: |
           rustup toolchain install 1.95.0 --profile minimal --no-self-update
           cargo +1.95.0 fetch --locked --manifest-path bench/rust_compare/Cargo.toml
-      - name: Reproduce the Windows linker selection before timing
-        env:
-          RUSTUP_TOOLCHAIN: '1.95.0'
-        run: |
-          where.exe link.exe
-          python -B - <<'PY'
-          import sys, shutil, subprocess
-          from pathlib import Path
-          sys.path.insert(0, "bench/rust_compare")
-          from measure import environment
-          env = environment(Path("probe-home"))
-          print(shutil.which("link.exe"), flush=True)
-          code = subprocess.run(["cargo", "build", "--release", "--offline", "--locked",
-                                "--manifest-path", "bench/rust_compare/Cargo.toml",
-                                "--target-dir", "probe-build"], env=env).returncode
-          print("Original Bash environment probe status", code)
-          PY
       - name: Compare paired builds and workloads offline
         env:
           RUSTUP_TOOLCHAIN: '1.95.0'
