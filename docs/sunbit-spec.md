@@ -2,6 +2,8 @@
 
 [bit lang 官网](https://bit.mbu.ltd/) · [bit 源码仓库](https://github.com/gfushilu07-arch/bit)
 
+**bit lang 是一门对标 Rust 的独立系统编程语言。** [产品方向与能力差距](design/bit-rust-roadmap.md)说明要比较的开发体验、交付成本和安全边界。语言行为由下列规范和明确采纳的变更定义。Rust 源码和 crate 兼容性不在当前承诺范围内。
+
 项目名为 `bit`，语言名为 bit lang，主开发分支为 `main`。Sunbit 是旧名。新版本沿用 `bit` 命令、`.goose` 源文件、`bit.project`、`bit.lock`、`SUNBIT_*` 环境变量和已有协议标识。旧版下载件与历史验收记录保留原名。
 
 [标准包的交付边界](design/sunbit-standard-packages.md)说明随工具链升级的模块、预选上游包与独立依赖的区别。

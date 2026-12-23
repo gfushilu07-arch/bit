@@ -1,4 +1,6 @@
-# Sunbit 0.1 版本范围与 v1 差距评估
+# bit lang 0.1 版本范围与 v1 差距评估
+
+2026-12-23 · [对标 Rust 的能力盘点](bit-rust-roadmap.md)把编译到交付的成本、运行表现和安全边界纳入同一套工程对照。扩大试用的 0.2 仍是候选方向。[SUNB-174](https://multica.ai/sunbit/issues/01a2a20a-f53c-76df-989a-ca0665a06fbb) 收集独立工程、升级与回退证据，[SUNB-13](https://multica.ai/sunbit/issues/01a25588-e266-7810-975b-1ed8c29f5c61) 保留 v1 的范围和维护责任评审。以下旧版名称按验收时的版本保留。
 
 2026-12-09，维护者在 [Multica SUNB-12](https://multica.ai/sunbit/issues/01a25588-dccb-7991-906a-d3d2be2ec6c7) 的四平台验收通过后决定进入 **0.1**，暂不进入 v1 稳定化。维护者希望等 Sunbit 足以承担完整的开发需求后再评议 v1。CLI、解析器和文件处理是 0.1 已有证据的起点，不作为缩小 v1 目标的决定。
 

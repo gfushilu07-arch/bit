@@ -1,4 +1,10 @@
-# bit lang 技术架构与开发顺序 · 评审稿
+# bit lang 产品方向与技术架构
+
+**2026-12-23 · bit lang 是一门对标 Rust 的独立系统编程语言。** 优先验证快速编译、快速开发和轻量交付，同时检验原生性能、内存与资源安全、AI 辅助开发和跨平台体验。产品范围包括通用系统开发。命令行工具、库和网络服务用于验证这些目标。
+
+[能力盘点与 Rust 对照方法](bit-rust-roadmap.md) · [现行规范和 Goose 基线](../sunbit-spec.md) · [Multica 开发顺序](https://multica.ai/sunbit/projects/7634060e-9eb7-403a-939a-b561f0a35fe2?tab=issues)
+
+以下为历史设计与评审记录。旧提交、原命令名和首版范围按当时的验证环境保留。
 
 2026-12-22，项目及[源码仓库](https://github.com/gfushilu07-arch/bit)更名为 `bit`，主开发分支为 `main`。语言名从 Sunbit 改为 bit lang。以下保留原方案的上游基线和历次评审记录。
 

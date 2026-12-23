@@ -2,9 +2,14 @@
 
 [bit.mbu.ltd](https://bit.mbu.ltd/) · [Language reference](docs/sunbit-spec.md) · [First project](#first-project) · [Packages](docs/packages.md)
 
-**bit** is the home of **bit lang** (formerly Sunbit), an independent systems
-programming language based on Goose. The `bit` command runs the compiler,
-project tools and language server. The development preview accepts `.goose` sources. In source builds
+**bit lang** (formerly Sunbit) is an independent systems programming
+language built on Goose. Rust is our benchmark for systems development.
+Our goals are fast edit cycles, small deployments, native performance and
+clear rules for memory and resource safety.
+[Product goals and comparison method (中文)](docs/design/bit-rust-roadmap.md)
+
+The `bit` command runs the compiler, project tools and language server.
+The development preview accepts `.goose` sources. In source builds
 based on Goose `052dc6ff`, consuming file and network parameters use `linear`.
 For example, declare `r: linear file::Reader` and close it with
 `file::close(take r)`. Earlier previews used the `own` qualifier.
@@ -12,9 +17,13 @@ For example, declare `r: linear file::Reader` and close it with
 
 ## First project
 
+Use a recent source build for this walkthrough. The verified
+[`snapshot-949caaa` download](#try-a-bit-lang-candidate) predates
+`init --with-tests`, `dev`, `debug` and `build --profile`.
+
 Keep the unpacked toolchain together and add the directory containing
-`bit` (`bit.exe` on Windows) to `PATH`. Use a current build whose
-`bit help dev` accepts a test path. Start in an empty directory outside
+`bit` (`bit.exe` on Windows) to `PATH`. Check that `bit help dev`
+accepts a test path. Start in an empty directory outside
 the toolchain. This example runs and tests offline with the bundled
 TinyCC JIT. Git is unnecessary. Only native debugging and building
 require a system C compiler.
@@ -301,6 +310,11 @@ If you use the separately downloaded `logq-…` on macOS or Linux, give it
 execute permission with `chmod +x` after extracting the Actions artifact.
 
 ## Upstream Goose documentation
+
+The following text and performance claims describe the upstream
+[Goose benchmark suite](bench/results.md). See the
+[bit lang comparison plan](docs/design/bit-rust-roadmap.md) for the
+workloads and measurements needed to compare current bit and Rust builds.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo_white_fg_trans_bg_mini.png">

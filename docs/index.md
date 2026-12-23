@@ -1,43 +1,48 @@
-# Goose documentation
+# bit lang documentation
 
-Goose is a memory-safe systems language with no heap allocator, garbage
-collector, or lifetime annotations ([what it is and why](../README.md)). Start
-with the language guides below, arranged from introduction to detailed
-specification. The other documents cover the library, tools, and compiler.
+bit lang is an independent systems language built on Goose. Rust is our
+benchmark for systems development. Start with the [first project](../README.md#first-project)
+or read the [comparison criteria and current limitations](design/bit-rust-roadmap.md).
+The [bit lang specification guide](sunbit-spec.md) identifies the rules
+adopted from Goose and the changes made in bit. Some upstream guides and
+historical examples still use the name `goose`.
 
 ## The language, in reading order
 
 | Document | What it is | Read it when |
 |---|---|---|
-| [README](../README.md) | What Goose is and why, in one page, with the numbers. | You want to know whether to look further. |
-| [Tutorial](tutorial.md) | The language by example, concentrating on what is different about Goose: where values live, the array family, references that survive growth, enums in two sizes, `return … from`, threads. | You are new to Goose. It takes about an afternoon to read. |
+| [README](../README.md) | Build bit, run the first project and try the examples. | You want to run a program. |
+| [Tutorial](tutorial.md) | The shared language model, including storage, arrays, references, enums, `return … from` and threads. | You are learning the language. |
 | [Language reference](reference.md) | Every feature, topic by topic, with a compiling example for each. It covers the whole language in a form meant for reading, and points into the specification for every rule. | You know the basics and want all of it, or want to look something up. |
-| [Specification](goose_spec.md) | The exact rules, in the language an implementor needs: size classes, construction, the lifetime and shrink rules, the compilation model, the representation. | You want to know why something did not compile, or are writing an implementation. |
+| [bit lang specification guide](sunbit-spec.md) | Current contracts, accepted changes to the [Goose rules](goose_spec.md) and migration notes. | You need to check a rule or update an existing project. |
 
 ## Library and tools
 
-* [Standard library](stdlib.md): the sixteen modules, `std`, `dictionary`,
-  `vec`, `math`, `os`, `ffi`, `binary`, `base64`, `csv`, `json`, `regex`,
-  `exception`, and `gfx`, `audio`, `physics` and `ui` for graphics, sound,
-  rigid bodies and widgets. All are written in readable Goose under
-  `stdlib/`.
-* [The command line](command_line.md): every command and option of
-  `goose`: running, building and checking programs, what the compiler
-  prints, writing the C yourself, the formatter and the language server.
+* [Standard library](stdlib.md) covers the modules shipped with bit. The
+  current inventory has 28 public modules and one internal module. Use
+  `bit version` to identify your toolchain and `bit doc --std file` to
+  inspect its file module. See
+  [how standard and optional packages are distributed](design/sunbit-standard-packages.md).
+* [The command line](command_line.md) covers checking, running, building,
+  formatting, testing, watching, debugging and the language server. Run
+  `bit help` for the commands in your version.
 * [Building programs and using packages](packages.md): libraries from git
   repositories or directories, a program's own C, and how to make a
   package.
-* [Samples](../samples/README.md): thirty-one complete programs in reading
+* [Samples](../samples/README.md): complete programs in reading
   order, from a tour of the language to a JSON parser, a threaded
   Mandelbrot, a spinning cube and two small games.
 * [VS Code extension](../vscode/README.md): highlighting, checks on save,
   and one-key runs.
 * [Other editors](editors.md): the language server in Neovim, Helix,
-  Emacs and Zed, and `goose format`, the formatter, on save.
+  Emacs and Zed, and `bit format`, the formatter, on save.
 * [Debugging](debugger.md) covers `bit build -g`, stepping through
   `.goose` files in LLDB or GDB and setting up an editor.
 
 ## Benchmarks
+
+The following historical suite compares Goose, C++ and Rust. For bit
+development builds, see the [measurements and comparison plan](design/bit-rust-roadmap.md).
 
 * [Summary](../bench/summary.md): what the sixteen benchmarks show, gains
   and losses, and why.
@@ -132,13 +137,11 @@ and the reference describe what was built; these say why.
 
 ## Getting the compiler
 
-Prebuilt compilers for Windows, Linux and macOS are on the
-[releases page](https://github.com/aardappel/goose/releases); the
-[README](../README.md#install-a-release) says what each platform needs
-beside them, and how to [build from source](../README.md#build-and-run).
-For questions and discussion, use the
-[Discord](https://discord.gg/397eZdbnsR) and the
-[GitHub repository](https://github.com/aardappel/goose).
+[Build bit from source](../README.md#build-from-source-and-explore-examples)
+for the current development commands. The
+[verified preview](../README.md#try-a-bit-lang-candidate) for Windows,
+Linux and macOS retains the Sunbit name. Check the
+[version and rollback notes](design/sunbit-v1-review.md) before switching.
 
 ## Standalone pages
 
