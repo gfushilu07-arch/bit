@@ -1,7 +1,8 @@
-name: Toolchain and application trials
+name: Rehearse three downloaded targets at 49df6caf
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [codex/sunb-119-rehearsal]
 
 permissions:
   contents: read
@@ -29,7 +30,7 @@ jobs:
           python -B - <<'PY' >> "$GITHUB_OUTPUT"
           import sys
           sys.path.insert(0, 'test')
-          from release_preview import ACCEPTED, CURRENT_ROLLBACK
+          from rehearsal import ACCEPTED, CURRENT_ROLLBACK
           from toolchain_install import OLD, NEW
           assert OLD != NEW and NEW == CURRENT_ROLLBACK
           print('current=' + NEW)
@@ -61,7 +62,7 @@ jobs:
           if-no-files-found: error
       - name: Group the two full archives and the minimal one by target
         run: |
-          for t in linux-x64 windows-x64 macos-arm64 macos-x64; do
+          for t in linux-x64 windows-x64 macos-x64; do
             mkdir "$t"
             cp full/sunbit-*-"$t".* minimal/sunbit-*-"$t".* "$t/"
           done
@@ -71,8 +72,6 @@ jobs:
         with: {name: kit-windows-x64, path: windows-x64, compression-level: 0}
       - uses: actions/upload-artifact@v4
         with: {name: kit-macos-x64, path: macos-x64, compression-level: 0}
-      - uses: actions/upload-artifact@v4
-        with: {name: kit-macos-arm64, path: macos-arm64, compression-level: 0}
 
   build:
     name: Install and build / ${{ matrix.target }}
@@ -83,7 +82,6 @@ jobs:
         include:
           - {os: ubuntu-22.04, target: linux-x64}
           - {os: windows-2022, target: windows-x64}
-          - {os: macos-15, target: macos-arm64}
           - {os: macos-15-intel, target: macos-x64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

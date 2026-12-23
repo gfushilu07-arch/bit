@@ -17,7 +17,7 @@ import zipfile
 
 from minimal_inventory import check_minimal, minimal_name
 from packidx_cli import make_index
-from release_preview import ACCEPTED, CURRENT_ROLLBACK, rollback_asset
+from rehearsal import ACCEPTED, CURRENT_ROLLBACK, rollback_asset
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))

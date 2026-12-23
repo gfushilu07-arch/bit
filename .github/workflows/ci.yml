@@ -7,7 +7,7 @@
 # The runners bring the compilers
 # the test script looks for: MSVC and its bundled clang on Windows, gcc and
 # clang on Ubuntu, Apple clang on macOS.
-name: CI
+name: Rehearse ARM baseline at 49df6caf
 
 on:
   push:
@@ -20,22 +20,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tree-sitter:
-    name: Tree-sitter grammar and editor queries
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Check grammar and queries
-        run: python tree-sitter/build.py --check
-      - name: Check generated parser and Helix highlights are current
-        run: git diff --exit-code -- tree-sitter/src/parser.c tree-sitter/src/tree_sitter/parser.h tree-sitter/queries/helix/highlights.scm
-
   test:
     name: ${{ matrix.os }} / baseline
     runs-on: ${{ matrix.os }}
@@ -47,12 +31,14 @@ jobs:
       # stop finding out about the others.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [xcode-27]
 
     steps:
       # The gfx and physics packages are fetched from their own repositories
       # by the configure below (GOOSE_BUILTIN_LIBS), submodules and all.
       - uses: actions/checkout@v4
+        with:
+          ref: 49df6caf6bb70518ec424a0cd65c39a259ce45be
 
       - uses: actions/setup-python@v5
         with:
@@ -272,40 +258,3 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm test
-
-  sanitize:
-    name: Linux / ASan + UBSan
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      CC: clang
-      CXX: clang++
-      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
-      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
-
-      # No builtin packages: this is the build that takes the no-gfx and
-      # no-physics paths, where those tests still typecheck and generate C.
-      # The sanitizer profile exercises instrumented native programs.
-
-      # Instrument the C++ driver and its native C JIT runtime. TinyCC's
-      # generated code is exercised separately from instrumented native code.
-      - name: Configure instrumented compiler
-        run: >-
-          cmake -S . -B build-sanitize -DCMAKE_BUILD_TYPE=Debug
-          -DSUNBIT_SANITIZE_HOST=ON
-
-      - name: Build instrumented compiler
-        run: cmake --build build-sanitize --parallel 2
-
-      - name: Check threaded JIT host cleanup and process exits
-        run: python test/jit_host_sanitize.py --exe build-sanitize/bit
-
-      - name: Test compiler, generated C, runtime lifecycle and samples
-        run: python test/run_tests.py --exe build-sanitize/goose --profile sanitize --cc clang

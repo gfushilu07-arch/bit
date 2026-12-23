@@ -5,7 +5,7 @@ import stat
 import tarfile
 import zipfile
 
-from release_preview import ACCEPTED, rollback_asset
+from rehearsal import ACCEPTED, rollback_asset
 from release_target import check_executable
 
 

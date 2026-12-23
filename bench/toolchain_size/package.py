@@ -15,7 +15,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "test"))
 from minimal_inventory import check_minimal, digest, minimal_name
-from release_preview import ACCEPTED, rollback_asset
+from rehearsal import ACCEPTED, rollback_asset
 from release_target import RELEASE_TARGETS
 
 VERSION = "snapshot-949caaa"
@@ -126,7 +126,7 @@ def main():
         stage = Path(temp) / "dist"
         stage.mkdir()
         data = {}
-        for target in RELEASE_TARGETS:
+        for target in ACCEPTED[version][1]:
             with TemporaryDirectory(dir=temp) as work:
                 data[target] = build(args.assets, stage, target, Path(work), version)
                 print(target, data[target]["minimal"]["download"], flush=True)

@@ -1,0 +1,374 @@
+name: Independent rollback checks at 49df6caf
+
+on:
+  push:
+    branches: [codex/sunb-119-rehearsal]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: xcode-27, platform: macos-arm64}
+
+    env:
+      # Floating-point std::to_chars, which the compiler prints numbers
+      # with, is in the macOS C++ library from 13.3 on.
+      MACOSX_DEPLOYMENT_TARGET: "13.3"
+      # MSBuild's lingering nodes would hold the build tree the test moves.
+      MSBUILDDISABLENODEREUSE: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 49df6caf6bb70518ec424a0cd65c39a259ce45be
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      # As in ci.yml: what SDL3, built for the gfx package, talks to, and
+      # Mesa's lavapipe, a Vulkan device for the gfx samples to run on.
+      - name: Install SDL build dependencies
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libssl-dev libasound2-dev libpulse-dev libaudio-dev libfribidi-dev libjack-dev libsndio-dev
+          libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev
+          libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libdbus-1-dev
+          libibus-1.0-dev libudev-dev libthai-dev libpipewire-0.3-dev libwayland-dev
+          libdecor-0-dev liburing-dev mesa-vulkan-drivers libvulkan1
+
+      - name: Name the release
+        id: version
+        shell: bash
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="snapshot-49df6ca"
+          fi
+          echo "RELEASE_NAME=sunbit-$version-${{ matrix.platform }}" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "GOOSE_VERSION=$version" >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Windows ]; then
+            echo "GOOSE_CC=msvc" >> "$GITHUB_ENV"
+          fi
+
+      # The version the compiler reports: the tag, as the shallow checkout
+      # may have no tags for git describe to find.
+      - name: Configure
+        shell: bash
+        run: |
+          generator=()
+          if [ "$RUNNER_OS" = Windows ]; then generator=(-G "Visual Studio 17 2022" -A x64); fi
+          cmake -B build "${generator[@]}" -DCMAKE_BUILD_TYPE=Release -DGOOSE_BUILTIN_LIBS=all \
+            -DGOOSE_STDLIB_PATH= -DGOOSE_TCC_LIB_PATH= "-DGOOSE_VERSION=$GOOSE_VERSION" \
+            "-DSUNBIT_VERSION=$GOOSE_VERSION"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package
+        run: python scripts/package_release.py --build build --config Release --out dist/${{ env.RELEASE_NAME }}
+
+      - name: Archive
+        shell: bash
+        working-directory: dist
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a -tzip "$RELEASE_NAME.zip" "$RELEASE_NAME"
+          else
+            tar -czf "$RELEASE_NAME.tar.gz" "$RELEASE_NAME"
+          fi
+
+      # The compiler knows where its build put the standard library, TinyCC's
+      # runtime and the packages; with that gone it has to find them beside
+      # itself, as an unpacked release does.
+      - name: Move the build tree away
+        shell: bash
+        run: mv build build-moved
+
+      - name: Set up software Vulkan for strict Windows graphics checks
+        if: runner.os == 'Windows' && inputs.require_windows_gpu
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir sunbit-vulkan
+          cd sunbit-vulkan
+          curl --fail --location --retry 3 -o mesa.7z \
+            https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z
+          curl --fail --location --retry 3 -o runtime.zip \
+            https://sdk.lunarg.com/sdk/download/1.4.328.1/windows/VulkanRT-X64-1.4.328.1-Components.zip
+          printf '%s\n' \
+            '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z' \
+            '293efbb2c11e60429df7770f40e3c5c811a7fa42af81de0cc41e8718ddb2b373  runtime.zip' | sha256sum -c
+          7z e mesa.7z x64/lvp_icd.x86_64.json x64/vulkan_lvp.dll
+          7z e runtime.zip VulkanRT-X64-1.4.328.1-Components/x64/vulkan-1.dll
+          manifest=$(cygpath -aw lvp_icd.x86_64.json)
+          MSYS2_ARG_CONV_EXCL='*' reg.exe add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$manifest" /t REG_DWORD /d 0 /f
+          printf '%s\n' 'SDL_VIDEO_DRIVER=offscreen' 'SDL_GPU_DRIVER=vulkan' 'SDL_AUDIO_DRIVER=dummy' \
+            "SDL_VULKAN_LIBRARY=$(cygpath -aw vulkan-1.dll)" "VK_DRIVER_FILES=$manifest" \
+            'LP_NUM_THREADS=1' 'LP_NATIVE_VECTOR_WIDTH=128' >> "$GITHUB_ENV"
+
+      # A compiler that cannot find a package it has compiled in fetches and
+      # builds it into GOOSE_HOME instead (build/goose-home for the samples
+      # runner), which passes the samples but is not a release that works
+      # without git and cmake.
+      - name: Test the unpacked release
+        shell: bash
+        run: |
+          unpacked=$(mktemp -d)
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then
+            suffix=".exe"
+            python -m zipfile -e "dist/$RELEASE_NAME.zip" "$unpacked"
+          else
+            python -m tarfile -e "dist/$RELEASE_NAME.tar.gz" "$unpacked"
+          fi
+          package="$unpacked/$RELEASE_NAME"
+          unset GOOSE_STDLIB GOOSE_TCCLIB
+          python test/dir_entries.py --exe "$package/bit$suffix"
+          python test/process_capture.py --exe "$package/bit$suffix"
+          python test/safety_boundaries.py --exe "$package/bit$suffix"
+          python test/http1_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
+          python test/http1server_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
+          python test/sqlite_batch_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
+          python test/logstore_cli.py --exe "$package/bit$suffix" --examples "$package/examples"
+          python "$package/test/logstore_wait.py" --exe "$package/bit$suffix"
+          cmake -S "$package/examples/tlsecho/backend" -B tls-pilot -DCMAKE_BUILD_TYPE=Release
+          cmake --build tls-pilot --target sunbit_tls --config Release --parallel 4
+          cmake --install tls-pilot --config Release --component client --prefix "$PWD/tls-stage"
+          python -m pip install 'cryptography>=42'
+          backend=(tls-stage/lib/*)
+          python test/tlsecho_cli.py --exe "$package/bit$suffix" --project "$package/examples/tlsecho" \
+            --backend "${backend[0]}"
+          python test/getjson_cli.py --exe "$package/bit$suffix" --examples "$package/examples" \
+            --backend "${backend[0]}"
+          python test/httpclient_cli.py --exe "$package/bit$suffix" --examples "$package/examples" \
+            --backend "${backend[0]}"
+          python test/url_cli.py --exe "$package/bit$suffix" --examples "$package/examples" \
+            --backend "${backend[0]}"
+          if [ "$RUNNER_OS" = Linux ]; then
+            python test/release_vendor.py --exe "$package/bit" --out dist
+            (cd dist && sha256sum vendor-handoff.tar > vendor-handoff.sha256)
+          fi
+          python test/countctl_cli.py --exe "$package/bit$suffix" --examples "$package/examples" \
+            --target "${{ matrix.platform }}"
+          python -O test/project_test_levels.py --exe "$package/bit$suffix"
+          python -O test/project_test_debug.py --exe "$package/bit$suffix"
+          python -O test/project_test_json.py --exe "$package/bit$suffix"
+          python test/dbtables_cli.py --exe "$package/bit$suffix" --project "$package/examples/dbtables" \
+            --target "${{ matrix.platform }}"
+          python test/filescan_cli.py --exe "$package/bit$suffix" --project "$package/examples/filescan" \
+            --release-platform "${{ matrix.platform }}"
+          python test/tcp_cli.py --exe "$package/bit$suffix" --project "$package/examples/tcp-loopback" \
+            --release-platform "${{ matrix.platform }}" --driver
+          python test/logq_cli.py --exe "$package/bit$suffix" --project "$package/examples/logq" \
+            --native "$package/logq$suffix" --release-platform "${{ matrix.platform }}"
+          python test/packidx_cli.py --release "$package" --release-platform "${{ matrix.platform }}"
+          python test/pack_consumers.py --release "$package" --release-platform "${{ matrix.platform }}"
+          python test/sunbit_cli.py --bin-dir "$package" --unpacked
+          cp "$package/logq$suffix" "dist/logq-${RELEASE_NAME#sunbit-}$suffix"
+          sample_flags=(--cc "${GOOSE_CC:-native}" --require-all-modules)
+          if [ "$RUNNER_OS" = Windows ] && [ "${{ inputs.require_windows_gpu }}" = true ]; then
+            sample_flags+=(--require-gpu --gpu-jobs 1)
+          fi
+          python samples/run_samples.py --exe "$package/goose$suffix" --samples-dir "$package/samples" \
+            "${sample_flags[@]}"
+          if [ -e build/goose-home/pkg ]; then
+            echo "the release fetched packages it has compiled in:"; ls -R build/goose-home/pkg | head -20; exit 1
+          fi
+
+      # Transfer test input only. It is excluded from SHA256SUMS and publish.
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: vendor-handoff
+          path: |
+            dist/vendor-handoff.tar
+            dist/vendor-handoff.sha256
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.RELEASE_NAME }}
+          path: |
+            dist/${{ env.RELEASE_NAME }}.*
+            dist/logq-*
+          if-no-files-found: error
+
+  project:
+    name: Project acceptance / ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, platform: linux-x64}
+          - {os: windows-2022, platform: windows-x64}
+          - {os: macos-15-intel, platform: macos-x64}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 49df6caf6bb70518ec424a0cd65c39a259ce45be
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /docs/trials/bytecount/
+            /test/project_lsp.py
+            /test/project_library.py
+            /test/project_doc.py
+            /test/sqlite_package.py
+            /test/release_applications.py
+            /test/cache_dir.py
+            /test/project_edit.py
+            /test/project_transactions.py
+            /test/project_upgrade.py
+            /test/project_constraints.tsv
+            /test/project_vendor_delivery.py
+            /test/project_vendor_format.py
+            /test/project_vendored.py
+            /test/release_vendor.py
+            /bench/project_snapshot.py
+            /bench/snapshot.py
+            /bench/vendor_format.py
+            /test/lsp_protocol.py
+            /test/countd_stop.py
+            /test/countd_concurrency.py
+            /test/runtime/fixtures/stop_lifecycle.goose
+            /test/countd_service.py
+            /test/release_preview.py
+            /test/codegen/async_bundle_cleanup.goose
+            /test/expected/async_bundle_cleanup.out
+            /test/release_project.py
+            /test/stdlib_contract.py
+            /test/stdlib_contract/
+            /docs/stdlib-modules.tsv
+            /test/release_reliability.py
+            /test/release_rest.py
+            /src/runtime_inline.h
+            /src/runtime/
+            /test/user_*.py
+            /test/projtest_cli.py
+            /test/logstored_service.py
+            /test/thread_diagnostics.py
+            /test/runtime/fixtures/logstore_query.goose
+            /test/project_test_timeout.py
+            /test/process_capture.py
+            /test/runtime/fixtures/process_capture.goose
+            /test/package_lifecycle.py
+            /test/runtime/fixtures/package_lifecycle.c
+            /test/runtime/fixtures/package_lifecycle.h
+            /test/lifetimes/named_return_roots.goose
+            /test/expected/named_return_roots.out
+            /test/codegen/async_bundle_handoff.goose
+            /test/expected/async_bundle_handoff.out
+            /test/errors_tc/from_mutual_replaced.goose
+            /test/stdlib/file_read_checked.goose
+            /test/expected/file_read_checked.out
+            /test/filecopy_cli.py
+            /test/sqlite_batch_cli.py
+            /test/sqlite_scopes.py
+            /test/extern_dylib.py
+            /test/runtime/fixtures/sqlite_scopes.c
+            /test/runtime/fixtures/sqlite_scopes.goose
+            /test/runtime/fixtures/sqlite_bind_lifetime.goose
+            /test/release_target.py
+            /test/release_package_scopes.py
+            /test/packidx_cli.py
+            /test/public_registry.py
+            /test/stdlib/host_handle_bundle.goose
+            /test/expected/host_handle_bundle.out
+            /test/expected/host_handle_bundle.trace
+            /test/runtime/fixtures/file_handles.h
+            /scripts/toolchain.py
+      - name: Get the frozen original logq, packidx and finite countd projects
+        uses: actions/checkout@v4
+        with:
+          ref: 8bf32123043402adbf19bc42dc657ce60c1d0a7e
+          path: previous
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /examples/logq/
+            /examples/packidx/
+            /examples/countd/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          github-token: ${{ github.token }}
+          run-id: 51296588716
+          name: sunbit-snapshot-49df6ca-${{ matrix.platform }}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51296588716
+          name: vendor-handoff
+          path: dist
+      - name: Pin the pair against independently downloaded originals
+        env:
+          TARGET: ${{ matrix.platform }}
+        shell: bash
+        run: |
+          python -B - <<'PY'
+          from pathlib import Path
+          import os
+          sums={'logq-snapshot-49df6ca-linux-x64': '1fbd18106d83a8420eff4618396913d29023f00fe52e37e5ce047af97c1bc442', 'logq-snapshot-49df6ca-macos-x64': 'c3da0cee287c0636625df65a724d797be4522317692c123de56a11f5a04548cb', 'logq-snapshot-49df6ca-windows-x64.exe': '1410963028f2cc78c4c69bd9725503065cfdf4eb2c8fd410e42092e031669464', 'sunbit-snapshot-49df6ca-linux-x64.tar.gz': '3e1be1581356051de1caa6ecab0783b2d5946f0b6b84363e0c62d0f5b79b63d1', 'sunbit-snapshot-49df6ca-macos-x64.tar.gz': 'b401c3091d4e586d16668d2cc3dd85557366c0ae9adabf7cccb438c5110e4bcf', 'sunbit-snapshot-49df6ca-windows-x64.zip': '7cc58d3331a498f4637f07d84e662915704041d93842890896ef487d0dd12c60'}
+          lines = [f"{h}  {n}\n" for n,h in sums.items() if os.environ['TARGET'] in n]
+          assert len(lines) == 2
+          Path("dist/SHA256SUMS").write_text("".join(lines), encoding="ascii", newline="\n")
+          PY
+      - name: Identify the accepted rollback toolchain
+        id: rollback
+        env:
+          TARGET: ${{ matrix.platform }}
+        shell: bash
+        run: python test/release_preview.py --rollback-target "$TARGET" >> "$GITHUB_OUTPUT"
+      - name: Download the accepted rollback toolchain
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.rollback.outputs.run }}
+          name: ${{ steps.rollback.outputs.artifact }}
+          path: rollback
+      - name: Create, test and build offline from the downloaded toolchain
+        env:
+          VERSION: snapshot-49df6ca
+          TARGET: ${{ matrix.platform }}
+          ROLLBACK_ARCHIVE: ${{ steps.rollback.outputs.archive }}
+          COMPARE_PREVIOUS: 'true'
+          VENDOR_SHA256: 86eb1d3842ba520e4d88a017b4c98200e98d71f9b90f6811abfbd4d50d1e9672
+        run: |
+          extra=()
+          if [[ "$COMPARE_PREVIOUS" == true ]]; then
+            : "${ROLLBACK_ARCHIVE:?missing accepted rollback archive}"
+            extra+=(--previous-archive "rollback/$ROLLBACK_ARCHIVE" --countd-baseline previous/examples/countd)
+          fi
+          python test/release_project.py --local-pair --assets dist --platform "$TARGET" --version "$VERSION" \
+            --stdlib-report stdlib-report.txt --vendor-sha256 "$VENDOR_SHA256" --require-reliability --require-applications --require-registry --require-logstore --require-rest \
+            --require-threaded-jit --require-package-scopes --require-preview --require-countd --require-stop --require-concurrency \
+            --upgrade-from previous/examples "${extra[@]}"
+        shell: bash
+      - name: Record standard module and migration checks
+        if: always() && hashFiles('stdlib-report.txt') != ''
+        shell: bash
+        run: |
+          printf '### Standard library\n\n' >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/    /' stdlib-report.txt >> "$GITHUB_STEP_SUMMARY"
