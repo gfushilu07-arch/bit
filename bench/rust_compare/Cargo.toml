@@ -1,0 +1,8 @@
+[workspace]
+members = ["logq", "countd"]
+resolver = "2"
+
+[profile.small]
+inherits = "release"
+opt-level = "s"
+strip = "symbols"
