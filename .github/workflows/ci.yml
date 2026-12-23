@@ -39,9 +39,9 @@ jobs:
   test:
     name: ${{ matrix.os }} / baseline
     runs-on: ${{ matrix.os }}
-    # The combined project and compiler suites now take ~28 min on macOS.
+    # The combined project and compiler suites now take ~44 min on macOS.
     # Leave room for runner variation without changing individual deadlines.
-    timeout-minutes: 45
+    timeout-minutes: 65
     strategy:
       # One platform failing is a result about that platform, not a reason to
       # stop finding out about the others.
