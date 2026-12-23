@@ -1,0 +1,193 @@
+name: Toolchain and application trials
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PYTHONUTF8: '1'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    name: Verify archives and reproduce minimal installations
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: releases
+        run: |
+          python -B - <<'PY' >> "$GITHUB_OUTPUT"
+          import sys
+          sys.path.insert(0, 'test')
+          from release_preview import ACCEPTED, CURRENT_ROLLBACK
+          from toolchain_install import OLD, NEW
+          assert OLD != NEW and NEW == CURRENT_ROLLBACK
+          print('current=' + NEW)
+          print('run=' + str(ACCEPTED[NEW][0]))
+          print('old=' + OLD)
+          print('previous=' + str(ACCEPTED[OLD][0]))
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.releases.outputs.run }}
+          pattern: sunbit-${{ steps.releases.outputs.current }}-*
+          merge-multiple: true
+          path: full
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.releases.outputs.previous }}
+          pattern: sunbit-${{ steps.releases.outputs.old }}-*
+          merge-multiple: true
+          path: full
+      - name: Check source digests and pack twice
+        run: |
+          python -B bench/toolchain_size/package.py --assets full --out minimal --version '${{ steps.releases.outputs.current }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minimal
+          path: minimal
+          if-no-files-found: error
+      - name: Group the two full archives and the minimal one by target
+        run: |
+          for t in linux-x64 windows-x64 macos-arm64 macos-x64; do
+            mkdir "$t"
+            cp full/sunbit-*-"$t".* minimal/sunbit-*-"$t".* "$t/"
+          done
+      - uses: actions/upload-artifact@v4
+        with: {name: kit-linux-x64, path: linux-x64, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: kit-windows-x64, path: windows-x64, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: kit-macos-x64, path: macos-x64, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: kit-macos-arm64, path: macos-arm64, compression-level: 0}
+
+  build:
+    name: Install and build / ${{ matrix.target }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix: &platforms
+        include:
+          - {os: ubuntu-22.04, target: linux-x64}
+          - {os: windows-2022, target: windows-x64}
+          - {os: macos-15, target: macos-arm64}
+          - {os: macos-15-intel, target: macos-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      TARGET: ${{ matrix.target }}
+      MSBUILDDISABLENODEREUSE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit-${{ matrix.target }}
+          path: assets
+      - name: Install, update, rollback and preserve projects
+        run: |
+          python -B test/toolchain_install.py build --assets assets --home "$RUNNER_TEMP/bit-tools" --out handoff/install
+          python -B - <<'PY' >> "$GITHUB_ENV"
+          from pathlib import Path
+          import os,sys
+          sys.path.insert(0, 'test')
+          from toolchain_install import OLD, NEW, bitup
+          root = Path(os.environ['RUNNER_TEMP']) / 'bit-tools/toolchains'
+          print('SDK=' + str(root / NEW))
+          for key, name in [('BIT', NEW), ('PREVIOUS', OLD)]:
+              print(key + '=' + str(root / name / ('bit' + bitup.EXE)))
+          PY
+      - name: Test, repair, build, roll back and restore the log filter
+        run: python -B test/trial_log.py build --target "$TARGET" --exe "$BIT" --previous "$PREVIOUS" --out handoff/logfilter
+      - name: Package SQLite and HTTPS applications
+        run: |
+          python -m pip install 'cryptography>=42'
+          python -B test/package_app_tls.py --out backend
+          backend=(backend/lib/*)
+          python -B test/package_app.py build --target "$TARGET" --exe "$BIT" --examples "$SDK/examples" --backend "${backend[0]}" --out handoff/apps
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ matrix.target }}
+          path: handoff
+          if-no-files-found: error
+          overwrite: true
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Install GNU time for peak RSS
+        if: runner.os == 'Linux'
+        run: test -x /usr/bin/time || (sudo apt-get update && sudo apt-get install -y time)
+      - name: Fetch locked Rust dependencies before timing
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          cargo +1.95.0 fetch --locked --manifest-path bench/rust_compare/Cargo.toml
+      - name: Compare paired builds and workloads offline
+        env:
+          RUSTUP_TOOLCHAIN: '1.95.0'
+        run: |
+          python -B -m unittest discover -s bench/rust_compare
+          mkdir comparison
+          python -B bench/rust_compare/measure.py --bit "$BIT" --output comparison/raw.json --rounds 3
+          python -B bench/rust_compare/report.py comparison/raw.json > comparison/report.md
+          cat comparison/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compare-${{ matrix.target }}
+          path: comparison
+          if-no-files-found: error
+          overwrite: true
+
+  verify:
+    name: Fresh runner / ${{ matrix.target }}
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: handoff-${{ matrix.target }}
+          path: handoff
+      - name: Run all standalone apps before downloading any SDK
+        run: |
+          python -m pip install 'cryptography>=42'
+          mkdir results
+          python -B test/trial_log.py verify --target "$TARGET" --input handoff/logfilter --out results/logfilter.json
+          python -B test/package_app.py verify --target "$TARGET" --input handoff/apps --out results/apps.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: kit-${{ matrix.target }}
+          path: assets
+      - name: Rebuild the transferred project offline with the minimal SDK
+        run: python -B test/toolchain_install.py verify --assets assets --input handoff/install --out results/install.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verify-${{ matrix.target }}
+          path: results
+          if-no-files-found: error
+          overwrite: true
