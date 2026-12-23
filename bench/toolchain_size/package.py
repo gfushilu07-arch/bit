@@ -75,16 +75,16 @@ def stats(folder, archive, normalized):
                 download=archive.stat().st_size, normalized=normalized.stat().st_size, sha256=sha)
 
 
-def build(assets, output, target, work):
-    dirname, filename = rollback_asset(VERSION, target)
+def build(assets, output, target, work, version=VERSION):
+    dirname, filename = rollback_asset(version, target)
     source = assets / filename
     with source.open("rb") as stream:
-        if digest(stream).hex() != ACCEPTED[VERSION][1][target]:
+        if digest(stream).hex() != ACCEPTED[version][1][target]:
             raise ValueError(f"{source}: expected the accepted full download")
     unpack(source, work)
     full = work / dirname
     small = work / dirname.replace("sunbit-", "sunbit-minimal-", 1)
-    archive = work / minimal_name(VERSION, target)
+    archive = work / minimal_name(version, target)
     normal = work / filename
     pack(full, normal)
     original = stats(full, source, normal)
@@ -96,7 +96,7 @@ def build(assets, output, target, work):
                         "--out", dest], check=True, timeout=90, stdout=subprocess.DEVNULL)
         current = parent / archive.name
         pack(dest, current)
-        check_minimal(current, source, VERSION, target)
+        check_minimal(current, source, version, target)
         info = stats(dest, current, current)
         if index == 0:
             current.rename(archive)
@@ -113,7 +113,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True, help="new directory, separate from --assets")
+    parser.add_argument("--version", default=VERSION, choices=ACCEPTED)
     args = parser.parse_args()
+    version = args.version
     output = args.out.resolve()
     if output.is_relative_to(args.assets.resolve()):
         parser.error("keep the original assets separate")
@@ -126,12 +128,12 @@ def main():
         data = {}
         for target in RELEASE_TARGETS:
             with TemporaryDirectory(dir=temp) as work:
-                data[target] = build(args.assets, stage, target, Path(work))
+                data[target] = build(args.assets, stage, target, Path(work), version)
                 print(target, data[target]["minimal"]["download"], flush=True)
-        (stage / "sizes.json").write_text(json.dumps(dict(version=VERSION, zlib=zlib.ZLIB_RUNTIME_VERSION,
+        (stage / "sizes.json").write_text(json.dumps(dict(version=version, zlib=zlib.ZLIB_RUNTIME_VERSION,
                                                          targets=data), indent=2) + "\n", encoding="utf-8")
         (stage / "SHA256SUMS").write_text("".join(
-            f"{row['minimal']['sha256']}  {minimal_name(VERSION, target)}\n" for target, row in data.items()),
+            f"{row['minimal']['sha256']}  {minimal_name(version, target)}\n" for target, row in data.items()),
             encoding="ascii", newline="\n")
         stage.rename(output)
 

@@ -56,8 +56,8 @@ def members(stream, target):
 def expected_files(full_archive: Path, version: str, target: str) -> dict[str, bytes]:
     """Derive the required paths independently of the packager and any supplied manifest."""
     root, filename = rollback_asset(version, target)
-    if version != "snapshot-949caaa" or target not in ACCEPTED[version][1] or full_archive.name != filename:
-        raise ValueError("expected the accepted snapshot-949caaa archive for the selected target")
+    if version not in ACCEPTED or target not in ACCEPTED[version][1] or full_archive.name != filename:
+        raise ValueError("expected an accepted archive for the selected target")
     bit = "bit.exe" if target == "windows-x64" else "bit"
     files = {}
     with full_archive.open("rb") as stream:
@@ -68,14 +68,20 @@ def expected_files(full_archive: Path, version: str, target: str) -> dict[str, b
             if directory:
                 continue
             name = PurePosixPath(path).relative_to(root).as_posix()
-            if name in ("pkg/gfx/LICENSE", "pkg/physics/LICENSE"):
+            if name == "docs/minimal.md" and version != "snapshot-949caaa":
+                name = "README.md"
+            elif name in ("pkg/gfx/LICENSE", "pkg/physics/LICENSE"):
                 name = "licenses/" + name.removeprefix("pkg/")
             elif name not in (bit, "LICENSE") and not name.startswith(("stdlib/", "tcclib/", "licenses/")):
                 continue
             if not size or name in files:
                 raise ValueError(f"{path}: empty or duplicate source")
             files[name] = digest(data)
-    # Fixed alongside the accepted snapshot. Later documentation can change.
+    if version != "snapshot-949caaa":
+        if "README.md" not in files:
+            raise ValueError("missing minimal guide in the accepted full archive")
+        return files
+    # The first snapshot predates the guide.
     files["README.md"] = bytes.fromhex("3aee1d1cd1efa74f9043243d1f27781937642644f16affa6327161e3d7535b29")
     return files
 
