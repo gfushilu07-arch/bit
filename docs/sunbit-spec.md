@@ -12,7 +12,9 @@ bit lang 是基于 Goose 开发的独立系统语言，工具链命令为 **`bit
 
 同时通过源码 CI 和四平台下载件验收的首个 `linear` 工具链为 `snapshot-80ce965`。[候选与逐平台摘要](design/sunbit-project-packages.md#snapshot-80ce965-四平台候选验收)
 
-bit lang 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-949caaa`](design/sunbit-v1-review.md#snapshot-949caaa-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
+bit lang 处于 **0.1 阶段**，源码默认版本为 `0.1.0`。当前通过四平台验收的工具链为 [`snapshot-49df6ca`](design/sunbit-v1-review.md#snapshot-49df6ca-四平台验收)。维护者已决定暂不进入 v1 稳定化。[0.1 兼容范围、升级回退与 v1 差距](design/sunbit-v1-review.md)。
+
+`snapshot-49df6ca` 提供 `bit init --with-tests`、`dev`、`debug` 和原生构建预设。旧版原件 `snapshot-949caaa` 可读回新版写入的用户数据。回退时应恢复旧版工程和锁，并成套切换工具链。可选的[安装与选版启动器](toolchains.md)随源码提供。
 
 `snapshot-bf7427e` 首次随包提供 `logstore`、`logstored` 和支持两级时限的 `projtest`。前两个工程需配套的编译器、运行时和标准库。回退到 `snapshot-6196c60` 会缺少 `file::identity` 和 `io::wait_thread`。新版 `projtest` 可向两版的 `bit test` 请求格式 2，旧版 `projtest` 仍按格式 1 工作。[各项能力的源码起点和回退验证](design/sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)
 

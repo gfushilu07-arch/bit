@@ -10,8 +10,14 @@ from release_target import RELEASE_TARGETS, check_release_target, standalone_env
 
 HERE = Path(__file__).resolve().parent
 # A run and its independently verified inner archive digests travel together.
-CURRENT_ROLLBACK = "snapshot-949caaa"
+CURRENT_ROLLBACK = "snapshot-49df6ca"
 ACCEPTED = {
+    "snapshot-49df6ca": (51296588716, {
+        "linux-x64": "3e1be1581356051de1caa6ecab0783b2d5946f0b6b84363e0c62d0f5b79b63d1",
+        "windows-x64": "7cc58d3331a498f4637f07d84e662915704041d93842890896ef487d0dd12c60",
+        "macos-x64": "b401c3091d4e586d16668d2cc3dd85557366c0ae9adabf7cccb438c5110e4bcf",
+        "macos-arm64": "980076eef3f995a3a8abbf16984afb9e8f5e69012b8cf7524e4e9a93e805fd2f",
+    }),
     "snapshot-949caaa": (49773690542, {
         "windows-x64": "a7153b8a834dfd02435a011284d3f6dd0e2c61ee89253d1e6526fcf355fe8ea0",
         "linux-x64": "5d2ba1d5cb99ec9f076bc2a3ef3d3283ec1e2d63c144f1a87a885cc5e7947d47",

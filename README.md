@@ -23,8 +23,8 @@ For example, declare `r: linear file::Reader` and close it with
 
 ## First project
 
-Use a recent source build for this walkthrough. The verified
-[`snapshot-949caaa` download](#try-a-bit-lang-candidate) predates
+Use the [`snapshot-49df6ca` download](#try-a-bit-lang-candidate) or a recent
+source build for this walkthrough. The previous `snapshot-949caaa` predates
 `init --with-tests`, `dev`, `debug` and `build --profile`.
 
 Keep the unpacked toolchain together and add the directory containing
@@ -198,7 +198,7 @@ The current source build reports `bit lang 0.1.0`. The verified
 banner and project greeting. Existing `.goose` files, `bit.project`,
 `bit.lock`, cache settings and `SUNBIT_*` variables continue to work.
 Scripts that parse `bit version` should allow both names during migration.
-Sign in to GitHub to download the verified candidate [`snapshot-949caaa`](https://github.com/gfushilu07-arch/bit/actions/runs/49773690542).
+Sign in to GitHub to download the verified candidate [`snapshot-49df6ca`](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716).
 From the unpacked directory, run `python3 -I -B test/registry_release.py`
 (`python` on Windows) to try the [Git registry drill](docs/packages.md#running-the-packaged-registry-drill)
 with temporary keys and local repositories.
@@ -211,12 +211,12 @@ Use [`bit vendor --locked`](docs/packages.md#exporting-locked-sources) to
 export the dependencies of a locked project. Copy the project, including
 `bit.lock` and `vendor/`, to the receiving machine. Run `bit check --vendored`
 and keep `--vendored` on subsequent build and test commands.
-[Archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-949caaa-四平台验收)
-cover all four targets. To roll back to [`snapshot-bf7427e`](https://github.com/gfushilu07-arch/bit/actions/runs/49765033024),
+[Archive hashes and platform results](docs/design/sunbit-v1-review.md#snapshot-49df6ca-四平台验收)
+cover all four targets. To roll back to [`snapshot-949caaa`](https://github.com/gfushilu07-arch/bit/actions/runs/49773690542),
 restore its compiler, runtime and standard library together. Keep the original
 project sources and lock. The older toolchain runs its original `logstore`
-and `logstored` projects. Keep the newer toolchain for `userd`, which uses
-`io::notify_progress` and `io::wait_progress`.
+and `logstored` projects. Its original `userd` also reads the database
+updated by this candidate.
 
 Projects pinned to source that still uses `own` can use `snapshot-da4dbf1`
 with its bundled standard library. Keep a copy of the original lock when migrating

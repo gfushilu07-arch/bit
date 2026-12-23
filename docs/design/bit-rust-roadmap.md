@@ -8,26 +8,26 @@
 
 ## 先区分产品目标、源码和下载件
 
-产品目标已确定。以下盘点固定在 [bit 主线 `34b82979`](https://github.com/gfushilu07-arch/bit/tree/34b8297987ca702aab3f0f1db9d20c5fd7037f3e) 和 [Goose `052dc6ff`](https://github.com/aardappel/goose/tree/052dc6ff8d749decc0346ee1bb73dc2772385115)。具体试点仍待评审，开发状态以看板为准。仓库根目录的 `TASKLIST-2026-12-23.md` 保留本次快照。
+产品目标已确定。以下盘点固定在 [bit 主线 `34b82979`](https://github.com/gfushilu07-arch/bit/tree/34b8297987ca702aab3f0f1db9d20c5fd7037f3e) 和 [Goose `052dc6ff`](https://github.com/aardappel/goose/tree/052dc6ff8d749decc0346ee1bb73dc2772385115)。交付与性能试点补录至 `snapshot-49df6ca`，开发状态以看板为准。
 
 | 层次 | 使用者今天能依赖什么 |
 | --- | --- |
 | 语言与实现 | 以 [bit lang 规范入口](../sunbit-spec.md) 采纳的规则为准。C++20 前端分析语法、解析名称、检查类型与引用来源，优化后生成 C。TinyCC 用于进程内 JIT，宿主 C 工具链生成原生程序。Rust 是产品能力和实测体验的参照。当前编译器源自 Goose，未采用 rustc，也没有直接编译 Rust 源码或 crate 的兼容承诺。 |
 | 源码开发预览 | 主命令 `bit`，沿用 `.goose`、`bit.project`、`bit.lock`、`SUNBIT_*` 和已有协议。可用 `init --with-tests`、`format`、`check`、`run`、`test`、`dev`、`debug`、`build`、`lsp`。调试和构建受平台约束，详见[命令手册](../command_line.md)。 |
-| 已验收下载件 | [`snapshot-949caaa`](https://github.com/gfushilu07-arch/bit/actions/runs/49773690542) 保留 Sunbit 名称，通过 macOS arm64、macOS x64、Linux x64、Windows x64 解包验收。下载需登录 GitHub。2026-12-23 核对时，[四份归档和摘要](https://github.com/gfushilu07-arch/bit/actions/runs/49773690542#artifacts) 均标为 2027-03-16 到期。可运行基本工程及可写服务演示。与当前源码相差 65 次提交，不能照搬新命令。 |
-| 版本承诺 | 源码默认 `0.1.0`，仍为开发预览。尚未签收新版四平台候选，也未决定 v1 稳定范围。旧工程回退要保留源码、原锁、运行时、标准库及匹配的可执行工具。 |
+| 已验收下载件 | [`snapshot-49df6ca`](sunbit-v1-review.md#snapshot-49df6ca-四平台验收) 通过四平台验收。[从 GitHub 下载](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716)需要登录。可切回 `snapshot-949caaa` 的原始工程和锁。 |
+| 版本承诺 | 源码默认 `0.1.0`，仍为开发预览。v1 稳定范围尚未确定。旧工程回退要保留源码、原锁、运行时、标准库及匹配的可执行工具。 |
 
 **可复核的版本差异。** macOS arm64 上，旧候选拒绝 `bit init --with-tests` 和 `--profile`，也没有 `dev`、`debug` 的帮助。`7b2860a3` 的开发构建通过新模板的离线测试，`dev-fast` 与 `small` 都输出 42。两次验证的命令和限制见 [SUNB-119](https://multica.ai/sunbit/issues/01a29328-acba-73a4-9444-109abfe132d1)。开发构建与本次盘点提交之间只有设计检查配置差异。
 
 ## J · 0.1 交付和可靠性
 
-[本次源码 CI](https://github.com/gfushilu07-arch/bit/actions/runs/51058085036) 的 macOS、Tree-sitter、Linux ASan 与 UBSan 作业通过。以下两项在 `49df6caf` 的[源码 CI](https://github.com/gfushilu07-arch/bit/actions/runs/51296584439) 已通过原调试步骤。完整基线、应用和回退另行核对。
+[修复前的源码 CI](https://github.com/gfushilu07-arch/bit/actions/runs/51058085036) 的 macOS、Tree-sitter、Linux ASan 与 UBSan 作业通过。以下两项在 `49df6caf` 的[源码 CI](https://github.com/gfushilu07-arch/bit/actions/runs/51296584439) 已通过原调试步骤。完整基线、应用和回退见[四平台验收记录](sunbit-v1-review.md#snapshot-49df6ca-四平台验收)。
 
 | 路径 | 卡片与通过条件 |
 | --- | --- |
 | Linux | [SUNB-149](https://multica.ai/sunbit/issues/01a2a208-b1fb-753d-ae7c-4a395554e3a5) · `d4fa0f7e` 用测试专用的 C 程序替换重命名的系统 `sleep`。回放保留正确停点、变量及退出状态检查，新增子进程提前退出反例。Linux 托管基线与本机 GDB 通过。 |
 | Windows | [SUNB-150](https://multica.ai/sunbit/issues/01a2a208-becf-7d75-8231-44284c9541d4) · `fc87b801` 修复带时限的 Visual Studio 环境查询。`test/debug_values.py` 返回 `ready`，PDB 和源码绑定检查通过。`a9f136af` 覆盖已加载开发环境的终端。交互式后端仍返回 `unsupported_backend`。 |
-| 四个下载件 | [SUNB-119](https://multica.ai/sunbit/issues/01a29328-acba-73a4-9444-109abfe132d1) · [SUNB-120](https://multica.ai/sunbit/issues/01a29329-4f41-77f1-9f22-81fad5ebdc02)、[SUNB-121](https://multica.ai/sunbit/issues/01a29329-6790-791c-9020-db854c847ee7)、[SUNB-122](https://multica.ai/sunbit/issues/01a29329-81c9-7531-8e42-e317a6e63440) 已完成本地复验。修复后用同一提交跑完整 CI 与 `compare_previous`，核对归档摘要、架构、运行时身份、首次开发流程、原锁、只读与可写数据库回退。通过后再更新下载和版本说明。候选验收跳过 Publish。 |
+| 四个下载件 | [SUNB-119](https://multica.ai/sunbit/issues/01a29328-acba-73a4-9444-109abfe132d1) · [SUNB-120](https://multica.ai/sunbit/issues/01a29329-4f41-77f1-9f22-81fad5ebdc02)、[SUNB-121](https://multica.ai/sunbit/issues/01a29329-6790-791c-9020-db854c847ee7)、[SUNB-122](https://multica.ai/sunbit/issues/01a29329-81c9-7531-8e42-e317a6e63440) 已完成本地复验。`49df6caf` 的完整 CI 与 `compare_previous` 通过，已核对归档摘要、架构、运行时身份、首次开发流程、原锁、只读与可写数据库回退。候选验收跳过 Publish。 |
 | `countd` 连续运行 | [SUNB-41](https://multica.ai/sunbit/issues/01a25f16-c038-7b45-b225-b353926351cd) · 第七轮自北京时间 12 月 23 日 10:50:22 起算，16:18 复核约 5 小时 28 分钟、329 个窗口、零重启。最早 12 月 25 日 10:50 满 48 小时。以同一实例单调时钟达到 172,800 秒为准，前六轮不累加。还要核对首末小时、延迟、错误、FD、RSS、写锁、在途停机、快照和重启。 |
 
 ## 怎么和 Rust 比

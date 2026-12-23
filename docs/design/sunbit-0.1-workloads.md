@@ -4,7 +4,13 @@
 
 ## 源码与下载件的能力对照
 
-2026-12-16 · [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb) · 当前候选为 [`snapshot-949caaa`](sunbit-v1-review.md#snapshot-949caaa-四平台验收)，回退版本为 [`snapshot-bf7427e`](sunbit-v1-review.md#snapshot-bf7427e-四平台验收)。
+2026-12-23 · [SUNB-119](https://multica.ai/sunbit/issues/SUNB-119) · [snapshot-49df6ca 四平台结果](sunbit-v1-review.md#snapshot-49df6ca-四平台验收)
+
+当前候选支持带测试模板、文件监听、源码调试和 `dev-fast`、`small`。在四个平台用 `snapshot-949caaa` 原件重建只读和可写服务。三轮只读查询均返回 2。旧版建记录，新版更新并拒绝过期写，回退后旧版读到版本 2。旧版缺少新模板、预设和调试入口，保留旧项目与原锁。调试后端见[命令手册](../command_line.md#bit-debug)。连续 48 小时长测独立验收。
+
+### 上一批下载件的能力
+
+2026-12-16 · [SUNB-109](https://multica.ai/sunbit/issues/01a27d3a-0afe-7a12-b70c-bff36a64c6fb) · 当时的候选为 [`snapshot-949caaa`](sunbit-v1-review.md#snapshot-949caaa-四平台验收)，回退版本为 [`snapshot-bf7427e`](sunbit-v1-review.md#snapshot-bf7427e-四平台验收)。
 
 | 场景 | [源码 CI](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690666) | [四平台候选](https://github.com/gfushilu07-arch/sunbit/actions/runs/49773690542) | 使用边界 |
 | --- | --- | --- | --- |
@@ -20,7 +26,7 @@
 
 ### 可写服务与独立客户端
 
-2026-12-20 · [SUNB-121](https://multica.ai/sunbit/issues/01a29329-6790-791c-9020-db854c847ee7) · 本地复验分两条路径，已验收候选仍为 `snapshot-949caaa`。
+2026-12-20 · [SUNB-121](https://multica.ai/sunbit/issues/01a29329-6790-791c-9020-db854c847ee7) · 本地复验分两条路径，当时的已验收候选为 `snapshot-949caaa`。
 
 | 验证对象 | 工程和工具链 | 通过条件 |
 | --- | --- | --- |

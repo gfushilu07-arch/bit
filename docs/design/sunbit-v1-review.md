@@ -4,7 +4,7 @@
 
 2026-12-09，维护者在 [Multica SUNB-12](https://multica.ai/sunbit/issues/01a25588-dccb-7991-906a-d3d2be2ec6c7) 的四平台验收通过后决定进入 **0.1**，暂不进入 v1 稳定化。维护者希望等 Sunbit 足以承担完整的开发需求后再评议 v1。CLI、解析器和文件处理是 0.1 已有证据的起点，不作为缩小 v1 目标的决定。
 
-源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前通过四平台验收的候选为 [`snapshot-949caaa`](#snapshot-949caaa-四平台验收)。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
+源码的默认产品版本为 `0.1.0`。进入 0.1 阶段时验收的候选为 `snapshot-97d00b2`。当前通过四平台验收的候选为 [`snapshot-49df6ca`](#snapshot-49df6ca-四平台验收)。没有创建 `v0.1.0` 标签或正式 Release。全新 CMake 配置采用新的默认值；从旧源码复用构建目录且未自定义版本时，可以用 `cmake -S . -B build -U SUNBIT_VERSION` 清除旧缓存值，再构建 `bit`。
 
 | 范围 | 本轮可复验的行为 | 需要维护者界定的边界 |
 | --- | --- | --- |
@@ -33,6 +33,32 @@
 2026-12-16 · [SUNB-95](https://multica.ai/sunbit/issues/01a278bc-7e7c-7f16-a919-366b5f597b90) · 使用 Apple Clang 21.0.0 构建 `local-e1967480`，清空编译时标准库和 TinyCC 路径，关闭预选内建包。macOS arm64 和 x64（Rosetta）分别解包后，核对了 48 个输入文件、异步后端和程序架构。与原始 C10 归档交叉重建 `logq`、`packidx`、`projtest`，三阶段输出和原锁一致。C10 未包含 `logstored`，也无法编译当前服务源码。要继续使用这个服务须保留新工具链，详见[版本要求和本地测量](sunbit-0.1-workloads.md#logstore-与测试工具的版本要求)。
 
 两个目标的本地包均通过 CLI、JSON 与 LSP 诊断、两级超时及 JIT 与原生 `-O0`、`-O2` 的服务测试。每组对照 11 次计数，8 份锁保持不变。以上只记录本地预检。托管结果及下载件摘要见下文。
+
+## snapshot-49df6ca 四平台验收
+
+2026-12-23 · [SUNB-119](https://multica.ai/sunbit/issues/SUNB-119) · [49df6caf](https://github.com/gfushilu07-arch/bit/commit/49df6caf6bb70518ec424a0cd65c39a259ce45be) · [源码 CI](https://github.com/gfushilu07-arch/bit/actions/runs/51296584439) · [下载及回退](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716)
+
+同一提交通过五项源码作业、四项构建与解包、汇总校验和四项工程验收。使用 `compare_previous=true`，跳过 Publish。旧版使用 [snapshot-949caaa 原包](#snapshot-949caaa-四平台验收)。本批编译器报告 `bit lang`，运行时标识为 `fc8df77b0efe`。标准库保持 29 个模块、850 条公开声明。归档文件仍以 `sunbit-` 开头。
+
+| 平台 | C 编译器 | SQLite 版本整数 | 内层工具链归档 SHA-256 | 复验日志 |
+| --- | --- | --- | --- | --- |
+| linux-x64 | GNU 11.4.0 | 3037002 | `3e1be1581356051de1caa6ecab0783b2d5946f0b6b84363e0c62d0f5b79b63d1` | [解包](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716/job/158540419023) · [工程与回退](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716/job/158540421390) |
+| windows-x64 | MSVC 19.44.35230.0 | 3053004 | `7cc58d3331a498f4637f07d84e662915704041d93842890896ef487d0dd12c60` | [解包](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716/job/158540498245) · [工程与回退](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716/job/158540420207) |
+| macos-x64 | AppleClang 17.0.0.17000013 | 3043002 | `b401c3091d4e586d16668d2cc3dd85557366c0ae9adabf7cccb438c5110e4bcf` | [解包](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716/job/158540513062) · [工程与回退](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716/job/158540419718) |
+| macos-arm64 | AppleClang 17.0.0.17000013 | 3043002 | `980076eef3f995a3a8abbf16984afb9e8f5e69012b8cf7524e4e9a93e805fd2f` | [解包](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716/job/158540419528) · [工程与回退](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716/job/158540417722) |
+
+已复核六项 GitHub 产物的来源、大小和外层 SHA-256。`SHA256SUMS` 自身摘要为 `eff8c0eeadb6fc9ea6c5d36e583d0053a00cdb02e86f77f1ff47652cca56a344`，记录四份工具链与四份独立 `logq`。各工具链核对架构、独立程序与包内副本、153 项日志与 REST 输入及 349 个同修订文件。跨平台供应包摘要为 `86eb1d3842ba520e4d88a017b4c98200e98d71f9b90f6811abfbd4d50d1e9672`。
+
+```text
+1fbd18106d83a8420eff4618396913d29023f00fe52e37e5ce047af97c1bc442  logq-snapshot-49df6ca-linux-x64
+5f5bf086bdff87b291b7903f051cbb2384c38634998be84a28c495e5f442ddf3  logq-snapshot-49df6ca-macos-arm64
+c3da0cee287c0636625df65a724d797be4522317692c123de56a11f5a04548cb  logq-snapshot-49df6ca-macos-x64
+1410963028f2cc78c4c69bd9725503065cfdf4eb2c8fd410e42092e031669464  logq-snapshot-49df6ca-windows-x64.exe
+```
+
+用旧版原工程和锁按旧、新、旧运行。`logstore` 与 `logstored` 均读出 2，锁和数据库副本不变。`userd` 用同一个 SQLite 文件，旧版建记录并返回 201，新版读写返回 200、200，过期写返回 409。退回旧版后返回 200，读到 `(23, 'after', 2)`。每次停机后独立核对行、独占锁与完整性。详见[复验步骤](../testing.md)与[版本边界](sunbit-0.1-workloads.md#源码与下载件的能力对照)。
+
+四份下载件在仓库外复跑首个工程、诊断、离线测试、监听、LSP 和两种原生预设。开发机覆盖 macOS arm64、Rosetta x64、WSL2 Linux x64、Windows 11 x64。Linux GDB、macOS LLDB 读到 19、23、-4，Windows 验证 PDB 产物，交互观测仍返回 `unsupported_backend`。Intel 和其他三目标另有上表的原生托管工程验收。首次 Windows 源码作业的图形 JIT 输出差异未能稳定复现，保留原预期。macOS arm64 无运行器时的取消未计作通过。
 
 ## snapshot-949caaa 四平台验收
 

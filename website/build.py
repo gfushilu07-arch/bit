@@ -89,7 +89,7 @@ def page(lang):
     text = (HERE / "index.html").read_text(encoding="utf-8")
     for key, value in {
         "LANG": lang, "PATH": "/" if lang == "zh-Hans" else "/en/",
-        "REPO": REPO, "RUN": REPO + "/actions/runs/49773690542",
+        "REPO": REPO, "RUN": REPO + "/actions/runs/51296588716",
         "EXAMPLES": "\n".join(map(example, SAMPLES)),
         "INSTALL": "\n".join(map(install, PLATFORMS)),
     }.items():

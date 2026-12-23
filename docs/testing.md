@@ -113,6 +113,10 @@ The hosted release jobs always require the complete eight-file manifest.
 To replay a new run, download its artifacts into `dist/` with the directories
 merged. Set `VERSION` to the candidate name, `TARGET` to the matching host
 platform and `PREVIOUS` to the pinned older toolchain archive outside `dist/`.
+To replay [SUNB-119 (`snapshot-49df6ca`)](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716),
+use the matching [`snapshot-949caaa` archive](https://github.com/gfushilu07-arch/bit/actions/runs/49773690542)
+as `PREVIOUS`. Keep `--require-rest` to verify both read-only and writable rollback.
+The [toolchain trials](toolchains.md) also transfer projects and applications between jobs.
 To replay [SUNB-109 (`snapshot-949caaa`)](https://github.com/gfushilu07-arch/bit/actions/runs/49773690542),
 use [`snapshot-bf7427e`](https://github.com/gfushilu07-arch/bit/actions/runs/49765033024)
 for the same CPU and OS as `PREVIOUS`. This comparison needs its original
@@ -443,8 +447,7 @@ The unpacked tree has no independent proof of provenance. For the
 four-target comparison, follow the [source checkout protocol](../bench/toolchain_size/README.md)
 to verify the original downloads, create reproducible archives and test
 each on its own target. The optional `--minimal-dir` check in
-`test/release_inventory.py` requires the accepted `snapshot-949caaa`
-archives and still checks the complete candidate. No minimal artifact is
+`test/release_inventory.py` requires pinned full archives for the selected version and still checks the complete candidate. No minimal artifact is
 published by the release workflow.
 
 ### Rehearse one local build

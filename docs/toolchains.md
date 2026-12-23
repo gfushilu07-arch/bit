@@ -64,6 +64,8 @@ bit toolchain uninstall snapshot-949caaa
 
 完整包带示例、文档和包资源。精简包保留编译器、标准库、TinyCC、异步运行库及许可文件，版本标识在快照号后加 `-minimal`。参见[精简范围](minimal.md)。使用完整包验收的工程须另外检查它依赖的可选模块。安装统计按解包归档中的普通文件求和，排除管理器元数据、系统 SDK 及构建缓存。
 
+试用 `snapshot-49df6ca` 精简版时，从[四平台试用作业](https://github.com/gfushilu07-arch/bit/actions/runs/51311291575)下载名为 `minimal` 的产物。解开外层 ZIP，把本机对应的 `sunbit-minimal-snapshot-49df6ca-平台` 归档路径填入 `ARCHIVE`，保留扩展名。在[四平台结果表](trial-results.md#日志工具自动试用)中打开同一平台的“详细记录”，用 `install.builder.small_sha256` 填写 `SHA256`，再运行上面的安装命令。完整包和精简包的摘要不同。两者可并存，运行 `bit toolchain use snapshot-49df6ca-minimal` 切换默认版本。
+
 镜像可以离线复制相同归档。安装先在目标文件系统写入临时目录，核对外部摘要、成员类型和路径、关键组件、编译器架构与版本，再从空缓存执行 `init` 和 `run --locked --offline`。成功后才改名并原子替换默认配置。摘要验证依赖可信的来源，不提供发布者签名。GitHub Actions 下载需要登录，也有保留期。免登录的持久分发可使用不可变版本路径、独立签名索引与保留旧包的对象存储，本轮未开启公共镜像或无人值守更新。
 
 [四目标工作流](../.github/workflows/trial.yml)从 [release_preview.py](../test/release_preview.py) 取已验收的版本与摘要，在 Linux 上重复打包两次。完整包和精简包由 [minimal_inventory.py](../test/minimal_inventory.py) 独立逐文件比对。每个目标的构建机演练本地安装、回环镜像下载、损坏和截断、双版本选择与回退，并移交旧版 `packidx` 和原锁。第二个作业先验证应用，再安装精简工具链，重建并与 Git 生成的索引逐项核对。测试回环镜像与 `--offline` 模式，不模拟拔网线。
