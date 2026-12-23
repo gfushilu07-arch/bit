@@ -3,7 +3,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 
@@ -126,10 +125,13 @@ def backend(mode):
                     group = "i2" if mode == "wrong-group" else "i1"
                     pid = 99999999
                     if sys.platform == "linux":
-                        child = subprocess.Popen([work / "test-program", "8"], start_new_session=True,
+                        child = subprocess.Popen([work / "test-program"], start_new_session=True,
                                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                                  stderr=subprocess.DEVNULL)
                         (work / "inferior.pid").write_text(str(child.pid))
+                        if mode == "dead-inferior":
+                            child.terminate()
+                            child.wait(timeout=2)
                         if mode != "missing-pid":
                             pid = child.pid
                     emit(f'=thread-group-started,id="{group}",pid="{pid}"')
@@ -236,10 +238,13 @@ def check_replay(probe, work):
     from debug_values import variables
 
     if sys.platform == "linux":
-        # The image is private to this run. A peer's numeric PID alone
-        # must never authorize a stop or a signal.
-        shutil.copyfile("/bin/sleep", work / "test-program")
-        (work / "test-program").chmod(0o700)
+        # A renamed /bin/sleep can be a multicall executable that exits
+        # immediately. Keep a private image for the real pidfd checks.
+        import toolchain as tc
+        source = work / "inferior.c"
+        source.write_text("#include <unistd.h>\nint main(void) { sleep(8); return 0; }\n", encoding="ascii")
+        ok, output = tc.test_cc("native").compile(source, work / "test-program")
+        require(ok, output)
     setup = commands(work)
     queries = ["-thread-info 1", "-stack-list-frames --thread 1 0 8",
                "-stack-list-variables --thread 1 --frame 0 --simple-values"]
@@ -343,6 +348,8 @@ def check_replay(probe, work):
         if mode == "wrong-group":
             require(r["cleanup"] == "unconfirmed", r)
     if sys.platform == "linux":
+        r, requests = run("dead-inferior", "protocol_error")
+        require(not r["stops"] and "-thread-info 1" not in requests and r["cleanup"] == "confirmed", r)
         r, _ = run("missing-pid", "protocol_error")
         require(not r["stops"] and r["cleanup"] == "unconfirmed", r)
     for mode in ("late-exit", "no-exit-ack", "late-group"):

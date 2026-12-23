@@ -863,8 +863,11 @@ python3 -B test/debug_mi.py --exe build/bit --require-debugger
 All modes verify that missing GDB prevents a build, compile the MI parser
 checks, and run a scripted MI2 peer. The peer checks the fixed command
 set, request tokens, and rejection before launch if automatic loading or
-inferior I/O isolation cannot be verified. On Linux the replay peer
-starts an isolated copy of `/bin/sleep` for process identity checks.
+inferior I/O isolation cannot be verified. On Linux the test builds a
+private C helper for process identity checks. Copying `/bin/sleep` under
+a different name can make a multicall binary exit immediately. One case
+deliberately reaps the helper before reporting a stop and checks that the
+adapter rejects the stop without querying the thread.
 The wrong-PID case verifies that cleanup finds that child independently
 and reports uncertain ownership. CI uses `--replay-only`.
 
