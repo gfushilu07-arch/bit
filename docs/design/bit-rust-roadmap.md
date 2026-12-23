@@ -32,7 +32,7 @@
 
 ## 怎么和 Rust 比
 
-[SUNB-151](https://multica.ai/sunbit/issues/01a2a208-cc8b-70da-b692-6ef69e735899) · [历史原生基准](../../bench/results.md) 已比较 Goose、C++ 和 Rust。其 Windows 11 记录使用 rustc 1.98.0，各程序表现不同。见[同机对照与原始样本](../../bench/rust_compare/49df6ca/README.md)和[复跑方法](../../bench/rust_compare/README.md)。不同维度分别报告，单个样本不能代表整门语言。
+[SUNB-151](https://multica.ai/sunbit/issues/01a2a208-cc8b-70da-b692-6ef69e735899) · [历史原生基准](../../bench/results.md) 已比较 Goose、C++ 和 Rust。其 Windows 11 记录使用 rustc 1.98.0，各程序表现不同。见[同机对照与原始样本](../../bench/rust_compare/hosted-49df6ca/README.md)和[复跑方法](../../bench/rust_compare/README.md)。不同维度分别报告，单个样本不能代表整门语言。
 
 **先证明两边做的是同一件事。** 第一对程序复现 [`logq`](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/examples/logq/README.md) 的 JSON Lines 过滤与计数。重复键取首项，匹配行保留拼写，遇坏行报告行号、失败计数不输出。第二对复现 [`countd`](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/examples/countd/README.md) 的回环协议、四连接上限、每连接三秒预算和 65,536 字节边界。再用独立可写服务检验事务。不能满足同一契约时，先记录功能差距。
 
@@ -49,6 +49,8 @@
 **实验记录。** 固定 bit 提交和运行时、rustc 与 Cargo 版本、依赖锁、目标、系统库、CPU、线程数、优化、调试符号和缓存目录。将下载与编译拆开。先核对输出、错误位置、退出码和故障行为，再交错运行，留存原始样本、次数、失败、波动及复跑命令。优先复用[编辑测量夹具](https://github.com/gfushilu07-arch/bit/blob/34b8297987ca702aab3f0f1db9d20c5fd7037f3e/bench/edit_build/README.md)。分别给出相对 bit 默认值和相对 Rust 的差异。未测、未通过和无显著差异分开报告。
 
 ## K · 安装、应用交付与首用
+
+[四平台换机记录](../trial-results.md)列出安装与应用字节、系统依赖、真实启动与运行时间，以及独立接收机的验证结果。
 
 | 已有证据 | 缺口与取舍 |
 | --- | --- |

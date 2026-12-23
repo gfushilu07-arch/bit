@@ -23,7 +23,7 @@ historical examples still use the name `goose`.
 * [Write a log filter](trials/logfilter/README.md) with a local library,
   reproduce a failing test and transfer the program to another machine.
 * [Package native applications](app-package.md) with the files they need,
-  including a working SQLite and HTTPS example.
+  including SQLite and HTTPS examples. See the [transfer results](trial-results.md).
 * [Standard library](stdlib.md) covers the modules shipped with bit. The
   current inventory has 28 public modules and one internal module. Use
   `bit version` to identify your toolchain and `bit doc --std file` to
@@ -47,7 +47,7 @@ historical examples still use the name `goose`.
 
 ## Benchmarks
 
-Compare [two real projects in bit and Rust](../bench/rust_compare/49df6ca/README.md)
+Compare [two real projects in bit and Rust](../bench/rust_compare/hosted-49df6ca/README.md)
 or [repeat the measurements](../bench/rust_compare/README.md).
 
 The following historical suite compares Goose, C++ and Rust. For bit

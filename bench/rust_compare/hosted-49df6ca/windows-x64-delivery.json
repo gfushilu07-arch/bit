@@ -1,0 +1,1110 @@
+{
+  "apps": {
+    "builder": {
+      "bit_sha256": "bdd4ebbd972c812077c3aa08a862ba9d276c2cdc9178321917eeecfeb724e454",
+      "bit_version": "bit lang snapshot-49df6ca (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-49df6ca, runtime fc8df77b0efe)",
+      "clock": {
+        "implementation": "QueryPerformanceCounter()",
+        "resolution_s": 1e-07
+      },
+      "format": 1,
+      "host": "Windows-2022Server-10.0.20348-SP0",
+      "packages": {
+        "dbtables-default": {
+          "build_ns": 2494964100,
+          "lock_sha256": "f279ca6cbd407a1fbb4bd1b3e9916a8b8234e953c293b2b22266d3b52e6edc14",
+          "manifest": {
+            "files": [
+              {
+                "kind": "config",
+                "path": "config/app.example.json",
+                "sha256": "f3db82f807321862576f6c52f9f385ed3e44e83754e7f165c99baf68e38da093",
+                "size": 15
+              },
+              {
+                "kind": "program",
+                "path": "dbtables.exe",
+                "sha256": "dfe3ed6079785494ce5a3c43daa72c88c98c829753dfe705ac547077d8d112e6",
+                "size": 185856
+              },
+              {
+                "kind": "resource",
+                "path": "resources/sample.sql",
+                "sha256": "9ad1a9a35df0a587bca1199f3101e858fd992f986f9bf37ce799d2f472cb7322",
+                "size": 42
+              }
+            ],
+            "format": 1,
+            "program": "dbtables.exe",
+            "system": [
+              "kernel32.dll",
+              "winsqlite3.dll"
+            ],
+            "target": "windows-x64"
+          },
+          "sha256": "a7cee95316c0a44ba59dd170d7a3b02b23348f0f7ca69e02da942f301ad4719f",
+          "size": 103978
+        },
+        "dbtables-small": {
+          "build_ns": 2309998100,
+          "lock_sha256": "f279ca6cbd407a1fbb4bd1b3e9916a8b8234e953c293b2b22266d3b52e6edc14",
+          "manifest": {
+            "files": [
+              {
+                "kind": "config",
+                "path": "config/app.example.json",
+                "sha256": "f3db82f807321862576f6c52f9f385ed3e44e83754e7f165c99baf68e38da093",
+                "size": 15
+              },
+              {
+                "kind": "program",
+                "path": "dbtables.exe",
+                "sha256": "cd7235cb98befcd959bde75d72f43d8f3a827d73e77677f41f6fcfb65e34716d",
+                "size": 173056
+              },
+              {
+                "kind": "resource",
+                "path": "resources/sample.sql",
+                "sha256": "9ad1a9a35df0a587bca1199f3101e858fd992f986f9bf37ce799d2f472cb7322",
+                "size": 42
+              }
+            ],
+            "format": 1,
+            "program": "dbtables.exe",
+            "system": [
+              "kernel32.dll",
+              "winsqlite3.dll"
+            ],
+            "target": "windows-x64"
+          },
+          "sha256": "aa4a629c181d1ba4aac8c17289aaae12f2ef0ba5c9a8a6aa896df657286f4db6",
+          "size": 91851
+        },
+        "getjson-default": {
+          "build_ns": 3358967700,
+          "lock_sha256": "24c3c6f9b2dcb8143eff0489b412e175bb53103f554d57b8c7ac04332b7206e7",
+          "manifest": {
+            "files": [
+              {
+                "kind": "config",
+                "path": "config/app.example.json",
+                "sha256": "43586c4d13e2afaa3fe9140dc75ea1250de1cc8510629f7866f74ba43a264db1",
+                "size": 34
+              },
+              {
+                "kind": "program",
+                "path": "getjson.exe",
+                "sha256": "010ef63c12a49fa52e5f084355b4149d1094b24224e6da77bbaa880e106e8a28",
+                "size": 406528
+              },
+              {
+                "kind": "library",
+                "path": "lib/sunbit_tls.dll",
+                "sha256": "85ce01b8738d7d0d10648c8bab4860db4bcb90857bbdb7f30fd4b08996149c8a",
+                "size": 603648
+              },
+              {
+                "kind": "resource",
+                "path": "resources/sample.json",
+                "sha256": "0d09c039c789c5d779b376e16300372a44d5ab2cee8cb35ace649f6ac4aeae0a",
+                "size": 35
+              }
+            ],
+            "format": 1,
+            "program": "getjson.exe",
+            "system": [
+              "advapi32.dll",
+              "api-ms-win-core-synch-l1-2-0.dll",
+              "bcrypt.dll",
+              "kernel32.dll",
+              "user32.dll",
+              "ws2_32.dll"
+            ],
+            "target": "windows-x64"
+          },
+          "sha256": "b900f8fe19d2cabc386e3b278857b8d80c196f287f7022ef15f25003259b8847",
+          "size": 535614
+        },
+        "getjson-small": {
+          "build_ns": 2944609800,
+          "lock_sha256": "24c3c6f9b2dcb8143eff0489b412e175bb53103f554d57b8c7ac04332b7206e7",
+          "manifest": {
+            "files": [
+              {
+                "kind": "config",
+                "path": "config/app.example.json",
+                "sha256": "43586c4d13e2afaa3fe9140dc75ea1250de1cc8510629f7866f74ba43a264db1",
+                "size": 34
+              },
+              {
+                "kind": "program",
+                "path": "getjson.exe",
+                "sha256": "348cc78a60a5c823bcd78c6a0c712fd9668048ed55a7107d358d9a1685a7b7f3",
+                "size": 394752
+              },
+              {
+                "kind": "library",
+                "path": "lib/sunbit_tls.dll",
+                "sha256": "85ce01b8738d7d0d10648c8bab4860db4bcb90857bbdb7f30fd4b08996149c8a",
+                "size": 603648
+              },
+              {
+                "kind": "resource",
+                "path": "resources/sample.json",
+                "sha256": "0d09c039c789c5d779b376e16300372a44d5ab2cee8cb35ace649f6ac4aeae0a",
+                "size": 35
+              }
+            ],
+            "format": 1,
+            "program": "getjson.exe",
+            "system": [
+              "advapi32.dll",
+              "api-ms-win-core-synch-l1-2-0.dll",
+              "bcrypt.dll",
+              "kernel32.dll",
+              "user32.dll",
+              "ws2_32.dll"
+            ],
+            "target": "windows-x64"
+          },
+          "sha256": "2421bbdc122b447eea1832f1079d1813b5411524c70fcbf3607548ef60ce5da2",
+          "size": 531629
+        }
+      },
+      "target": "windows-x64"
+    },
+    "consumer": {
+      "bit_sha256": "bdd4ebbd972c812077c3aa08a862ba9d276c2cdc9178321917eeecfeb724e454",
+      "bit_version": "bit lang snapshot-49df6ca (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-49df6ca, runtime fc8df77b0efe)",
+      "builder": "Windows-2022Server-10.0.20348-SP0",
+      "clock": {
+        "implementation": "QueryPerformanceCounter()",
+        "resolution_s": 1e-07
+      },
+      "format": 1,
+      "host": "Windows-2022Server-10.0.20348-SP0",
+      "savings": {
+        "dbtables": {
+          "archive_bytes": 12127,
+          "installed_bytes": 12800,
+          "program_bytes": 12800
+        },
+        "getjson": {
+          "archive_bytes": 3985,
+          "installed_bytes": 11776,
+          "program_bytes": 11776
+        }
+      },
+      "target": "windows-x64",
+      "tests": {
+        "dbtables-default": {
+          "archive_bytes": 103978,
+          "build_ns": 2494964100,
+          "config_bytes": 15,
+          "installed_bytes": 186431,
+          "library_bytes": 0,
+          "operations_per_second": 220.2332710807287,
+          "program_bytes": 185856,
+          "resource_bytes": 42,
+          "result": "200 tables",
+          "run_ns": [
+            5431900,
+            4486600,
+            4270900,
+            4287200,
+            4226600
+          ],
+          "sha256": "a7cee95316c0a44ba59dd170d7a3b02b23348f0f7ca69e02da942f301ad4719f",
+          "start_ns": 11485900,
+          "system": [
+            "kernel32.dll",
+            "winsqlite3.dll"
+          ]
+        },
+        "dbtables-small": {
+          "archive_bytes": 91851,
+          "build_ns": 2309998100,
+          "config_bytes": 15,
+          "installed_bytes": 173631,
+          "library_bytes": 0,
+          "operations_per_second": 219.35982030043522,
+          "program_bytes": 173056,
+          "resource_bytes": 42,
+          "result": "200 tables",
+          "run_ns": [
+            5409500,
+            4308200,
+            4302300,
+            4334900,
+            4438700
+          ],
+          "sha256": "aa4a629c181d1ba4aac8c17289aaae12f2ef0ba5c9a8a6aa896df657286f4db6",
+          "start_ns": 11970200,
+          "system": [
+            "kernel32.dll",
+            "winsqlite3.dll"
+          ]
+        },
+        "getjson-default": {
+          "archive_bytes": 535614,
+          "build_ns": 3358967700,
+          "config_bytes": 34,
+          "installed_bytes": 1010971,
+          "library_bytes": 603648,
+          "missing_library": "cannot load tls",
+          "operations_per_second": 40.78047300455029,
+          "program_bytes": 406528,
+          "recovered": true,
+          "resource_bytes": 35,
+          "result": "9007199254740993",
+          "run_ns": [
+            40380500,
+            20655700,
+            20342900,
+            20690200,
+            20538400
+          ],
+          "sha256": "b900f8fe19d2cabc386e3b278857b8d80c196f287f7022ef15f25003259b8847",
+          "start_ns": 33235700,
+          "system": [
+            "advapi32.dll",
+            "api-ms-win-core-synch-l1-2-0.dll",
+            "bcrypt.dll",
+            "kernel32.dll",
+            "user32.dll",
+            "ws2_32.dll"
+          ]
+        },
+        "getjson-small": {
+          "archive_bytes": 531629,
+          "build_ns": 2944609800,
+          "config_bytes": 34,
+          "installed_bytes": 999195,
+          "library_bytes": 603648,
+          "missing_library": "cannot load tls",
+          "operations_per_second": 46.61882953172318,
+          "program_bytes": 394752,
+          "recovered": true,
+          "resource_bytes": 35,
+          "result": "9007199254740993",
+          "run_ns": [
+            20958500,
+            22559300,
+            21207500,
+            21177400,
+            21350100
+          ],
+          "sha256": "2421bbdc122b447eea1832f1079d1813b5411524c70fcbf3607548ef60ce5da2",
+          "start_ns": 18509400,
+          "system": [
+            "advapi32.dll",
+            "api-ms-win-core-synch-l1-2-0.dll",
+            "bcrypt.dll",
+            "kernel32.dll",
+            "user32.dll",
+            "ws2_32.dll"
+          ]
+        }
+      }
+    }
+  },
+  "install": {
+    "builder": {
+      "target": "windows-x64",
+      "minimal_files": 150,
+      "steps": [
+        {
+          "action": "toolchain install",
+          "error": null,
+          "ms": 1057.0
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 137.2
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 145.0
+        },
+        {
+          "action": "check --locked",
+          "error": null,
+          "ms": 170.8
+        },
+        {
+          "action": "build --locked",
+          "error": null,
+          "ms": 10882.8
+        },
+        {
+          "action": "toolchain update",
+          "error": "expected a windows-x64",
+          "ms": 154.3
+        },
+        {
+          "action": "toolchain update",
+          "error": "SHA256 mismatch",
+          "ms": 175.6
+        },
+        {
+          "action": "toolchain update",
+          "error": "missing component bit",
+          "ms": 142.9
+        },
+        {
+          "action": "toolchain update",
+          "error": "unsafe or unexpected archive path",
+          "ms": 146.9
+        },
+        {
+          "action": "toolchain update",
+          "error": "SHA256 mismatch",
+          "ms": 417.5
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 141.1
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 142.3
+        },
+        {
+          "action": "toolchain update",
+          "error": null,
+          "ms": 1233.9
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 137.0
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 145.1
+        },
+        {
+          "action": "check --locked",
+          "error": null,
+          "ms": 170.0
+        },
+        {
+          "action": "build --locked",
+          "error": null,
+          "ms": 562.6
+        },
+        {
+          "action": "toolchain rollback",
+          "error": null,
+          "ms": 297.0
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 133.6
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 140.5
+        },
+        {
+          "action": "check --locked",
+          "error": null,
+          "ms": 166.9
+        },
+        {
+          "action": "build --locked",
+          "error": null,
+          "ms": 546.9
+        },
+        {
+          "action": "toolchain use",
+          "error": null,
+          "ms": 295.9
+        },
+        {
+          "action": "toolchain uninstall",
+          "error": "cannot uninstall",
+          "ms": 292.4
+        },
+        {
+          "action": "toolchain install",
+          "error": null,
+          "ms": 392.2
+        },
+        {
+          "action": "toolchain list",
+          "error": null,
+          "ms": 135.4
+        },
+        {
+          "action": "toolchain pin",
+          "error": null,
+          "ms": 301.4
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 142.2
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 141.0
+        },
+        {
+          "action": "toolchain pin",
+          "error": null,
+          "ms": 182.7
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 135.2
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 143.2
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 137.3
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 139.9
+        },
+        {
+          "action": "toolchain unpin",
+          "error": null,
+          "ms": 112.5
+        },
+        {
+          "action": "toolchain pin",
+          "error": null,
+          "ms": 176.2
+        },
+        {
+          "action": "check --locked",
+          "error": null,
+          "ms": 179.7
+        },
+        {
+          "action": "build --locked",
+          "error": null,
+          "ms": 543.6
+        },
+        {
+          "action": "toolchain uninstall",
+          "error": "modified installation",
+          "ms": 175.0
+        },
+        {
+          "action": "toolchain use",
+          "error": "modified installation",
+          "ms": 176.8
+        },
+        {
+          "action": "toolchain uninstall",
+          "error": null,
+          "ms": 189.3
+        },
+        {
+          "action": "toolchain show",
+          "error": "not installed",
+          "ms": 108.0
+        },
+        {
+          "action": "toolchain unpin",
+          "error": null,
+          "ms": 108.7
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 133.1
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 139.2
+        },
+        {
+          "action": "toolchain forget-rollback",
+          "error": "is not the rollback version",
+          "ms": 105.5
+        },
+        {
+          "action": "toolchain uninstall",
+          "error": "forget-rollback",
+          "ms": 295.2
+        },
+        {
+          "action": "toolchain forget-rollback",
+          "error": null,
+          "ms": 109.9
+        },
+        {
+          "action": "toolchain rollback",
+          "error": "no previous default",
+          "ms": 106.5
+        },
+        {
+          "action": "toolchain uninstall",
+          "error": "cannot uninstall",
+          "ms": 301.1
+        },
+        {
+          "action": "toolchain uninstall",
+          "error": null,
+          "ms": 329.7
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 138.3
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 141.8
+        },
+        {
+          "action": "toolchain install",
+          "error": null,
+          "ms": 922.4
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 137.3
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 139.7
+        }
+      ],
+      "project": {
+        "bit.lock": "df7d3fcfcce3e0838208a0f7a74f00522374d77f560f401c4389b0f783808d62",
+        "bit.project": "5466a4a6a2dbe9f1c53b74d65caad571f9ac0d1cc8720a5564498eaf23a5db3a",
+        "main.goose": "5281ad75bad52e2b963da16d4d0e6213b045513203ece027601dc3e80b18ad47",
+        "packindex/packindex.goose": "3c5185d5f6640982123f30277f10c8f0c7d4e270895e7dddbe810c932caf6e17",
+        "README.md": "f2b5a93f9cbe83d420feef0e99b806d81ef909403f86aace89b0b40964f3b264"
+      },
+      "small_sha256": "e71c7e120859df589b2df61217f542f2175d702a06320fa73f6634b5847faf07",
+      "installs": [
+        {
+          "id": "snapshot-49df6ca",
+          "target": "windows-x64",
+          "identity": "bit lang snapshot-49df6ca (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-49df6ca, runtime fc8df77b0efe)",
+          "sha256": "7cc58d3331a498f4637f07d84e662915704041d93842890896ef487d0dd12c60",
+          "contents": "7db9228223e75c5d9c5ce676a1f19890e6ada3c24a6fd1a79c3552219ff702ba",
+          "installed": 53638546,
+          "download": 20126173
+        },
+        {
+          "id": "snapshot-49df6ca-minimal",
+          "target": "windows-x64",
+          "identity": "bit lang snapshot-49df6ca (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-49df6ca, runtime fc8df77b0efe)",
+          "sha256": "e71c7e120859df589b2df61217f542f2175d702a06320fa73f6634b5847faf07",
+          "contents": "8232fb03041e49826d4f050d75e21a8c347cec04c11e2fb92b723c4fc6bfe628",
+          "installed": 13498569,
+          "download": 5525955
+        },
+        {
+          "id": "snapshot-949caaa",
+          "target": "windows-x64",
+          "identity": "Sunbit snapshot-949caaa (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-949caaa, runtime fc8df77b0efe)",
+          "sha256": "a7153b8a834dfd02435a011284d3f6dd0e2c61ee89253d1e6526fcf355fe8ea0",
+          "contents": "0eece288a047502409e507a74aaf03afc9d7d00b31173771baf153e416ab2c9e",
+          "installed": 52656763,
+          "download": 19696289
+        }
+      ]
+    },
+    "consumer": {
+      "target": "windows-x64",
+      "minimal_files": 150,
+      "steps": [
+        {
+          "action": "toolchain install",
+          "error": null,
+          "ms": 449.2
+        },
+        {
+          "action": "toolchain show",
+          "error": null,
+          "ms": 108.7
+        },
+        {
+          "action": "version",
+          "error": null,
+          "ms": 114.9
+        },
+        {
+          "action": "check --locked",
+          "error": null,
+          "ms": 137.3
+        },
+        {
+          "action": "build --locked",
+          "error": null,
+          "ms": 12945.4
+        }
+      ],
+      "project": {
+        "bit.lock": "df7d3fcfcce3e0838208a0f7a74f00522374d77f560f401c4389b0f783808d62",
+        "bit.project": "5466a4a6a2dbe9f1c53b74d65caad571f9ac0d1cc8720a5564498eaf23a5db3a",
+        "main.goose": "5281ad75bad52e2b963da16d4d0e6213b045513203ece027601dc3e80b18ad47",
+        "packindex/packindex.goose": "3c5185d5f6640982123f30277f10c8f0c7d4e270895e7dddbe810c932caf6e17",
+        "README.md": "f2b5a93f9cbe83d420feef0e99b806d81ef909403f86aace89b0b40964f3b264"
+      }
+    }
+  },
+  "logfilter": {
+    "builder": {
+      "format": 1,
+      "mode": "build",
+      "target": "windows-x64",
+      "os": "Windows",
+      "machine": "AMD64",
+      "automated": true,
+      "steps": [
+        {
+          "step": "current/version",
+          "elapsed_ms": 7.634,
+          "exit_code": 0,
+          "stdout_sha256": "2af26dc75869c13d93f7c060c73e361de53d2425d503f5223e2337b0692fd5e6"
+        },
+        {
+          "step": "previous/version",
+          "elapsed_ms": 8.48,
+          "exit_code": 0,
+          "stdout_sha256": "ea2c92ce0a8042f761cc97f3980fb7bc6bba79b983905364dd8a4bca62128070"
+        },
+        {
+          "step": "init/library",
+          "elapsed_ms": 10.823,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "template/library",
+          "elapsed_ms": 57.315,
+          "exit_code": 0,
+          "stdout_sha256": "d9f8127fb49cee0a72a0fe84e11fe1326886422381497966d1783ea05c75ad9c",
+          "tests": [
+            {
+              "path": "tests/levels_test.goose",
+              "status": "passed",
+              "exit_code": 0
+            }
+          ]
+        },
+        {
+          "step": "init/app",
+          "elapsed_ms": 10.793,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "template/app",
+          "elapsed_ms": 55.373,
+          "exit_code": 0,
+          "stdout_sha256": "52d7285410331034d6e1f68416890746a973d8e77d4a6e6baf286d7fb90ed9a4",
+          "tests": [
+            {
+              "path": "tests/logic_test.goose",
+              "status": "passed",
+              "exit_code": 0
+            }
+          ]
+        },
+        {
+          "step": "add",
+          "elapsed_ms": 25.345,
+          "exit_code": 0,
+          "stdout_sha256": "9cce71a4f4b19957a5b9fbae8c67ceffc93fc2e58c1fc667976534530e6168a3"
+        },
+        {
+          "step": "format/levels",
+          "elapsed_ms": 7.47,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "format/logfilter",
+          "elapsed_ms": 7.684,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "library",
+          "elapsed_ms": 55.303,
+          "exit_code": 0,
+          "stdout_sha256": "d9f8127fb49cee0a72a0fe84e11fe1326886422381497966d1783ea05c75ad9c",
+          "tests": [
+            {
+              "path": "tests/levels_test.goose",
+              "status": "passed",
+              "exit_code": 0
+            }
+          ]
+        },
+        {
+          "step": "lock",
+          "elapsed_ms": 30.62,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "broken",
+          "elapsed_ms": 72.526,
+          "exit_code": 1,
+          "stdout_sha256": "a085baced3508e72539c6956efe89bd25696722b6ab2b80e77e13c32c3ff7112",
+          "assertion": "tests/logic_test.goose:5",
+          "tests": [
+            {
+              "path": "tests/logic_test.goose",
+              "status": "failed",
+              "exit_code": 1
+            }
+          ],
+          "logic_sha256": "0db6973567ad5a829f5ee9b437879a37209cfbee85cc8163e70f673d66c9120b"
+        },
+        {
+          "step": "fixed",
+          "elapsed_ms": 77.522,
+          "exit_code": 0,
+          "stdout_sha256": "52d7285410331034d6e1f68416890746a973d8e77d4a6e6baf286d7fb90ed9a4",
+          "tests": [
+            {
+              "path": "tests/logic_test.goose",
+              "status": "passed",
+              "exit_code": 0
+            }
+          ],
+          "logic_sha256": "facd009ed4cc48054fc14fb58654235ebc80499dca977ce7194a0aa5b86603c4"
+        },
+        {
+          "step": "previous/reject-template",
+          "elapsed_ms": 6.698,
+          "exit_code": 1,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "previous/reject-profile",
+          "elapsed_ms": 6.582,
+          "exit_code": 1,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "candidate/check",
+          "elapsed_ms": 23.637,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "candidate/jit",
+          "elapsed_ms": 72.297,
+          "exit_code": 0,
+          "stdout_sha256": "52d7285410331034d6e1f68416890746a973d8e77d4a6e6baf286d7fb90ed9a4",
+          "tests": [
+            {
+              "path": "tests/logic_test.goose",
+              "status": "passed",
+              "exit_code": 0
+            }
+          ]
+        },
+        {
+          "step": "candidate/run",
+          "elapsed_ms": 28.185,
+          "exit_code": 0,
+          "stdout_sha256": "f97d90eed837b48a3bfc27991da571faa6c6dbacfa24e51dac549505e2dce50d"
+        },
+        {
+          "step": "candidate/native",
+          "elapsed_ms": 7107.504,
+          "exit_code": 0,
+          "stdout_sha256": "52d7285410331034d6e1f68416890746a973d8e77d4a6e6baf286d7fb90ed9a4",
+          "tests": [
+            {
+              "path": "tests/logic_test.goose",
+              "status": "passed",
+              "exit_code": 0
+            }
+          ]
+        },
+        {
+          "step": "candidate/build",
+          "elapsed_ms": 936.38,
+          "exit_code": 0,
+          "stdout_sha256": "8ef5d29737d35c77c3c51d1a5dd3a55bd170745ae18f9bb897edc4f56b8b9bc4"
+        },
+        {
+          "step": "candidate/mixed",
+          "elapsed_ms": 7.443,
+          "exit_code": 0,
+          "stdout_sha256": "f97d90eed837b48a3bfc27991da571faa6c6dbacfa24e51dac549505e2dce50d"
+        },
+        {
+          "step": "candidate/empty",
+          "elapsed_ms": 4.456,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "candidate/near_miss",
+          "elapsed_ms": 4.462,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "candidate/no_final_lf",
+          "elapsed_ms": 4.37,
+          "exit_code": 0,
+          "stdout_sha256": "031d96e6f743e6e1f315b91793bc389e2f893f99947b2ca007a4adb43771abe1"
+        },
+        {
+          "step": "candidate/long",
+          "elapsed_ms": 4.85,
+          "exit_code": 0,
+          "stdout_sha256": "1e8cbb72ba82bc38f8ff632b4ef4731a7173a4023cfb1a31cebac0249f04473a"
+        },
+        {
+          "step": "rollback/check",
+          "elapsed_ms": 24.441,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "rollback/jit",
+          "elapsed_ms": 69.975,
+          "exit_code": 0,
+          "stdout_sha256": "52d7285410331034d6e1f68416890746a973d8e77d4a6e6baf286d7fb90ed9a4",
+          "tests": [
+            {
+              "path": "tests/logic_test.goose",
+              "status": "passed",
+              "exit_code": 0
+            }
+          ]
+        },
+        {
+          "step": "rollback/run",
+          "elapsed_ms": 26.611,
+          "exit_code": 0,
+          "stdout_sha256": "f97d90eed837b48a3bfc27991da571faa6c6dbacfa24e51dac549505e2dce50d"
+        },
+        {
+          "step": "rollback/native",
+          "elapsed_ms": 2501.302,
+          "exit_code": 0,
+          "stdout_sha256": "52d7285410331034d6e1f68416890746a973d8e77d4a6e6baf286d7fb90ed9a4",
+          "tests": [
+            {
+              "path": "tests/logic_test.goose",
+              "status": "passed",
+              "exit_code": 0
+            }
+          ]
+        },
+        {
+          "step": "rollback/build",
+          "elapsed_ms": 291.6,
+          "exit_code": 0,
+          "stdout_sha256": "b485393277981730a1e4cf2c6b84c023fadef5784dfbe165a492fc95d97b1c92"
+        },
+        {
+          "step": "rollback/mixed",
+          "elapsed_ms": 7.034,
+          "exit_code": 0,
+          "stdout_sha256": "f97d90eed837b48a3bfc27991da571faa6c6dbacfa24e51dac549505e2dce50d"
+        },
+        {
+          "step": "rollback/empty",
+          "elapsed_ms": 4.313,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "rollback/near_miss",
+          "elapsed_ms": 4.361,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "rollback/no_final_lf",
+          "elapsed_ms": 5.115,
+          "exit_code": 0,
+          "stdout_sha256": "031d96e6f743e6e1f315b91793bc389e2f893f99947b2ca007a4adb43771abe1"
+        },
+        {
+          "step": "rollback/long",
+          "elapsed_ms": 4.685,
+          "exit_code": 0,
+          "stdout_sha256": "1e8cbb72ba82bc38f8ff632b4ef4731a7173a4023cfb1a31cebac0249f04473a"
+        },
+        {
+          "step": "restored/check",
+          "elapsed_ms": 23.934,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "restored/jit",
+          "elapsed_ms": 72.262,
+          "exit_code": 0,
+          "stdout_sha256": "52d7285410331034d6e1f68416890746a973d8e77d4a6e6baf286d7fb90ed9a4",
+          "tests": [
+            {
+              "path": "tests/logic_test.goose",
+              "status": "passed",
+              "exit_code": 0
+            }
+          ]
+        },
+        {
+          "step": "restored/run",
+          "elapsed_ms": 27.093,
+          "exit_code": 0,
+          "stdout_sha256": "f97d90eed837b48a3bfc27991da571faa6c6dbacfa24e51dac549505e2dce50d"
+        },
+        {
+          "step": "restored/native",
+          "elapsed_ms": 2495.082,
+          "exit_code": 0,
+          "stdout_sha256": "52d7285410331034d6e1f68416890746a973d8e77d4a6e6baf286d7fb90ed9a4",
+          "tests": [
+            {
+              "path": "tests/logic_test.goose",
+              "status": "passed",
+              "exit_code": 0
+            }
+          ]
+        },
+        {
+          "step": "restored/build",
+          "elapsed_ms": 930.879,
+          "exit_code": 0,
+          "stdout_sha256": "97a8bfecc62db16d504baaff5c3b3e2d6da5fa4073e60b868ca83590ced0cc69"
+        },
+        {
+          "step": "restored/mixed",
+          "elapsed_ms": 9.894,
+          "exit_code": 0,
+          "stdout_sha256": "f97d90eed837b48a3bfc27991da571faa6c6dbacfa24e51dac549505e2dce50d"
+        },
+        {
+          "step": "restored/empty",
+          "elapsed_ms": 5.587,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "restored/near_miss",
+          "elapsed_ms": 5.381,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "restored/no_final_lf",
+          "elapsed_ms": 4.815,
+          "exit_code": 0,
+          "stdout_sha256": "031d96e6f743e6e1f315b91793bc389e2f893f99947b2ca007a4adb43771abe1"
+        },
+        {
+          "step": "restored/long",
+          "elapsed_ms": 5.49,
+          "exit_code": 0,
+          "stdout_sha256": "1e8cbb72ba82bc38f8ff632b4ef4731a7173a4023cfb1a31cebac0249f04473a"
+        }
+      ],
+      "current": {
+        "version": "bit lang snapshot-49df6ca (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-49df6ca, runtime fc8df77b0efe)",
+        "sha256": "bdd4ebbd972c812077c3aa08a862ba9d276c2cdc9178321917eeecfeb724e454"
+      },
+      "previous": {
+        "version": "Sunbit snapshot-949caaa (Goose baseline 052dc6ff8d749decc0346ee1bb73dc2772385115, build snapshot-949caaa, runtime fc8df77b0efe)",
+        "sha256": "3459babb5a82c023d301d123f42068ff2f52eec7e817f68806a511d7dee57289"
+      },
+      "lock_sha256": {
+        "levels": "4a3355aa4d1cca2cbb2df42a96ec5c8028256b97b1ca959cf756819bc8d4623d",
+        "logfilter": "88aa0a36566dd8c44cf40fe8b3c053ff965684df15201573746e70298f7c4940"
+      },
+      "archive": {
+        "sha256": "ae78faffce6e8260abd7d1c73876f2ef714db03f7f4cb00898e4b4c7a42c74f9",
+        "size": 87404,
+        "manifest": {
+          "format": 1,
+          "target": "windows-x64",
+          "program": "logfilter.exe",
+          "system": [
+            "kernel32.dll"
+          ],
+          "files": [
+            {
+              "path": "logfilter.exe",
+              "kind": "program",
+              "size": 165376,
+              "sha256": "21f747728cae368042a3bbfe85fdb8316bd39e1ad77b7a963d483e1e7615ca41"
+            }
+          ]
+        }
+      }
+    },
+    "consumer": {
+      "format": 1,
+      "mode": "verify",
+      "target": "windows-x64",
+      "os": "Windows",
+      "machine": "AMD64",
+      "automated": true,
+      "steps": [
+        {
+          "step": "relocated/mixed",
+          "elapsed_ms": 10.156,
+          "exit_code": 0,
+          "stdout_sha256": "f97d90eed837b48a3bfc27991da571faa6c6dbacfa24e51dac549505e2dce50d"
+        },
+        {
+          "step": "relocated/empty",
+          "elapsed_ms": 3.217,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "relocated/near_miss",
+          "elapsed_ms": 3.058,
+          "exit_code": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "step": "relocated/no_final_lf",
+          "elapsed_ms": 3.026,
+          "exit_code": 0,
+          "stdout_sha256": "031d96e6f743e6e1f315b91793bc389e2f893f99947b2ca007a4adb43771abe1"
+        },
+        {
+          "step": "relocated/long",
+          "elapsed_ms": 3.508,
+          "exit_code": 0,
+          "stdout_sha256": "1e8cbb72ba82bc38f8ff632b4ef4731a7173a4023cfb1a31cebac0249f04473a"
+        }
+      ],
+      "archive_sha256": "ae78faffce6e8260abd7d1c73876f2ef714db03f7f4cb00898e4b4c7a42c74f9",
+      "build_sha256": "32ce57fbe74fef4b2ff168ca737c6e674a884b7cd00de1aa942fd6c7b353c54f"
+    }
+  }
+}

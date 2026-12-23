@@ -11,7 +11,8 @@ clear rules for memory and resource safety.
 [Install and select a toolchain](docs/toolchains.md) ·
 [Build a log filter](docs/trials/logfilter/README.md) ·
 [Package an application](docs/app-package.md) ·
-[bit and Rust measurements](bench/rust_compare/49df6ca/README.md)
+[Cross-machine trials](docs/trial-results.md) ·
+[bit and Rust measurements](bench/rust_compare/hosted-49df6ca/README.md)
 
 The `bit` command runs the compiler, project tools and language server.
 The development preview accepts `.goose` sources. In source builds
