@@ -339,6 +339,10 @@ def compare(bit, work, rounds):
                     else:
                         countd_contract(native, native.parent, standalone_environment())
                         data["checks"][name + "_countd"] = ["usage", "STOP 7 3", "STOP 5 0"]
+            # Only release has already executed during the contract checks.
+            # Prime every relocated binary with the exact startup workload.
+            for name in tools(index + number):
+                projects[name].run(binaries[name], "startup", 0)
             for pair in range(rounds):
                 for name in tools(pair + index + number):
                     p = projects[name]

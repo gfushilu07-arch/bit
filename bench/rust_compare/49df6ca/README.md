@@ -2,7 +2,7 @@
 
 2026-12-23 · [测量方法与重跑命令](../README.md) · [SUNB-151](https://multica.ai/sunbit/issues/SUNB-151)
 
-`logq` 过滤 JSON Lines。修改函数体后，bit 使用 TinyCC 在进程内执行，首个有效结果在 45–131 毫秒内出现，Cargo 开发模式需要 174–1,823 毫秒。程序没有变化时，Cargo 三次都复用了整个可执行文件，bit 三次都重新链接。前者的等待时间更短。这两项衡量开发者等待时间，运行方式不同。
+`logq` 过滤 JSON Lines。修改函数体后，我们测量从启动命令到首个有效结果的等待时间。四组环境中，bit 使用 TinyCC 在进程内执行，各组中位数为 45–131 毫秒，Cargo 开发模式为 174–1,823 毫秒。程序没有变化时，Cargo 三次都复用了整个可执行文件，bit 三次都重新链接。前者的等待时间更短。这两项衡量开发者等待时间，运行方式不同。
 
 下表单位为毫秒，每格按 **bit / Rust** 排列。同一行用相同主机、输入和断言。冷构建每组一次，其他项为三次中位数。原生默认构建与 Cargo release 配对。`countd` 只覆盖固定请求批次和停机行为。
 
@@ -20,6 +20,7 @@
 - 固定 [49df6caf](https://github.com/gfushilu07-arch/bit/tree/49df6caf6bb70518ec424a0cd65c39a259ce45be)，运行时 `fc8df77b0efe`。[原始构建](https://github.com/gfushilu07-arch/bit/actions/runs/51296588716) 提供三份 x64 下载件。arm64 为同修订、相同 Release 选项的本机构建。正式交付状态见 [SUNB-119](https://multica.ai/sunbit/issues/SUNB-119)。
 - [605d95cf 的驱动](https://github.com/gfushilu07-arch/bit/tree/605d95cf/bench/rust_compare) 在各平台读取同一组源码和锁。每份 JSON 的 `files` 已与实际文件的 SHA-256 比对，`bit.compiler_sha256` 已与对应归档内的程序比对。`revision` 表示运行测量脚本时的仓库提交，Windows 与 Linux 在仓库外运行，故为 `null`。
 - M1 同一台主机分两次执行。x64 工具和原生程序经 Rosetta 转译，包含初次运行成本，不能代替 Intel 实机数据。i7-13700F 的两次执行分别用 Windows 11 与 WSL2。WSL 用 rustc 1.94.1，其他用 1.95.0。不同主机的结果不合并。Windows CPU 计时可能低于系统刻度。Linux 峰值用 GNU time 复跑。
+- 这批样本中，只有 `release` 产物在计时前执行过行为验收。`dev` 和 `small` 的启动时间包含一次首次执行和两次后续执行。以 macOS arm64 的 `logq` 开发预设为例，bit 与 Rust 首次启动分别约为 447 和 452 毫秒，后两次均约为 4–5 毫秒。因此只比较同一预设的两种语言，不跨预设比较启动 P95。后续驱动为三个预设统一增加了一次不计时的启动预热。
 - 每份 186 条记录。三次的 P95 是三个值中的最大值。短测只能用于重放与发现问题，不能推断稳定优势。TCP 客户端也占用本机 CPU。当前数据不代表长连接服务、其他硬件或更大项目。
 
 在仓库根目录重放报告，无需安装 Rust 或 bit。

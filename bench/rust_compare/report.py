@@ -59,6 +59,7 @@ def validate(data):
     require(set(artifacts) == {(t, a, p) for t in TOOLS for a in APPS for p in PROFILES}, "missing artifacts")
 
     groups = defaultdict(dict)
+    diagnostic_lines = {}
     keys = set(expected(n))
     for row in data["rows"]:
         name, app, profile, case, action, i = (row[k] for k in ("tool", "app", "profile", "case", "action", "pair"))
@@ -82,6 +83,8 @@ def validate(data):
         require(row["code"] == expected_code, f"wrong exit code {key}")
         if case == "diagnostic":
             require(positive(row["line"]) and positive(row["first_ns"]), "missing failure position")
+            require(diagnostic_lines.setdefault(name, row["line"]) == row["line"],
+                    f"inconsistent diagnostic line for {name}")
         if action == "build":
             require(checksum(row["binary_sha256"]), "missing binary digest")
             if case == "cold":
@@ -91,7 +94,10 @@ def validate(data):
             if name == "bit":
                 require(row["runtime_fresh"] is (case != "cold"), "unexpected bit runtime rebuild")
             else:
-                require(0 <= row["fresh_artifacts"] <= row["artifacts"], "invalid cargo cache counts")
+                fresh, total = row["fresh_artifacts"], row["artifacts"]
+                # The executable itself is one of the compiler artifacts.
+                require(positive(total) and type(fresh) is int and 0 <= fresh <= total and
+                        (fresh >= 1 if row["executable_fresh"] else fresh < total), "invalid cargo cache counts")
         if action == "test":
             require(row["passed"] == 1, "expected a real test")
         if action in ("native", "run") and app == "logq":
@@ -104,6 +110,11 @@ def validate(data):
     require(set(groups) == keys and all(set(pair) == set(TOOLS) for pair in groups.values()), "incomplete pairs")
     for key, pair in groups.items():
         app, profile, case, action, i = key
+        if case == "unchanged" and pair["rust"]["executable_fresh"]:
+            previous, index = ("unchanged", i - 1) if i else ("cold", 0)
+            prior = groups[app, profile, previous, "build", index]["rust"]
+            require(pair["rust"]["binary_sha256"] == prior["binary_sha256"],
+                    f"cached binary changed {key}")
         if action != "native":
             continue
         for name, row in pair.items():
