@@ -3,10 +3,9 @@
 
 The site keeps the repository's layout: README.md becomes index.html, each
 docs/*.md becomes docs/*.html, samples/README.md becomes samples/index.html,
-and so on, so that every relative link between the files works after
-links.lua turns `.md` into `.html`. Each sample program gets a highlighted
-page of its own, which the links to it reach, and the files under
-docs/html are copied as they are.
+and so on. Relative links to other repository files go to GitHub.
+Each sample program gets a highlighted page of its own, and the files
+under docs/html are copied as they are.
 
     python docs/site/build.py --out build/site --check
 
@@ -19,12 +18,13 @@ import glob
 import hashlib
 import html
 import os
+import posixpath
 import re
 import shutil
 import subprocess
 import sys
 from html.parser import HTMLParser
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 SITE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(SITE))
@@ -65,6 +65,36 @@ COPIES += sorted(os.path.relpath(p, ROOT).replace(os.sep, "/")
 
 # Hashed search file names, set in main()
 SEARCH_ARGS = []
+GITHUB = "https://github.com/gfushilu07-arch/bit/"
+PUBLISHED = dict(PAGES)
+PUBLISHED.update((src, src + ".html") for src in SOURCES)
+PUBLISHED.update((src, src) for src in COPIES)
+
+
+def inside_repo(rel):
+    return rel != ".." and not rel.startswith(("../", "/")) and "\\" not in rel and ":" not in rel
+
+
+def page_link(src, href):
+    """Resolve the original Markdown path before changing any suffix."""
+    path = re.split(r"[?#]", href, maxsplit=1)[0]
+    if not path or path.startswith("/") or re.match(r"^[A-Za-z][\w+.-]*:", path):
+        return href
+    directory = posixpath.dirname(src)
+    rel = posixpath.normpath(posixpath.join(directory, unquote(html.unescape(path))))
+    if rel in PUBLISHED:
+        target = posixpath.relpath(PUBLISHED[rel], directory)
+        return quote(target, safe="/,+") + href[len(path):]
+    if not inside_repo(rel):
+        return href
+    local = os.path.join(ROOT, rel)
+    if os.path.isfile(local):
+        kind = "blob"
+    elif os.path.isdir(local):
+        kind = "tree"
+    else:
+        return href  # Leave unresolved links for --check.
+    return GITHUB + kind + "/main/" + quote(rel) + href[len(path):]
 
 
 def title_of(md_text, fallback):
@@ -100,14 +130,19 @@ def build_page(src_rel, out_rel, out_dir, pandoc_exe):
     src = os.path.join(ROOT, src_rel)
     out = os.path.join(out_dir, out_rel)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    text = open(src, encoding="utf-8").read()
+    with open(src, encoding="utf-8") as f:
+        text = f.read()
     depth = out_rel.count("/")
     root = "../" * depth
     args = ["--toc", "--toc-depth", "3",
             "--metadata", "pagetitle=" + title_of(text, os.path.basename(src_rel)),
             "--variable", "root=" + root,
             "--variable", "source=" + src_rel]
-    pandoc(args, pandoc_exe, src=src, out=out)
+    rendered = pandoc(args, pandoc_exe, src=src)
+    rendered = re.sub(r'(<a\b[^>]*?\shref=")([^"]*)"',
+                      lambda m: m[1] + page_link(src_rel, m[2]) + '"', rendered)
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(rendered)
 
 
 def build_source_page(src_rel, out_dir, pandoc_exe):
@@ -146,23 +181,52 @@ class LinkScanner(HTMLParser):
             self.hrefs.append(d.get("src") or d.get("href"))
 
 
-def check(out_dir):
+def repository_fragment(target, fragment, pandoc_exe, headings):
+    rel = posixpath.normpath(unquote(target))
+    if not inside_repo(rel):
+        return False
+    path = os.path.join(ROOT, rel)
+    if os.path.isdir(path):
+        path = os.path.join(path, "README.md")
+    if not os.path.isfile(path):
+        return False
+    lines = re.fullmatch(r"L(\d+)(?:-L(\d+))?", fragment)
+    if lines:
+        with open(path, "rb") as f:
+            return 1 <= int(lines[1]) <= int(lines[2] or lines[1]) <= sum(1 for _ in f)
+    if not path.endswith(".md"):
+        return False
+    if path not in headings:
+        scanner = LinkScanner()
+        scanner.feed(subprocess.check_output([pandoc_exe, "-f", "gfm", "-t", "html5", path],
+                                              encoding="utf-8"))
+        headings[path] = scanner.ids
+    return fragment in headings[path]
+
+
+def check(out_dir, pandoc_exe="pandoc"):
     pages = {}
+    headings = {}
     for dirpath, _, files in os.walk(out_dir):
         for f in files:
             if f.endswith(".html"):
                 path = os.path.join(dirpath, f)
                 s = LinkScanner()
-                s.feed(open(path, encoding="utf-8").read())
+                with open(path, encoding="utf-8") as f:
+                    s.feed(f.read())
                 pages[os.path.normpath(path)] = s
     bad = 0
     for path, s in pages.items():
         for href in s.hrefs:
-            if re.match(r"^[a-z][a-z0-9+.-]*:", href):
-                continue
             target, _, frag = href.partition("#")
             target = target.partition("?")[0]
-            frag = html.unescape(frag)
+            frag = unquote(frag)
+            if re.match(r"^[a-z][a-z0-9+.-]*:", href, re.I):
+                repo = re.fullmatch(re.escape(GITHUB) + r"(?:blob|tree)/main/(.+)", target)
+                if repo and frag and not repository_fragment(repo[1], frag, pandoc_exe, headings):
+                    print("%s: missing fragment %s" % (os.path.relpath(path, out_dir), href))
+                    bad += 1
+                continue
             if target == "":
                 if frag and frag not in s.ids:
                     print("%s: missing fragment #%s" % (os.path.relpath(path, out_dir), frag))
@@ -209,7 +273,7 @@ def main():
     # GitHub Pages runs Jekyll over the artifact unless told not to.
     open(os.path.join(out_dir, ".nojekyll"), "w").close()
     print("built %d pages and %d source pages into %s" % (len(PAGES), len(SOURCES), out_dir))
-    if a.check and not check(out_dir):
+    if a.check and not check(out_dir, a.pandoc):
         raise SystemExit(1)
 
 

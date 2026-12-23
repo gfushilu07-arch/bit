@@ -6,9 +6,13 @@ site for GitHub Pages. It preserves the repository layout so the links keep
 working: `README.md` becomes `index.html`, `docs/tutorial.md` becomes
 `docs/tutorial.html`, and `samples/README.md` becomes `samples/index.html`. Each
 sample program also gets its own page with syntax highlighting.
+Links to other repository files and directories open on GitHub. The
+checker verifies source line numbers and Markdown headings in these
+links against the local checkout.
 
 ```bash
 python docs/site/build.py --out build/site --check
+python docs/site/test_links.py
 ```
 
 The command needs pandoc 2.11 or later on PATH. The pages are written to
@@ -18,10 +22,10 @@ links between documents, and fails on a broken one.
 
 | File | Role |
 |---|---|
-| `build.py` | lists the pages, runs pandoc on each, copies the logo, the extension and `docs/html`, checks the links |
+| `build.py` | lists the pages, runs pandoc, resolves links, copies the logo, the extension and `docs/html`, checks the links |
 | `template.html` | the page: a top bar, a sidebar table of contents, the text |
 | `style.css` | the only stylesheet |
-| `links.lua` | a pandoc filter: `.md` links become `.html`, `.goose` links point to the sample pages, and the `<details>` table of contents each file carries for GitHub is dropped in favour of the sidebar |
+| `links.lua` | removes the Markdown table of contents in favour of the sidebar |
 | `goose.xml` | Goose syntax highlighting for pandoc, in the KDE syntax definition format |
 
 Pandoc reads the files as GitHub-flavored markdown, so heading anchors
