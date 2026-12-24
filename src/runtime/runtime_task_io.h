@@ -390,6 +390,7 @@ GS_API void gs_net_start_socket(uint64_t driver, uint8_t kind, uint64_t domain, 
         }
         r->net.size = (unsigned)count;
         r->net.bytes = r->bytes;
+        if (kind == GS_NET_READ) r->net.defer_read = gs_tasks.virtual_clock;
         if (kind == GS_NET_WRITE) memcpy(r->bytes, bytes.data, (size_t)count);
     }
     gs_net_submit(r);

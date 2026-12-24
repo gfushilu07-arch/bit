@@ -18,11 +18,11 @@ def check(bit, root, required):
     source = root / "sample.goose"
     source.write_text('fn main() { print(42); }\n', encoding="ascii")
 
-    def build(name, cache, *flags, driver=cc, **settings):
+    def build(name, cache, *flags, driver=cc, cwd=root, **settings):
         out = root / name
         child = dict(env, SUNBIT_HOME=str(root / cache), **settings)
-        cmd = [bit, "build", "--cc", driver, "-v", *flags, "-o", out, source]
-        result = subprocess.run(cmd, cwd=root, env=child, capture_output=True, timeout=90)
+        cmd = [bit, "build", "--cc", driver, "-v", *flags, "-o", out, cwd / source.name]
+        result = subprocess.run(cmd, cwd=cwd, env=child, capture_output=True, timeout=90)
         trace = result.stdout + result.stderr
         if result.returncode or b"goose_runtime.o" not in trace:
             raise AssertionError((cmd, trace))
@@ -64,8 +64,22 @@ def check(bit, root, required):
     headers.mkdir()
     (headers / "stdint.h").write_text(
         '#define BUNDLE_TEST_HEADER 1\n#include_next <stdint.h>\n', encoding="ascii")
-    changed = build("changed", "other", CPATH=str(headers))
+    changed = build("changed", "ordinary", CPATH=str(headers))
     assert marker not in changed and b" -c " in changed
+    second = root / "second"
+    second.mkdir()
+    (second / source.name).write_bytes(source.read_bytes())
+    (second / "include").symlink_to(headers, target_is_directory=True)
+    build("relative", "ordinary", CPATH="include")
+    relative = build("relative2", "ordinary", cwd=second, CPATH="include")
+    assert marker not in relative and b" -c " in relative
+    if sys.platform == "darwin":
+        target = build("target", "ordinary", MACOSX_DEPLOYMENT_TARGET="13.3")
+        assert b" -c " in target or marker in target
+        assert b"built for newer" not in target, target
+    restored = build("restored", "ordinary")
+    assert runtime.stat().st_mtime_ns == stamp
+    assert os.fsencode(runtime) in restored and b"goose_runtime.c" not in restored
     debug = build("debug", "diagnostic", "--debug")
     assert marker not in debug and b" -O0 -g -c " in debug
     small = build("small", "size", "--profile", "small")

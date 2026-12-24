@@ -10,7 +10,8 @@ import sys
 from tempfile import TemporaryDirectory
 from time import monotonic_ns
 
-from probe import EXE, WINDOWS, MAC, build_args, commands, environment, flags, workloads
+from probe import (EXE, WINDOWS, MAC, build_args, build_trace, bundled, commands, environment,
+                   flags, replay_trace, workloads)
 from exercise import exercise
 from report import schedule, validate
 from inspect_binary import inspect_file
@@ -66,13 +67,13 @@ def build(source, work, files, mode, destination):
     exe = project / ("program" + EXE)
     options = [] if mode == "default" else ["--profile", mode]
     env = environment(home)
+    argv = [bit, *build_args(), *options, "-o", exe]
     start = monotonic_ns()
-    result = subprocess.run([bit, *build_args(), *options, "-o", exe], cwd=project, env=env, timeout=120,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    trace = build_trace(argv, project, env)
     elapsed = monotonic_ns() - start
-    if result.returncode or any((project / p).read_bytes() != text.encode() for p, text in files.items()):
-        raise ValueError(f"failed build or changed input: {result.stdout}")
-    actual = verify_flags(result.stdout, mode)
+    actual = verify_flags(replay_trace(trace, argv, project, env), mode)
+    if any((project / p).read_bytes() != text.encode() for p, text in files.items()):
+        raise ValueError(f"changed input: {trace}")
     generated, = home.glob("build/prog/*/**/generated/main.c")
     obj, = home.glob("build/runtime/*/*/goose_runtime." + ("obj" if WINDOWS else "o"))
     sidecars = [p for p in work.rglob("*") if p.suffix.lower() in (".pdb", ".dsym", ".debug")]
@@ -82,7 +83,7 @@ def build(source, work, files, mode, destination):
     if digest(destination) != digest(exe):
         raise ValueError("deployment changed binary")
     return dict(build_ns=elapsed, generated_c=generated.stat().st_size, runtime_object=obj.stat().st_size,
-                flags=actual, separate_symbols=0)
+                flags=actual, runtime_bundled=bundled(trace), separate_symbols=0)
 
 
 def measure(bit, files, app, mode, pair):

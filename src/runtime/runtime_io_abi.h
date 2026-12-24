@@ -18,6 +18,8 @@ typedef struct {
     unsigned size;
     int backlog;
     uint8_t kind, committed, unknown_progress;
+    /* Keep the virtual clock's deadline-before-host-poll ordering. */
+    uint8_t defer_read;
 } gs_net_operation;
 typedef struct {
     int64_t (*start)(void *loop, uint64_t domain, uint64_t job, uint64_t serial,

@@ -60,10 +60,10 @@ jobs:
           before="baseline/${{ steps.baseline.outputs.artifact }}/bit"
           for requests in 64 512; do
             python -B bench/rust_compare/countd_ab.py --before "$before" --after build/bit \
-              --require-bundled --rounds 24 --requests "$requests" --output "samples/$requests.json"
+              --require-bundled --rounds 24 --requests "$requests" --output "countd-results/$requests.json"
           done
       - uses: actions/upload-artifact@v4
         with:
           name: countd-linux-x64
-          path: samples
+          path: countd-results
           if-no-files-found: error

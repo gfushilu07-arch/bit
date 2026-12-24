@@ -28,10 +28,39 @@ def build_args():
     return ["build", "--cc", "msvc" if WINDOWS else "/usr/bin/cc", "--locked", "--offline", "-v"]
 
 
+def build_trace(argv, cwd, env):
+    result = subprocess.run(argv, cwd=cwd, env=env, timeout=120,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    if result.returncode:
+        raise RuntimeError(result.stdout)
+    return result.stdout
+
+
+def bundled(trace):
+    return any(line.startswith("using bundled runtime ") for line in trace.splitlines())
+
+
+def command_lines(trace):
+    # A miss may print the SDK preprocessor probe and the real compiler command.
+    return [s for s in trace.splitlines() if "goose_runtime." in s and "-E" not in s.split()
+            and any(opt in s.split() for opt in ("/O1", "/O2", "-Os", "-O2"))]
+
+
+def replay_trace(trace, argv, cwd, env):
+    if not bundled(trace):
+        return trace
+    # The real build has already emitted both C files. Ask for the equivalent
+    # host compilation outside the timed interval, keeping the actual link.
+    preview = build_trace([*argv, "--dry-run"], cwd, env)
+    planned = command_lines(preview)
+    if len(planned) != 2 or "-c" not in planned[0].split() or command_lines(trace) != planned[1:]:
+        raise ValueError("bundled build differs from the host link plan")
+    return planned[0] + "\n" + trace
+
+
 def commands(trace):
     # Only parse a local compiler invocation in our temporary, pinned project.
-    lines = [s for s in trace.splitlines() if "goose_runtime." in s and any(
-        opt in s.split() for opt in ("/O1", "/O2", "-Os", "-O2"))]
+    lines = command_lines(trace)
     if len(lines) != 2:
         raise ValueError(f"expected runtime and link commands, got {lines!r}")
     if not WINDOWS:
@@ -68,11 +97,9 @@ def screen(bit, examples):
             for file, contents in files.items():
                 (work / file).write_bytes(contents.encode())
             exe = work / ("program" + EXE)
-            completed = subprocess.run([bit, *build_args(), "-o", exe], cwd=work, env=env, timeout=120,
-                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-            if completed.returncode:
-                raise RuntimeError(completed.stdout)
-            compile_cmd, link_cmd = commands(completed.stdout)
+            argv = [bit, *build_args(), "-o", exe]
+            trace = build_trace(argv, work, env)
+            compile_cmd, link_cmd = commands(replay_trace(trace, argv, work, env))
             if WINDOWS:
                 obj = next(x[4:] for x in compile_cmd if x.startswith("/Fo:"))
             else:
@@ -89,7 +116,7 @@ def screen(bit, examples):
                         exe.unlink()
                     subprocess.run(cmd[:i] + cflags + cmd[i+1:] + extra, cwd=work, env=env,
                                    check=True, timeout=120, stdout=subprocess.DEVNULL)
-                    if cmd is compile_cmd:
+                    if cmd is compile_cmd and Path(obj) != destination:
                         Path(obj).replace(destination)
                 results[name] = exe.stat().st_size
             print(app, results, file=sys.stderr, flush=True)

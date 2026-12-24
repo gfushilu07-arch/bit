@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import measure
+import probe
 import report
 
 RESULTS = Path(__file__).resolve().parent / "results"
@@ -97,6 +98,36 @@ class Delivery(unittest.TestCase):
                 data["samples"][2]["variants"]["stripped"][phase][key] = value
                 with self.assertRaises(ValueError):
                     report.render(data)
+
+    def test_runtime_trace_with_preprocessor_probe(self):
+        check = "cc -O2 -E -P -dD goose_runtime.c"
+        marker = "using bundled runtime goose_runtime.o"
+        compiler = "cc -O2 -c goose_runtime.c -o goose_runtime.o"
+        link = "cc -O2 main.c goose_runtime.o -o app"
+        plan = f"{compiler}\n{link}"
+        fallback = f"{check}\n{plan}"
+        bundled = f"{check}\n{marker}\n{link}"
+        with patch.object(probe, "WINDOWS", False), patch.object(probe, "build_trace", return_value=plan) as run:
+            for trace in (plan, fallback):
+                self.assertEqual(probe.commands(probe.replay_trace(trace, [], ".", {})),
+                                 [compiler.split(), link.split()])
+            run.assert_not_called()
+            with self.assertRaises(ValueError):
+                probe.commands(bundled)
+            replay = probe.replay_trace(bundled, ["bit", "build"], ".", {})
+            self.assertEqual(probe.commands(replay), [compiler.split(), link.split()])
+            run.assert_called_once_with(["bit", "build", "--dry-run"], ".", {})
+            with self.assertRaisesRegex(ValueError, "link plan"):
+                probe.replay_trace(bundled + " -s", [], ".", {})
+
+    def test_runtime_origin_in_report(self):
+        data = load("linux-x64")
+        for row in data["samples"]:
+            row["runtime_bundled"] = row["mode"] == "default"
+        self.assertIn("default (SDK 预编运行时)", report.render(data))
+        data["samples"][0]["runtime_bundled"] = False
+        with self.assertRaisesRegex(ValueError, "runtime origin"):
+            report.validate(data)
 
     def test_compiler_fallback_or_override(self):
         cf, ld = measure.flags(not measure.MAC, True)

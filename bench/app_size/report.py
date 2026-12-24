@@ -44,6 +44,7 @@ def validate(data):
     rows = data["samples"]
     require(number(rounds) and len(rows) == rounds * 6, "incomplete blocks")
     generated, runtimes, imports, identities = {}, {}, {}, {}
+    bundled = {}
     for row, (app, mode, pair) in zip(rows, schedule(rounds), strict=True):
         require((row["app"], row["mode"], row["pair"]) == (app, mode, pair)
                 and number(row["pair"], 0), "missing, duplicate or reordered sample")
@@ -55,6 +56,9 @@ def validate(data):
         require(generated.setdefault(app, row["generated_c"]) == row["generated_c"],
                 "generated source size changed between paired builds")
         config = "default" if system == "darwin" else mode
+        sdk = row.get("runtime_bundled", False)
+        require(isinstance(sdk, bool) and (not sdk or (system != "win32" and config == "default"))
+                and bundled.setdefault(config, sdk) == sdk, "inconsistent runtime origin")
         require(runtimes.setdefault(config, row["runtime_object"]) == row["runtime_object"],
                 "runtime object size changed within a configuration")
         variants = row["variants"]
@@ -108,7 +112,8 @@ def render(data):
             durations = [median(r["build_ns"] for r in group)]
             for phase, metric in (("first", "start_ns"), ("repeat", "start_ns"), ("repeat", "run_ns")):
                 durations.append(median(r[phase][metric] for r in originals))
-            lines.append(f"| {app} | {mode} | {size(originals)} | {stripped} | " +
+            label = mode + (" (SDK 预编运行时)" if group[0].get("runtime_bundled") else "")
+            lines.append(f"| {app} | {label} | {size(originals)} | {stripped} | " +
                          " | ".join(f"{ns / 1e6:.3f}" for ns in durations) + " |")
     return "\n".join(lines)
 

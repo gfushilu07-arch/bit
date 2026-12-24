@@ -56,7 +56,7 @@ struct Toolchain {
     string version;
     string desc;      // For people: "MSVC 19.44.35207 (toolset 14.44.35207)".
     vector<string> cflags;  // What every compile adds, to avoid a known miscompile of this version.
-    string id;        // For the cache: name-version-hash of the path, style and cflags.
+    string id;        // For the cache: driver version, path, style, flags and target environment.
     string how;       // Where it was found: on PATH, in Visual Studio, --cc, ...
     string macos_arch; // Target for a Darwin Clang driver, including one named cc or gcc.
 
@@ -451,6 +451,28 @@ inline Toolchain DescribeToolchain(const string &name, const string &style, cons
     }
     auto key = cat(cc, "|", style);
     for (auto &f : t.cflags) Append(key, "|", f);
+#ifndef _WIN32
+    // A warm object skips the SDK compatibility probe. Separate builds
+    // with different implicit header paths, deployment targets or drivers
+    // before that lookup, for both the runtime and native dependencies.
+    for (auto var : { "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH",
+                      "MACOSX_DEPLOYMENT_TARGET", "SDKROOT", "DEVELOPER_DIR",
+                      "CCC_OVERRIDE_OPTIONS", "COMPILER_PATH", "GCC_EXEC_PREFIX",
+                      "GCC_COMPARE_DEBUG", "GCC_COMPARE_DEBUG_SECOND", "GCC_SPECS" }) {
+        if (auto value = getenv(var); value && *value) {
+            string_view paths(value);
+            Append(key, "|", var, "=", paths.size(), ":", paths);
+            // Relative and empty search-list entries resolve against the
+            // working directory. Absolute entries can share across projects.
+            while (paths.starts_with('/')) {
+                auto next = paths.find(':');
+                if (next == string_view::npos) break;
+                paths.remove_prefix(next + 1);
+            }
+            if (!paths.starts_with('/')) Append(key, "|cwd=", filesystem::current_path().generic_string());
+        }
+    }
+#endif
     t.id = cat(name, "-", t.version, "-", Hex8(key));
     return t;
 }

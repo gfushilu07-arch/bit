@@ -210,7 +210,7 @@ static int64_t gs_uv_net_start(void *loop, uint64_t domain, uint64_t job, uint64
        uv_try_write below, an immediate result still crosses gs_io_park.
        An empty receive queue uses the cancellable libuv request instead. */
     if (s->read_failed) return op->kind == GS_NET_WRITE ? UV_EPIPE : UV_ENOTCONN;
-    if (op->kind == GS_NET_READ && uv_is_readable(stream)) {
+    if (op->kind == GS_NET_READ && !op->defer_read && uv_is_readable(stream)) {
         uv_os_fd_t fd;
         if (uv_fileno((uv_handle_t *)stream, &fd) == 0) {
             ssize_t n;

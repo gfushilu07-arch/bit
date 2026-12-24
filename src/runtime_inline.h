@@ -6595,6 +6595,8 @@ typedef struct {
     unsigned size;
     int backlog;
     uint8_t kind, committed, unknown_progress;
+    /* Keep the virtual clock's deadline-before-host-poll ordering. */
+    uint8_t defer_read;
 } gs_net_operation;
 typedef struct {
     int64_t (*start)(void *loop, uint64_t domain, uint64_t job, uint64_t serial,
@@ -8489,6 +8491,7 @@ R"GSRT(GS_API void gs_net_start_socket(uint64_t driver, uint8_t kind, uint64_t d
         }
         r->net.size = (unsigned)count;
         r->net.bytes = r->bytes;
+        if (kind == GS_NET_READ) r->net.defer_read = gs_tasks.virtual_clock;
         if (kind == GS_NET_WRITE) memcpy(r->bytes, bytes.data, (size_t)count);
     }
     gs_net_submit(r);
