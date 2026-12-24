@@ -1,0 +1,86 @@
+{
+  "compiler_sha256": "2a45c81eb55916e4d725ae1150212f3e2283cf231cafb52a906d2cb7c2890710",
+  "runtime_sha256": "28baa3ea01c07ffdd82d312858cac32d823ff3dde63c9f2af4d991cbe2fca310",
+  "runtime_bytes": 158344,
+  "main_c_bytes": 378874,
+  "rows_ns": [
+    {
+      "runtime_compile": 1030680950,
+      "sdk_preprocess": 21747618,
+      "app_compile": 316479867,
+      "app_link": 15155560
+    },
+    {
+      "runtime_compile": 1015618887,
+      "sdk_preprocess": 20845039,
+      "app_compile": 316259564,
+      "app_link": 16964694
+    },
+    {
+      "runtime_compile": 1017029779,
+      "sdk_preprocess": 21976227,
+      "app_compile": 320462469,
+      "app_link": 16685872
+    },
+    {
+      "runtime_compile": 989046965,
+      "sdk_preprocess": 22279219,
+      "app_compile": 320236851,
+      "app_link": 16374508
+    },
+    {
+      "runtime_compile": 989394599,
+      "sdk_preprocess": 21329030,
+      "app_compile": 314892617,
+      "app_link": 16201303
+    },
+    {
+      "runtime_compile": 1003753320,
+      "sdk_preprocess": 22004045,
+      "app_compile": 319138130,
+      "app_link": 15847064
+    },
+    {
+      "runtime_compile": 989701979,
+      "sdk_preprocess": 21925642,
+      "app_compile": 325944098,
+      "app_link": 16221083
+    },
+    {
+      "runtime_compile": 998330955,
+      "sdk_preprocess": 22192074,
+      "app_compile": 313622362,
+      "app_link": 15926415
+    },
+    {
+      "runtime_compile": 988672430,
+      "sdk_preprocess": 22036518,
+      "app_compile": 317679960,
+      "app_link": 15655812
+    },
+    {
+      "runtime_compile": 1000758668,
+      "sdk_preprocess": 21455472,
+      "app_compile": 322417757,
+      "app_link": 15389053
+    },
+    {
+      "runtime_compile": 991330610,
+      "sdk_preprocess": 21639797,
+      "app_compile": 311307112,
+      "app_link": 16389142
+    },
+    {
+      "runtime_compile": 995257167,
+      "sdk_preprocess": 22743652,
+      "app_compile": 317667317,
+      "app_link": 15962943
+    }
+  ],
+  "median_ms": {
+    "runtime_compile": 996.794061,
+    "sdk_preprocess": 21.9509345,
+    "app_compile": 317.6736385,
+    "app_link": 16.082123
+  }
+}
