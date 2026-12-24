@@ -35,6 +35,20 @@ class Comparison(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     validate(data)
 
+    def test_bundled_runtime_is_distinct_from_a_warm_object(self):
+        data = json.loads((self.reports / "linux-x64.json").read_bytes())
+        cold, warm = (next(r for r in data["rows"] if r["tool"] == "bit" and r["case"] == case)
+                      for case in ("cold", "unchanged"))
+        cold["runtime_bundled"] = True
+        self.assertIn("cold (bit SDK 预编运行时)", render(data))
+        cold["runtime_fresh"] = True
+        with self.assertRaisesRegex(ValueError, "runtime rebuild"):
+            validate(data)
+        cold["runtime_fresh"] = False
+        warm["runtime_bundled"] = True
+        with self.assertRaisesRegex(ValueError, "bundled runtime"):
+            validate(data)
+
     def test_each_delivered_binary_starts_once_before_sampling(self):
         events = []
         class FakeProject:

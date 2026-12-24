@@ -47,7 +47,7 @@ static ticket current, previous;
 static gs_io_completion notify;
 static unsigned char *buffer;
 static const char *path;
-static int pending, cancels, closes, completes, drops;
+static int pending, cancels, closes, completes, drops, probes;
 static int64_t timeout_seen;
 static FILE *file;
 
@@ -104,6 +104,7 @@ static void poll_host(void *host, int64_t timeout) {
     check(host == &current, "owner loop");
     timeout_seen = timeout;
     if (timeout != 0) finish();
+    else ++probes;
 }
 static void cancel(void *request) {
     check(request == &current && pending, "cancel an outstanding operation");
@@ -270,6 +271,29 @@ int main(void) {
     check(gs_task_next() == worker, "child scheduled");
     gs_task_drive_current(0, NULL);
     check(pending && gs_task_next() == root, "parent resumes independently");
+    /* A ready parent must neither starve its child's I/O nor poll every tick. */
+    int initial = probes, last = probes, skipped = 0;
+    for (int i = 0; i < 16; ++i) {
+        gs_task_requeue();
+        check(gs_task_next() == root && pending, "keep running with a pending read");
+        skipped = probes == last ? skipped + 1 : 0;
+        check(skipped < 4, "bounded delay before polling");
+        last = probes;
+    }
+    check(probes - initial < 16, "share host polls across ready tasks");
+    gs_task_set_io_limit(1);
+    for (int i = 0; i < 2; ++i) {
+        gs_task_requeue();
+        ++last;
+        check(gs_task_next() == root && probes == last, "poll before running at capacity");
+    }
+    gs_task_set_io_limit(64);
+    gs_task_use_virtual_clock();
+    for (int i = 0; i < 2; ++i) {
+        gs_task_requeue();
+        ++last;
+        check(gs_task_next() == root && probes == last, "virtual clock keeps per-turn polling");
+    }
     gs_task_drain_close(group, 0, NULL);
     check(drops == 1 && !gs_tasks.io_pending, "group left after child cleanup");
     gs_task_leave();

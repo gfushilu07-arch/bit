@@ -1,0 +1,69 @@
+name: countd comparison
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
+      BASE: snapshot-49df6ca
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the current compiler and verify the embedded object
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target bit check-host-connect --parallel 4
+          python -B test/bundled_runtime.py --exe build/bit --require-bundled
+          python -B -m unittest discover -s bench/rust_compare
+      - name: Locate the accepted baseline
+        id: baseline
+        run: |
+          PYTHONPATH=test python -B - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from release_preview import ACCEPTED, rollback_asset
+          version = os.environ["BASE"]
+          print("run=" + str(ACCEPTED[version][0]))
+          print("artifact=" + rollback_asset(version, "linux-x64")[0])
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.baseline.outputs.run }}
+          name: ${{ steps.baseline.outputs.artifact }}
+          path: baseline
+      - name: Check the baseline digest and fetch Cargo dependencies
+        run: |
+          PYTHONPATH=test python -B - <<'PY'
+          import os
+          from pathlib import Path
+          from release_preview import previous_package, rollback_asset
+          v = os.environ["BASE"]
+          root = Path("baseline")
+          old, _ = previous_package(root / rollback_asset(v, "linux-x64")[1], root, "linux-x64")
+          if old != v:
+              raise ValueError(old)
+          PY
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          cargo fetch --locked --manifest-path bench/rust_compare/Cargo.toml
+      - name: Compare empty caches and new TCP connections in balanced order
+        run: |
+          before="baseline/${{ steps.baseline.outputs.artifact }}/bit"
+          for requests in 64 512; do
+            python -B bench/rust_compare/countd_ab.py --before "$before" --after build/bit \
+              --require-bundled --rounds 24 --requests "$requests" --output "samples/$requests.json"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: countd-linux-x64
+          path: samples
+          if-no-files-found: error

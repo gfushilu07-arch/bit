@@ -121,9 +121,12 @@ jobs:
         if: runner.os != 'Windows'
         run: python -I bench/workpool/check_messages.py
 
-      - name: Replay paired edit and build measurements
+      - name: Check the SDK runtime and replay paired measurements
         if: runner.os != 'Windows'
-        run: python -B -m unittest discover -s bench/edit_build
+        run: |
+          python -B test/bundled_runtime.py --exe build/bit --require-bundled
+          python -B -m unittest discover -s bench/edit_build
+          python -B -m unittest discover -s bench/rust_compare
 
       - name: Exercise the countd soak sampler and stop accounting
         if: runner.os == 'Linux'

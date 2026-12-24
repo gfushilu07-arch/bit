@@ -160,7 +160,11 @@ class Project:
             # Keep runtime-object reuse distinct from reusing a whole executable.
             trace = out + err
             require(b"main.c" in trace and b"goose_runtime." in trace, trace[-600:])
-            stats["runtime_fresh"] = b"goose_runtime.c" not in trace
+            bundled = any(line.startswith(b"using bundled runtime ") for line in trace.splitlines())
+            # A preprocessor probe can also mention goose_runtime.c. A bundled
+            # object still has to be installed on the first, empty-cache build.
+            stats["runtime_bundled"] = bundled
+            stats["runtime_fresh"] = not bundled and b"goose_runtime.c" not in trace
             stats["executable_fresh"] = False
         else:
             messages = [json.loads(line) for line in out.splitlines()]

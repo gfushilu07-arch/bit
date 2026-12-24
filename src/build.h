@@ -7,9 +7,9 @@
 
 namespace goose {
 
-// In main.cpp: the runtime's text hash and the runtime object's C.
-string RuntimeVersion();
-string RuntimeObjectSource();
+#ifdef SUNBIT_BUNDLE_RUNTIME
+string_view BundledRuntime(const vector<string> &command, const string &source, FILE *verbose);
+#endif
 
 enum class BuildProfile { Default, DevFast, Small };
 
@@ -256,8 +256,8 @@ struct Builder {
     }
 };
 
-// The runtime object for this toolchain and configuration, compiled from
-// `goose --emit-runtime`'s C on first use: GOOSE_HOME/build/runtime/<runtime
+// The runtime object for this toolchain and configuration, installed from
+// a matching SDK or compiled on first use: GOOSE_HOME/build/runtime/<runtime
 // hash>/<toolchain id>-<config>/goose_runtime.o. "" when it could not be
 // built, after the builder said why.
 inline string RuntimeObject(const Builder &b) {
@@ -278,9 +278,21 @@ inline string RuntimeObject(const Builder &b) {
     // or invoking the compiler, then recheck what the previous builder left.
     FileLock lock(cat(dir, "/build.lock"), "waiting for another goose compiling the runtime");
     if (PathExists(obj)) return obj;
-    ProgressStep step(cat("compiling the runtime for ", b.tc.desc), true);
     if (!WriteFileMakingDirs(src, RuntimeObjectSource()))
         throw CompileError { cat("cannot write ", src, ": ", strerror(errno)) };
+#ifdef SUNBIT_BUNDLE_RUNTIME
+    // The normal cache and publication lock still own the result. Never
+    // use this object for --debug, a different ABI or a size-optimized runtime.
+    if (b.tc.style == "cc" && b.CFlags(Builder::Input::Runtime) == vector<string>{"-O2"}) {
+        auto data = BundledRuntime(b.tc.CompilerCommand(), src, b.opts.verbose ? b.msgs : nullptr);
+        if (!data.empty()) {
+            ReplaceFileContents(obj, string(data));
+            if (b.opts.verbose) fprintf(b.msgs, "using bundled runtime %s\n", obj.c_str());
+            return obj;
+        }
+    }
+#endif
+    ProgressStep step(cat("compiling the runtime for ", b.tc.desc), true);
     // A failed or interrupted compiler may leave a partial object. Only a
     // successful compile publishes the name readers use, by atomic rename.
     auto tmp = cat(dir, "/goose_runtime.tmp.", b.tc.style == "msvc" ? "obj" : "o");

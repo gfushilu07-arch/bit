@@ -57,3 +57,10 @@ add_custom_target(check-host-connect
     COMMAND $<TARGET_FILE:sunbit_hostname_test>
     COMMAND $<TARGET_FILE:sunbit_hostname_deadline>
     DEPENDS sunbit_hostname_test sunbit_hostname_deadline)
+if(UNIX)
+    add_executable(bit_tcp_read_test EXCLUDE_FROM_ALL
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/runtime/fixtures/tcp_try_read.c")
+    target_link_libraries(bit_tcp_read_test PRIVATE uv_a)
+    add_custom_target(check-tcp-read COMMAND $<TARGET_FILE:bit_tcp_read_test> DEPENDS bit_tcp_read_test)
+    add_dependencies(check-host-connect check-tcp-read)
+endif()

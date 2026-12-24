@@ -108,6 +108,7 @@ add_executable(goose
     src/codegen_nodes.h
     src/codegen_debugmap.h
     src/runtime_inline.h
+    src/runtime_source.h
     src/jit.h
     src/runtime/runtime.h
     src/runtime/runtime_impl.h
@@ -233,6 +234,28 @@ target_link_libraries(goose PRIVATE goose_shaderc)
 # The in-process C backend: TinyCC, vendored under third_party/tinycc and
 # built into every compiler (cmake/libtcc.cmake).
 include(cmake/libtcc.cmake)
+
+# A native SDK can carry the ordinary release object for /usr/bin/cc.
+# Never run a target executable in a cross build. The generated include is
+# private to one translation unit so refreshing the SDK does not rebuild main.
+option(SUNBIT_BUNDLE_RUNTIME "Embed a verified native runtime for system cc" ON)
+if(SUNBIT_BUNDLE_RUNTIME AND NOT CMAKE_CROSSCOMPILING AND NOT GOOSE_TCC_FOR_BUILD
+   AND EXISTS "/usr/bin/cc"
+   AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin"))
+    add_executable(sunbit_runtime_source cmake/runtime_source.cpp)
+    target_include_directories(sunbit_runtime_source PRIVATE src)
+    set(runtime_source "${CMAKE_BINARY_DIR}/generated/goose_runtime.c")
+    set(runtime_bundle "${CMAKE_BINARY_DIR}/generated/bundled_runtime.inc")
+    add_custom_command(OUTPUT "${runtime_bundle}"
+        COMMAND sunbit_runtime_source "${runtime_source}"
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bundle_runtime.py"
+                "${runtime_bundle}" "${runtime_source}" "${tcc_arch}"
+        DEPENDS sunbit_runtime_source cmake/bundle_runtime.py /usr/bin/cc
+        BYPRODUCTS "${runtime_source}" VERBATIM)
+    target_sources(goose PRIVATE src/bundled_runtime.cpp "${runtime_bundle}")
+    target_compile_definitions(goose PRIVATE SUNBIT_BUNDLE_RUNTIME)
+endif()
+
 include(cmake/libuv.cmake)
 target_link_libraries(goose PRIVATE libtcc)
 add_dependencies(goose tcc_runtime)

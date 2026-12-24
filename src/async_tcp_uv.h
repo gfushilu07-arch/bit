@@ -6,7 +6,7 @@ typedef struct {
     gs_uv_net_request *waiter;
     unsigned incoming;
     int accept_error;
-    uint8_t closing, closed;
+    uint8_t closing, closed, read_failed;
 } gs_uv_socket;
 
 struct gs_uv_net_request {
@@ -205,6 +205,29 @@ static int64_t gs_uv_net_start(void *loop, uint64_t domain, uint64_t job, uint64
         return rc < 0 ? rc : uv_listen(stream, op->backlog, gs_uv_incoming);
     }
     if (op->kind == GS_NET_ACCEPT && (s->incoming || s->accept_error)) return gs_uv_accept_one(s, op);
+#if !defined(_WIN32) && defined(MSG_DONTWAIT)
+    /* No libuv read is active while this socket has no waiter. As for
+       uv_try_write below, an immediate result still crosses gs_io_park.
+       An empty receive queue uses the cancellable libuv request instead. */
+    if (s->read_failed) return op->kind == GS_NET_WRITE ? UV_EPIPE : UV_ENOTCONN;
+    if (op->kind == GS_NET_READ && uv_is_readable(stream)) {
+        uv_os_fd_t fd;
+        if (uv_fileno((uv_handle_t *)stream, &fd) == 0) {
+            ssize_t n;
+            do {
+                n = recv(fd, op->bytes, op->size, MSG_DONTWAIT);
+            } while (n < 0 && errno == EINTR);
+            if (n >= 0) return n;
+            if (errno != EAGAIN && errno != EWOULDBLOCK) {
+                /* recv consumed the socket error. Mirror libuv's terminal
+                   read/write state without touching private handle flags.
+                   In contrast, a zero read leaves the write half open. */
+                s->read_failed = 1;
+                return uv_translate_sys_error(errno);
+            }
+        }
+    }
+#endif
     uv_buf_t buf = uv_buf_init((char *)op->bytes, op->size);
     if (op->kind == GS_NET_WRITE) {
         rc = uv_try_write(stream, &buf, 1);

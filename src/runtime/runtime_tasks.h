@@ -71,6 +71,7 @@ typedef struct {
     uint64_t last_call;
     uint32_t frames, frame_limit;
     uint32_t io_pending, io_limit;
+    uint8_t io_ticks_left;
     uint64_t io_serial;
     const gs_io_driver *io_driver;
     void *io_loop;
@@ -350,14 +351,28 @@ GS_API void gs_task_leave(void) {
     memset(&gs_tasks, 0, sizeof gs_tasks);
 }
 
-/* A tick belongs to one task until it yields, waits or finishes. */
+/* A tick belongs to one task until it yields, waits or finishes. Check
+   deadlines on every turn, but let ready jobs share a host poll. The limit
+   also bounds the wait for a completion when a job continually requeues. */
+enum { GS_IO_POLL_TICKS = 4 };
+
 GS_API uint64_t gs_task_next(void) {
     if (gs_tasks.current) return 0;
     for (;;) {
         int64_t now = gs_tasks.first_timer ? gs_task_now() : 0;
         if (gs_tasks.first_timer) gs_task_due(now);
         if (gs_tasks.head) {
-            if (gs_tasks.io_pending) gs_tasks.io_driver->poll(gs_tasks.io_loop, 0);
+            if (!gs_tasks.io_pending) gs_tasks.io_ticks_left = 0;
+            else {
+                /* Don't defer a possible capacity release or reorder a
+                   virtual-clock observation relative to an I/O completion. */
+                if (!gs_tasks.io_ticks_left || gs_tasks.io_pending >= gs_tasks.io_limit ||
+                    gs_tasks.virtual_clock) {
+                    gs_tasks.io_driver->poll(gs_tasks.io_loop, 0);
+                    gs_tasks.io_ticks_left = GS_IO_POLL_TICKS;
+                }
+                --gs_tasks.io_ticks_left;
+            }
             break;
         }
         if (!gs_tasks.first_timer && !gs_tasks.io_pending) break;
@@ -368,7 +383,10 @@ GS_API uint64_t gs_task_next(void) {
             int64_t remaining = due - now;
             timeout = remaining / 1000000 + (remaining % 1000000 != 0);
         }
-        if (gs_tasks.io_pending) gs_tasks.io_driver->poll(gs_tasks.io_loop, timeout);
+        if (gs_tasks.io_pending) {
+            gs_tasks.io_driver->poll(gs_tasks.io_loop, timeout);
+            gs_tasks.io_ticks_left = GS_IO_POLL_TICKS;
+        }
         else gs_os_sleep_ms(timeout);
     }
     if (!gs_tasks.head) {

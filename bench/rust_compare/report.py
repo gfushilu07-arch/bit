@@ -93,6 +93,9 @@ def validate(data):
                     (not row["executable_fresh"] or name == "rust" and case == "unchanged"), "unexpected cache hit")
             if name == "bit":
                 require(row["runtime_fresh"] is (case != "cold"), "unexpected bit runtime rebuild")
+                bundled = row.get("runtime_bundled", False)
+                require(type(bundled) is bool and (not bundled or case == "cold"),
+                        "unexpected bundled runtime")
             else:
                 fresh, total = row["fresh_artifacts"], row["artifacts"]
                 # The executable itself is one of the compiler artifacts.
@@ -154,6 +157,8 @@ def render(data):
         diff = median(a - b for a, b in zip(left, right))
         if action in ("test", "run"):
             profile = "JIT / " + profile
+        if case == "cold" and pairs[0]["bit"].get("runtime_bundled"):
+            case = "cold (bit SDK 预编运行时)"
         lines.append(f"| {app} | {profile} | {case} | {action} | {summary(left)} | {summary(right)} | {diff / 1e6:+.3f} |")
 
     rss_note = ("Linux 峰值由 GNU time 复跑同一负载记录，吞吐和延迟取无包装器的原始轮。"
